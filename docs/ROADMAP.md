@@ -45,6 +45,7 @@
 | 7 | 会话基础设施：session log、goal/todo、compaction | 可恢复、goal/todo 记录、长对话压缩；质量/延迟不降 | `v0.9-infra` |
 | 8 | 产品化边界：API/Java/前端 | 决策文档 + 触发条件 | `v0.10-scope` |
 | 9 | 交互与证据：chat CLI、跨进程 resume、引文/来源护栏 | 可连续对话、可恢复；引文错误能重写；延迟仍达标 | `v0.11-chat` |
+| 10 | 稳定性：对话/挑战/联网各 2 次 | 首轮/追问稳定，retry 率可控，挑战行为一致 | `v0.12-stability` |
 
 ## Git 规则
 
