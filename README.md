@@ -26,6 +26,7 @@ PYTHONPATH=src python -m bookfriend dialogues --model mimo-flash
 PYTHONPATH=src python -m bookfriend dialogue --id huang-yaoshi
 PYTHONPATH=src python -m bookfriend challenges --model mimo-flash
 PYTHONPATH=src python -m bookfriend challenge --id ai-right --verify
+PYTHONPATH=src python -m bookfriend webtests --model mimo-flash
 ```
 
 书友实验的输出在 `runs/bookfriend/<timestamp>/`；完整报告在

@@ -9,6 +9,7 @@ from pathlib import Path
 from .challenges import CHALLENGES, run_all_challenges, run_challenge
 from .dialogue import DIALOGUES, run_all_dialogues, run_dialogue
 from .runner import PAIR, RUNS_ROOT, SINGLES, run_all, run_single
+from .webtest import run_all_web_tests
 
 
 def _force_utf8() -> None:
@@ -65,6 +66,12 @@ def cmd_dialogue(args: argparse.Namespace) -> int:
     run_dir = RUNS_ROOT / "dialogues" / datetime.now().strftime("%Y%m%d-%H%M%S")
     run_dir.mkdir(parents=True, exist_ok=True)
     run_dialogue(dialogue, run_dir=run_dir, alias=args.model)
+    print(f"\nrun_dir: {run_dir}")
+    return 0
+
+
+def cmd_webtests(args: argparse.Namespace) -> int:
+    run_dir = run_all_web_tests(alias=args.model)
     print(f"\nrun_dir: {run_dir}")
     return 0
 
@@ -131,6 +138,10 @@ def main(argv: list[str] | None = None) -> int:
     p_dialogue.add_argument("--id", required=True)
     p_dialogue.add_argument("--model", default="mimo-flash")
     p_dialogue.set_defaults(func=cmd_dialogue)
+
+    p_webtests = sub.add_parser("webtests")
+    p_webtests.add_argument("--model", default="mimo-flash")
+    p_webtests.set_defaults(func=cmd_webtests)
 
     p_challenges = sub.add_parser("challenges")
     p_challenges.add_argument("--model", default="mimo-flash")
