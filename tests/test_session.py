@@ -1,0 +1,97 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from bookfriend.agent import QuestionResult
+from bookfriend.session import SessionStore
+
+
+def make_result(question: str, answer: str) -> QuestionResult:
+    return QuestionResult(
+        question=question,
+        answer=answer,
+        status="ok",
+        elapsed_ms=1234,
+        usage={
+            "prompt_tokens": 100,
+            "completion_tokens": 20,
+            "reasoning_tokens": 0,
+            "llm_calls": 1,
+            "tool_calls": 0,
+            "web_calls": 0,
+        },
+        tool_trace=[{"tool": "book_memory", "args": {}}],
+        trace=[{"event": "question_start", "context_chars": 10}],
+    )
+
+
+def test_session_roundtrip_restores_messages_and_state(tmp_path: Path) -> None:
+    store = SessionStore(tmp_path / "session.jsonl")
+    state = {"goal": "聊透黄药师", "todos": ["查原文", "给判断"]}
+    store.append(make_result("评价一下黄药师。", "他是个有情的暴君。"), state=state)
+    store.append(make_result("那他配当师父吗？", "不配。"))
+
+    assert store.messages() == [
+        {"role": "user", "content": "评价一下黄药师。"},
+        {"role": "assistant", "content": "他是个有情的暴君。"},
+        {"role": "user", "content": "那他配当师父吗？"},
+        {"role": "assistant", "content": "不配。"},
+    ]
+    assert store.last_state() == state
+    assert store.context()["state"] == state
+    assert len(store.turns()) == 2
+    record = store.turns()[0]
+    assert record["trace"][0]["event"] == "question_start"
+    assert record["tool_trace"][0]["tool"] == "book_memory"
+
+
+def test_session_resume_keeps_compaction_summary(tmp_path: Path) -> None:
+    store = SessionStore(tmp_path / "session.jsonl")
+    summary = {
+        "role": "system",
+        "content": "[早期对话摘要，自动压缩；具体原文可用工具重查]\n旧对话摘要",
+    }
+    first = make_result("q1", "a1")
+    first.history = [
+        summary,
+        {"role": "user", "content": "q1"},
+        {"role": "assistant", "content": "a1"},
+    ]
+    first.trace.append({"event": "compaction", "summary": "旧对话摘要"})
+    store.append(first, state={"goal": "g"})
+    store.append(make_result("q2", "a2"))
+
+    messages = store.messages()
+    assert messages[0] == summary
+    assert messages[-2:] == [
+        {"role": "user", "content": "q2"},
+        {"role": "assistant", "content": "a2"},
+    ]
+
+    trimmed = store.messages(limit=2)
+    assert trimmed[0] == summary
+    assert trimmed[-2:] == [
+        {"role": "user", "content": "q2"},
+        {"role": "assistant", "content": "a2"},
+    ]
+
+
+def test_session_ignores_corrupt_lines(tmp_path: Path) -> None:
+    path = tmp_path / "session.jsonl"
+    good = {
+        "type": "turn",
+        "question": "q",
+        "answer": "a",
+        "state": {"goal": "g"},
+    }
+    path.write_text(
+        "not json\n" + json.dumps(good, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    store = SessionStore(path)
+    assert store.messages() == [
+        {"role": "user", "content": "q"},
+        {"role": "assistant", "content": "a"},
+    ]
+    assert store.last_state() == {"goal": "g"}

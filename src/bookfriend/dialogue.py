@@ -7,6 +7,7 @@ from typing import Any
 
 from .agent import QuestionResult
 from .runner import RUNS_ROOT, _new_agent, _result_dict
+from .session import SessionStore
 
 DIALOGUES: list[dict[str, Any]] = [
     {
@@ -50,6 +51,21 @@ def _state(topic: str, turn: int, user_text: str, previous: QuestionResult | Non
             if previous
             else []
         ),
+        "goal": f"和用户聊透《射雕》里的{topic}，形成有依据、有立场的判断，不强行说服。",
+        "todos": (
+            [
+                "先给一个明确判断",
+                "具体场景回原文核对",
+                "留一个能继续的钩子",
+            ]
+            if turn == 1
+            else [
+                "接住用户的新证据",
+                "判断哪一层成立、哪一层不成立",
+                "只改该改的地方",
+                "给下一步",
+            ]
+        ),
         "turn_rule": (
             "第一轮：最多 3 段，一个判断 + 一个场景 + 一个钩子；工具最多 4 次。"
             if turn == 1
@@ -91,16 +107,18 @@ def run_dialogue(
     task_dir = run_dir / dialogue["id"]
     task_dir.mkdir(parents=True, exist_ok=True)
     agent = _new_agent(alias)
+    session = SessionStore(task_dir / "session.jsonl")
     history: list[dict[str, Any]] = []
     previous: QuestionResult | None = None
     records: list[dict[str, Any]] = []
 
     for index, user_text in enumerate(turns, 1):
         print(f"[dialogue] {dialogue['id']} turn {index}", flush=True)
+        turn_state = _state(topic, index, user_text, previous)
         result = agent.run_question(
             user_text,
             history=history,
-            state=_state(topic, index, user_text, previous),
+            state=turn_state,
             max_tool_calls=8 if index == 1 else 12,
             thinking="disabled",
             verify=False,
@@ -109,6 +127,7 @@ def run_dialogue(
             json.dumps(_result_dict(result), ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
         )
+        session.append(result, state=turn_state)
         _write_turn(task_dir / f"turn{index}.md", index, result)
         records.append(
             {
@@ -117,8 +136,7 @@ def run_dialogue(
                 "result": _result_dict(result),
             }
         )
-        history.append({"role": "user", "content": user_text})
-        history.append({"role": "assistant", "content": result.answer})
+        history = result.history
         previous = result
         print(
             f"[done] {dialogue['id']} turn {index} "

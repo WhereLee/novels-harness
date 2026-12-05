@@ -31,6 +31,23 @@ def _is_refusal(text: str) -> bool:
     return any(marker in lowered for marker in _REFUSAL_MARKERS)
 
 
+_SUMMARY_PROMPT = """你是书友 Agent 的对话压缩器。把下面的旧对话压缩成一段供同一个 Agent 继续对话的摘要。
+
+必须保留：
+- 用户在谈的书、人物、问题；
+- 用户明确的事实主张、解释、价值判断；
+- AI 已经给出的立场、承诺和不确定处；
+- 已核对的关键原文事实（章节、人物、事件）；
+- 尚未解决的分歧和下一步要接的点。
+
+规则：
+- 只根据对话内容，不添加新事实，不评价，不客套。
+- 区分“原文事实”和“AI 判断”。
+- 用中文写 300～600 字；宁可具体，不要空泛。
+- 不要复述原文长段，只留结论和可回查的线索。
+"""
+
+
 @dataclass
 class QuestionResult:
     question: str
@@ -40,6 +57,7 @@ class QuestionResult:
     usage: dict[str, int]
     tool_trace: list[dict[str, Any]] = field(default_factory=list)
     trace: list[dict[str, Any]] = field(default_factory=list)
+    history: list[dict[str, Any]] = field(default_factory=list)
     error: str = ""
 
 
@@ -55,6 +73,8 @@ class BookFriendAgent:
         time_budget_s: float = 240.0,
         max_tokens: int = 16384,
         temperature: float = 0.5,
+        compact_at_chars: int = 96_000,
+        compact_keep_last: int = 12,
     ):
         self.book = book
         self.provider = provider
@@ -65,6 +85,8 @@ class BookFriendAgent:
         self.time_budget_s = time_budget_s
         self.max_tokens = max_tokens
         self.temperature = temperature
+        self.compact_at_chars = compact_at_chars
+        self.compact_keep_last = compact_keep_last
 
     def run_question(
         self,
@@ -108,6 +130,11 @@ class BookFriendAgent:
                 }
             )
 
+        messages, compaction, history_prefix = self._maybe_compact(
+            messages, usage, history=history
+        )
+        if compaction:
+            log(event="compaction", **compaction)
         log(
             event="question_start",
             context_chars=self._context_chars(messages),
@@ -117,6 +144,22 @@ class BookFriendAgent:
         last_content = ""
         force_next = False
         refusal_retries = 0
+        searches_since_read = 0
+        search_nudged = False
+
+        def finish(answer: str, status: str, error: str = "") -> QuestionResult:
+            return self._finalize(
+                question,
+                answer,
+                status,
+                started,
+                usage,
+                trace,
+                tools,
+                verify,
+                error,
+                history=history_prefix,
+            )
 
         for step in range(1, self.max_steps + 1):
             elapsed = time.monotonic() - started
@@ -127,15 +170,9 @@ class BookFriendAgent:
                 if last_content:
                     answer = last_content
                     refused = _is_refusal(answer)
-                    return self._finalize(
-                        question,
+                    return finish(
                         answer,
                         "refused" if refused else "ok",
-                        started,
-                        usage,
-                        trace,
-                        tools,
-                        verify,
                         "模型触发内容过滤" if refused else "",
                     )
                 log(
@@ -165,15 +202,9 @@ class BookFriendAgent:
                 usage.add(response)
                 answer = response.content.strip()
                 refused = _is_refusal(answer)
-                return self._finalize(
-                    question,
+                return finish(
                     answer,
                     "refused" if refused else ("ok" if answer else "failed"),
-                    started,
-                    usage,
-                    trace,
-                    tools,
-                    verify,
                     "模型触发内容过滤"
                     if refused
                     else ("" if answer else "模型没有给出最终回答"),
@@ -225,16 +256,14 @@ class BookFriendAgent:
                         )
                         last_content = ""
                         continue
-                    return self._finalize(
-                        question,
+                    return finish(
                         response.content.strip(),
                         "ok" if not _is_refusal(response.content) else "refused",
-                        started,
-                        usage,
-                        trace,
-                        tools,
-                        verify,
-                        "" if not _is_refusal(response.content) else "模型触发内容过滤",
+                        (
+                            ""
+                            if not _is_refusal(response.content)
+                            else "模型触发内容过滤"
+                        ),
                     )
                 messages.append(
                     {
@@ -277,7 +306,11 @@ class BookFriendAgent:
                     observation_chars=len(
                         json.dumps(observation, ensure_ascii=False)
                     ),
-                    error=observation.get("error") if isinstance(observation, dict) else None,
+                    error=(
+                        observation.get("error")
+                        if isinstance(observation, dict)
+                        else None
+                    ),
                 )
                 trace.append(
                     {
@@ -297,6 +330,34 @@ class BookFriendAgent:
 
             self._compact_tool_messages(messages)
 
+            reads = sum(
+                1 for call in response.tool_calls if call.name == "read_chapter"
+            )
+            searches = sum(
+                1 for call in response.tool_calls if call.name == "search_text"
+            )
+            if reads:
+                searches_since_read = 0
+            elif searches:
+                searches_since_read += searches
+            if searches_since_read >= 2 and not search_nudged and not force_next:
+                search_nudged = True
+                log(
+                    event="tool_nudge",
+                    reason="search_without_read",
+                    searches=searches_since_read,
+                )
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": (
+                            "你已经泛搜了 2 次。不要再 search_text；"
+                            "从命中里选最相关的一章，用 read_chapter 读原文，"
+                            "读完再回答。"
+                        ),
+                    }
+                )
+
             if usage.tool_calls >= tool_limit:
                 force_next = True
                 messages.append(
@@ -312,25 +373,10 @@ class BookFriendAgent:
                 force_next = True
 
         if last_content:
-            return self._finalize(
-                question,
-                last_content,
-                "ok",
-                started,
-                usage,
-                trace,
-                tools,
-                verify,
-            )
-        return self._finalize(
-            question,
+            return finish(last_content, "ok")
+        return finish(
             "",
             "failed",
-            started,
-            usage,
-            trace,
-            tools,
-            verify,
             "超过最大步数或时间预算，模型没有给出回答",
         )
 
@@ -400,6 +446,8 @@ class BookFriendAgent:
         tools: BookTools,
         verify: bool,
         error: str = "",
+        *,
+        history: list[dict[str, Any]] | None = None,
     ) -> QuestionResult:
         if verify and answer and not _is_refusal(answer):
             trace.append(
@@ -422,7 +470,209 @@ class BookFriendAgent:
             )
             if corrected and not _is_refusal(corrected):
                 answer = corrected
-        return self._result(question, answer, status, started, usage, trace, error)
+        answer = self._dedupe_paragraphs(answer)
+        result = self._result(question, answer, status, started, usage, trace, error)
+        if history is not None:
+            result.history = [
+                *history,
+                {"role": "user", "content": question},
+            ]
+            if answer:
+                result.history.append({"role": "assistant", "content": answer})
+        return result
+
+    def _maybe_compact(
+        self,
+        messages: list[dict[str, Any]],
+        usage: Usage,
+        *,
+        history: list[dict[str, Any]] | None,
+    ) -> tuple[
+        list[dict[str, Any]],
+        dict[str, Any] | None,
+        list[dict[str, Any]],
+    ]:
+        before_chars = self._context_chars(messages)
+        if before_chars <= self.compact_at_chars:
+            return messages, None, list(history or [])
+        systems = [
+            message
+            for message in messages
+            if message.get("role") == "system"
+            and not self._is_summary_message(message)
+        ]
+        summaries = [
+            message
+            for message in messages
+            if self._is_summary_message(message)
+        ]
+        rest = [
+            message
+            for message in messages
+            if message.get("role") != "system"
+        ]
+        if len(rest) <= self.compact_keep_last:
+            return messages, None, list(history or [])
+        keep_start = len(rest) - self.compact_keep_last
+        while keep_start > 0 and rest[keep_start].get("role") != "user":
+            keep_start -= 1
+        old_messages = rest[:keep_start]
+        if not old_messages and not summaries:
+            return messages, None, list(history or [])
+        keep = rest[keep_start:]
+        old = [*summaries, *old_messages]
+        summary, mode, error, summary_meta = self._summarize(old, usage)
+        summary_message = {
+            "role": "system",
+            "content": "[早期对话摘要，自动压缩；具体原文可用工具重查]\n" + summary,
+        }
+        compacted = [*systems, summary_message, *keep]
+        return (
+            compacted,
+            {
+                "before_chars": before_chars,
+                "after_chars": self._context_chars(compacted),
+                "dropped_messages": len(old_messages),
+                "folded_summaries": len(summaries),
+                "kept_messages": len(keep),
+                "mode": mode,
+                "summary_chars": len(summary),
+                "summary": summary,
+                "error": error,
+                **summary_meta,
+            },
+            [summary_message, *keep[:-1]],
+        )
+
+    def _summarize(
+        self,
+        messages: list[dict[str, Any]],
+        usage: Usage,
+    ) -> tuple[str, str, str, dict[str, int]]:
+        started = time.monotonic()
+        transcript = self._transcript(messages)
+        if not transcript.strip():
+            return (
+                self._fallback_summary(messages),
+                "fallback",
+                "没有可压缩内容",
+                {"summary_elapsed_ms": 0},
+            )
+        try:
+            response = self.client.chat(
+                [
+                    {"role": "system", "content": _SUMMARY_PROMPT},
+                    {"role": "user", "content": transcript},
+                ],
+                max_tokens=2048,
+                temperature=0.2,
+                extra_body={"thinking": {"type": "disabled"}},
+            )
+            usage.add(response)
+            summary = response.content.strip()
+            meta = {
+                "summary_elapsed_ms": int((time.monotonic() - started) * 1000),
+                "summary_prompt_tokens": response.prompt_tokens,
+                "summary_completion_tokens": response.completion_tokens,
+            }
+            if summary and not _is_refusal(summary):
+                return summary, "model", "", meta
+            return (
+                self._fallback_summary(messages),
+                "fallback",
+                "摘要为空或触发过滤",
+                meta,
+            )
+        except Exception as exc:  # noqa: BLE001 - compaction must not fail a turn
+            return (
+                self._fallback_summary(messages),
+                "fallback",
+                str(exc)[:200],
+                {
+                    "summary_elapsed_ms": int(
+                        (time.monotonic() - started) * 1000
+                    )
+                },
+            )
+
+    @staticmethod
+    def _transcript(
+        messages: list[dict[str, Any]],
+        *,
+        max_chars: int = 100_000,
+        per_message: int = 4_000,
+    ) -> str:
+        lines: list[str] = []
+        for message in messages:
+            role = str(message.get("role") or "unknown")
+            text = BookFriendAgent._message_text(message, limit=per_message)
+            if text:
+                lines.append(f"{role}: {text}")
+        transcript = "\n".join(lines)
+        marker = "\n...[中间省略]...\n"
+        if len(transcript) > max_chars and max_chars > len(marker) + 2:
+            head_chars = max_chars // 4
+            tail_chars = max_chars - head_chars - len(marker)
+            transcript = (
+                transcript[:head_chars]
+                + marker
+                + transcript[-tail_chars:]
+            )
+        return transcript
+
+    @staticmethod
+    def _fallback_summary(messages: list[dict[str, Any]]) -> str:
+        lines = ["[规则压缩]"]
+        for message in messages:
+            role = str(message.get("role") or "unknown")
+            text = BookFriendAgent._message_text(message, limit=220)
+            if text:
+                lines.append(f"{role}: {text}")
+        return "\n".join(lines)
+
+    @staticmethod
+    def _dedupe_paragraphs(text: str) -> str:
+        seen: set[str] = set()
+        paragraphs: list[str] = []
+        for paragraph in text.split("\n\n"):
+            key = " ".join(paragraph.split())
+            if len(key) >= 80:
+                if key in seen:
+                    continue
+                seen.add(key)
+            paragraphs.append(paragraph)
+        return "\n\n".join(paragraphs).strip()
+
+    @staticmethod
+    def _message_text(
+        message: dict[str, Any],
+        *,
+        limit: int | None = None,
+    ) -> str:
+        content = message.get("content")
+        if isinstance(content, str):
+            text = content
+        elif content is None:
+            text = ""
+        else:
+            text = json.dumps(content, ensure_ascii=False)
+        tool_calls = message.get("tool_calls")
+        if tool_calls:
+            text += "\n[tool_calls] " + json.dumps(
+                tool_calls, ensure_ascii=False
+            )
+        text = " ".join(text.split())
+        if limit is not None and len(text) > limit:
+            text = text[:limit] + "…"
+        return text
+
+    @staticmethod
+    def _is_summary_message(message: dict[str, Any]) -> bool:
+        return (
+            message.get("role") == "system"
+            and isinstance(message.get("content"), str)
+            and message["content"].startswith("[早期对话摘要")
+        )
 
     @staticmethod
     def _context_chars(messages: list[dict[str, Any]]) -> int:

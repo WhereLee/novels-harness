@@ -15,6 +15,7 @@ from novel_harness.config import (
 )
 
 from .agent import BookFriendAgent, QuestionResult
+from .session import SessionStore
 
 RUNS_ROOT = PROJECT_ROOT / "runs" / "bookfriend"
 
@@ -114,6 +115,7 @@ def run_single(
     result = agent.run_question(question)
     task_dir = run_dir / task_id
     task_dir.mkdir(parents=True, exist_ok=True)
+    SessionStore(task_dir / "session.jsonl").append(result)
     payload = _result_dict(result)
     (task_dir / "result.json").write_text(
         json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
@@ -135,15 +137,12 @@ def run_pair(
     q1, q2 = PAIR
     agent = _new_agent(alias)
     first = agent.run_question(q1)
-    second = agent.run_question(
-        q2,
-        history=[
-            {"role": "user", "content": q1},
-            {"role": "assistant", "content": first.answer},
-        ],
-    )
+    second = agent.run_question(q2, history=first.history)
     task_dir = run_dir / "pair"
     task_dir.mkdir(parents=True, exist_ok=True)
+    session = SessionStore(task_dir / "session.jsonl")
+    session.append(first)
+    session.append(second)
     payload = {
         "q1": _result_dict(first),
         "q2": _result_dict(second),

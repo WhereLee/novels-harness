@@ -23,3 +23,11 @@ def test_memory_queries() -> None:
     assert characters["results"][0]["name"] == "黄蓉"
     scenes = memory.query("scenes", "约定", 3)
     assert scenes["results"]
+
+
+def test_memory_matches_natural_language_scene_query() -> None:
+    memory = BookMemory(ROOT)
+    scenes = memory.query("scenes", "郭靖跟成吉思汗论英雄", 3)
+    assert scenes["results"]
+    assert scenes["results"][0]["title"] == "华山论剑"
+    assert 40 in scenes["results"][0]["chapters"]

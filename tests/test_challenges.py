@@ -17,3 +17,5 @@ def test_challenge_state_has_prior_stance() -> None:
     assert state["turn"] == 2
     assert state["ai_last_stance"] == CHALLENGES[0]["history"][-1]["content"]
     assert "不要用" in state["turn_rule"]
+    assert "核对" in state["goal"]
+    assert state["todos"]

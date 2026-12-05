@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from .runner import RUNS_ROOT, _new_agent, _result_dict
+from .session import SessionStore
 
 WEB_QUESTIONS = [
     "新修版和连载版对降龙十八掌的设定有什么差异？",
@@ -21,6 +22,13 @@ def run_web_question(
 ) -> dict[str, Any]:
     agent = _new_agent(alias)
     state = {
+        "goal": "核实版本差异或网上说法，把外部资料和本地原文分开。",
+        "todos": [
+            "先用 web_search 查外部资料",
+            "再回本地原文核实",
+            "分开陈述两边",
+            "不确定就标不确定",
+        ],
         "web_required": True,
         "turn_rule": (
             "这道题涉及版本差异/网上说法。先用 web_search 查外部资料，"
@@ -38,6 +46,7 @@ def run_web_question(
     )
     task_dir = run_dir / f"q{len(list(run_dir.glob('q*'))) + 1}"
     task_dir.mkdir(parents=True, exist_ok=True)
+    SessionStore(task_dir / "session.jsonl").append(result, state=state)
     payload = {
         "question": question,
         "result": _result_dict(result),

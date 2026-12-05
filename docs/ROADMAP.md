@@ -42,6 +42,7 @@
 | 4 | 性能：reasoning tokens、LLM 轮次、上下文 | 首轮 ≤45s，追问 ≤75s，token 降 20% | `v0.6-perf` |
 | 5 | DSH 对照：源码阅读 + 对比 | 3 条可借鉴、3 条不借鉴 | `v0.7-dsh` |
 | 6 | 产品化决策：API/Java/前端最小竖切 | 决策文档 + 范围 | `v0.8-decision` |
+| 7 | 会话基础设施：session log、goal/todo、compaction | 可恢复、goal/todo 记录、长对话压缩；质量/延迟不降 | `v0.9-infra` |
 
 ## Git 规则
 

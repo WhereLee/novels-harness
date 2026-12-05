@@ -19,3 +19,5 @@ def test_dialogue_state_contains_position_and_stance() -> None:
     assert state["user_position"] == "他根本不配当师父。"
     assert "有情的暴君" in state["ai_last_stance"]
     assert state["last_tools"] == ["book_memory"]
+    assert "黄药师" in state["goal"]
+    assert state["todos"]
