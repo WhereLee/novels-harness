@@ -78,31 +78,90 @@ class Book:
             ],
         }
 
-    def search(self, pattern: str, max_hits: int = 20) -> dict:
-        try:
-            rx = re.compile(pattern)
-        except re.error as exc:
-            return {"error": f"正则错误：{exc}"}
-        hits: list[dict] = []
+    def search(
+        self,
+        pattern: str,
+        max_hits: int = 20,
+        chapter: int | None = None,
+    ) -> dict:
+        regex_chars = set("\\[](){}.*+?^$|")
+        is_regex = any(char in pattern for char in regex_chars)
+        terms = [
+            term
+            for term in re.split(r"\s+", pattern.strip())
+            if term
+        ] or [pattern.strip()]
+        sections = (
+            [self.section(chapter)]
+            if chapter is not None
+            else self.chapters()
+        )
+        candidates: list[tuple[float, int, int, str, int]] = []
         total = 0
-        for section in self.chapters():
-            for line_no, line in enumerate(self.lines(section), 1):
-                match = rx.search(line)
-                if not match:
-                    continue
-                total += 1
-                if len(hits) >= max_hits:
-                    continue
-                left = max(0, match.start() - 40)
-                right = min(len(line), match.end() + 120)
-                hits.append(
-                    {
-                        "chapter": section.seq,
-                        "title": section.title,
-                        "line": line_no,
-                        "text": line[left:right],
-                    }
-                )
+
+        if is_regex:
+            try:
+                rx = re.compile(pattern)
+            except re.error as exc:
+                return {"error": f"正则错误：{exc}"}
+            for section in sections:
+                for line_no, line in enumerate(self.lines(section), 1):
+                    match = rx.search(line)
+                    if not match:
+                        continue
+                    total += 1
+                    left = max(0, match.start() - 40)
+                    right = min(len(line), match.end() + 120)
+                    candidates.append(
+                        (
+                            1.0,
+                            int(section.seq or 0),
+                            line_no,
+                            line[left:right],
+                            match.start(),
+                        )
+                    )
+        else:
+            for section in sections:
+                for line_no, line in enumerate(self.lines(section), 1):
+                    present = [term for term in terms if term in line]
+                    if not present:
+                        continue
+                    total += 1
+                    score = 0.0
+                    if pattern in line:
+                        score += 10.0
+                    for term in present:
+                        score += 2.0 + min(line.count(term), 5) * 0.5
+                    anchor = line.find(pattern)
+                    if anchor < 0:
+                        anchor = line.find(present[0])
+                    if len(line) <= 240:
+                        text = line
+                    else:
+                        left = max(0, anchor - 80)
+                        right = min(len(line), anchor + 200)
+                        text = line[left:right]
+                    candidates.append(
+                        (
+                            score,
+                            int(section.seq or 0),
+                            line_no,
+                            text,
+                            anchor,
+                        )
+                    )
+
+        candidates.sort(key=lambda item: (-item[0], item[1], item[2]))
+        hits = [
+            {
+                "chapter": seq,
+                "title": self.section(seq).title,
+                "line": line_no,
+                "text": text,
+            }
+            for _, seq, line_no, text, _ in candidates[:max_hits]
+        ]
         return {
             "pattern": pattern,
             "total": total,

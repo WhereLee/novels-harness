@@ -29,13 +29,18 @@ BOOK_TOOL_SCHEMAS: list[dict[str, Any]] = [
             "name": "search_text",
             "description": (
                 "在《射雕英雄传》原文中按关键词/正则检索，返回命中章、章内行号和上下文。"
-                "中文关键词直接传；行号是章内行号。"
+                "中文关键词直接传；行号是章内行号。多个关键词用空格分隔，会优先返回同时命中的行。"
+                "已知章号时传 chapter，可只在该章内检索。"
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "pattern": {"type": "string"},
                     "max_hits": {"type": "integer", "description": "默认 20，最多 40"},
+                    "chapter": {
+                        "type": "integer",
+                        "description": "可选；只检索这一章",
+                    },
                 },
                 "required": ["pattern"],
             },
@@ -205,7 +210,13 @@ class BookTools:
                     return {"error": "pattern 太长"}
                 max_hits = int(args.get("max_hits", 20))
                 max_hits = max(1, min(max_hits, 40))
-                return self.book.search(pattern, max_hits=max_hits)
+                chapter = args.get("chapter")
+                chapter = int(chapter) if chapter is not None else None
+                return self.book.search(
+                    pattern,
+                    max_hits=max_hits,
+                    chapter=chapter,
+                )
             if name == "read_chapter":
                 chapter = int(args.get("chapter"))
                 start = int(args.get("start", 1))

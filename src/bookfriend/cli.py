@@ -9,6 +9,7 @@ from pathlib import Path
 from .challenges import CHALLENGES, run_all_challenges, run_challenge
 from .chat import run_chat
 from .dialogue import DIALOGUES, run_all_dialogues, run_dialogue
+from .factbench import run_factbench
 from .runner import PAIR, RUNS_ROOT, SINGLES, run_all, run_single
 from .webtest import run_all_web_tests
 
@@ -108,6 +109,17 @@ def cmd_challenge(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_factbench(args: argparse.Namespace) -> int:
+    run_dir = run_factbench(
+        alias=args.model,
+        max_tool_calls=args.max_tool_calls,
+        verify=args.verify,
+        claim_check=args.claim_check,
+    )
+    print(f"\nrun_dir: {run_dir}")
+    return 0
+
+
 def cmd_chat(args: argparse.Namespace) -> int:
     if args.session:
         session_path = Path(args.session)
@@ -180,6 +192,13 @@ def main(argv: list[str] | None = None) -> int:
     p_challenge.add_argument("--verify", action="store_true")
     p_challenge.add_argument("--claim-check", action="store_true")
     p_challenge.set_defaults(func=cmd_challenge)
+
+    p_factbench = sub.add_parser("factbench")
+    p_factbench.add_argument("--model", default="mimo-flash")
+    p_factbench.add_argument("--max-tool-calls", type=int, default=8)
+    p_factbench.add_argument("--verify", action="store_true")
+    p_factbench.add_argument("--claim-check", action="store_true")
+    p_factbench.set_defaults(func=cmd_factbench)
 
     p_chat = sub.add_parser("chat")
     p_chat.add_argument("--session", default="")

@@ -48,6 +48,7 @@
 | 10 | 稳定性：对话/挑战/联网各 2 次 | 首轮/追问稳定，retry 率可控，挑战行为一致 | `v0.12-stability` |
 | 11 | 按需 verifier：高强度事实校对 | 只改 contradicted，不改软整篇；默认关闭 | `v0.13-verify` |
 | 12 | 轻量 claim-level 归属检查 | 抓“第X章 + 谁做了什么”；约 +4s/题；默认关闭 | `v0.14-claims` |
+| 13 | 事实基准与检索升级 | 16 题 factbench，12/16 → 16/16；prompt/工具下降 | `v0.15-factbench` |
 
 ## Git 规则
 
