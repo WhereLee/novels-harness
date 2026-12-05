@@ -62,6 +62,7 @@ def test_chat_session_persists_and_resumes(tmp_path: Path) -> None:
     assert first.answer == "答：黄药师怎么样？"
     assert chat.turn == 2
     assert agent.calls[0]["max_tool_calls"] == 8
+    assert agent.calls[0]["claim_check"] is False
     assert agent.calls[0]["state"]["turn"] == 1
     assert len(SessionStore(path).turns()) == 1
 
@@ -85,6 +86,19 @@ def test_chat_session_persists_and_resumes(tmp_path: Path) -> None:
         "user",
         "assistant",
     ]
+
+
+def test_chat_passes_claim_check_flag(tmp_path: Path) -> None:
+    agent = FakeAgent()
+    chat = ChatSession(
+        SessionStore(tmp_path / "session.jsonl"),
+        agent,
+        claim_check=True,
+    )
+
+    chat.ask("黄药师怎么样？")
+
+    assert agent.calls[0]["claim_check"] is True
 
 
 def test_run_chat_reads_until_exit_and_handles_state(tmp_path: Path) -> None:

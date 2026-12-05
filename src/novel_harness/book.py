@@ -110,6 +110,45 @@ class Book:
             "truncated": total > len(hits),
         }
 
+    def search_chapter(
+        self,
+        seq: int,
+        pattern: str,
+        max_hits: int = 50,
+    ) -> dict:
+        section = self.section(seq)
+        try:
+            rx = re.compile(pattern)
+        except re.error as exc:
+            return {"error": f"正则错误：{exc}"}
+        hits: list[dict] = []
+        total = 0
+        for line_no, line in enumerate(self.lines(section), 1):
+            match = rx.search(line)
+            if not match:
+                continue
+            total += 1
+            if len(hits) >= max_hits:
+                continue
+            left = max(0, match.start() - 40)
+            right = min(len(line), match.end() + 120)
+            hits.append(
+                {
+                    "chapter": seq,
+                    "title": section.title,
+                    "line": line_no,
+                    "text": line[left:right],
+                }
+            )
+        return {
+            "pattern": pattern,
+            "chapter": seq,
+            "title": section.title,
+            "total": total,
+            "hits": hits,
+            "truncated": total > len(hits),
+        }
+
     def stats(self, pattern: str) -> dict:
         try:
             rx = re.compile(pattern)

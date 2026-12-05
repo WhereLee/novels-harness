@@ -10,6 +10,7 @@ from novel_harness.book import Book
 from novel_harness.config import PROJECT_ROOT, ModelSpec, ProviderConfig
 from novel_harness.llm import ChatClient
 
+from .claims import ClaimChecker
 from .memory import BookMemory
 from .prompts import SYSTEM_PROMPT
 from .tools import BOOK_TOOL_SCHEMAS, BookTools, WebSearcher, parse_tool_arguments
@@ -134,6 +135,7 @@ class BookFriendAgent:
         max_tool_calls: int | None = None,
         thinking: str | None = None,
         verify: bool = False,
+        claim_check: bool = False,
     ) -> QuestionResult:
         started = time.monotonic()
         usage = Usage()
@@ -198,6 +200,7 @@ class BookFriendAgent:
                 verify,
                 error,
                 history=history_prefix,
+                claim_check=claim_check,
             )
 
         for step in range(1, self.max_steps + 1):
@@ -554,6 +557,7 @@ class BookFriendAgent:
         error: str = "",
         *,
         history: list[dict[str, Any]] | None = None,
+        claim_check: bool = False,
     ) -> QuestionResult:
         if verify and answer and not _is_refusal(answer):
             trace.append(
@@ -602,6 +606,25 @@ class BookFriendAgent:
                 )
                 answer = self._mark_unverified_quotes(answer, misses)
         answer = self._dedupe_paragraphs(answer)
+        if (
+            claim_check
+            and answer
+            and not usage.web_calls
+            and getattr(self, "book", None) is not None
+        ):
+            checker = ClaimChecker(self.client, self.book, usage)
+            claims = checker.check(answer)
+            if claims:
+                trace.append(
+                    {
+                        "ts_ms": int((time.monotonic() - started) * 1000),
+                        "event": "claim_check",
+                        "results": claims,
+                    }
+                )
+                note = checker.format_note(claims)
+                if note:
+                    answer = answer.rstrip() + note
         result = self._result(question, answer, status, started, usage, trace, error)
         if history is not None:
             result.history = [

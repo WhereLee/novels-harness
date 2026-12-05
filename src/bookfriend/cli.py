@@ -78,7 +78,11 @@ def cmd_webtests(args: argparse.Namespace) -> int:
 
 
 def cmd_challenges(args: argparse.Namespace) -> int:
-    run_dir = run_all_challenges(alias=args.model, verify=args.verify)
+    run_dir = run_all_challenges(
+        alias=args.model,
+        verify=args.verify,
+        claim_check=args.claim_check,
+    )
     print(f"\nrun_dir: {run_dir}")
     return 0
 
@@ -98,6 +102,7 @@ def cmd_challenge(args: argparse.Namespace) -> int:
         run_dir=run_dir,
         alias=args.model,
         verify=args.verify,
+        claim_check=args.claim_check,
     )
     print(f"\nrun_dir: {run_dir}")
     return 0
@@ -116,6 +121,7 @@ def cmd_chat(args: argparse.Namespace) -> int:
         session_path=session_path,
         model=args.model,
         verify=args.verify,
+        claim_check=args.claim_check,
     )
     print(f"\nsession: {session_path}")
     return 0
@@ -165,18 +171,21 @@ def main(argv: list[str] | None = None) -> int:
     p_challenges = sub.add_parser("challenges")
     p_challenges.add_argument("--model", default="mimo-flash")
     p_challenges.add_argument("--verify", action="store_true")
+    p_challenges.add_argument("--claim-check", action="store_true")
     p_challenges.set_defaults(func=cmd_challenges)
 
     p_challenge = sub.add_parser("challenge")
     p_challenge.add_argument("--id", required=True)
     p_challenge.add_argument("--model", default="mimo-flash")
     p_challenge.add_argument("--verify", action="store_true")
+    p_challenge.add_argument("--claim-check", action="store_true")
     p_challenge.set_defaults(func=cmd_challenge)
 
     p_chat = sub.add_parser("chat")
     p_chat.add_argument("--session", default="")
     p_chat.add_argument("--model", default="mimo-flash")
     p_chat.add_argument("--verify", action="store_true")
+    p_chat.add_argument("--claim-check", action="store_true")
     p_chat.set_defaults(func=cmd_chat)
 
     p_show = sub.add_parser("show")

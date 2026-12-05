@@ -52,10 +52,12 @@ class ChatSession:
         agent: Any,
         *,
         verify: bool = False,
+        claim_check: bool = False,
     ):
         self.store = store
         self.agent = agent
         self.verify = verify
+        self.claim_check = claim_check
         self.turns = store.turns()
         self.history = store.messages()
         self.last_state = store.last_state()
@@ -97,6 +99,7 @@ class ChatSession:
             max_tool_calls=8,
             thinking="disabled",
             verify=self.verify,
+            claim_check=self.claim_check,
         )
         self.store.append(result, state=state)
         self.history = result.history or [
@@ -135,6 +138,7 @@ def run_chat(
     session_path: Path,
     model: str = "mimo-flash",
     verify: bool = False,
+    claim_check: bool = False,
     agent: Any | None = None,
     input_fn: Callable[[str], str] = input,
     output_fn: Callable[[str], None] = print,
@@ -147,7 +151,12 @@ def run_chat(
         output_fn(f"[new] {session_path}")
     if agent is None:
         agent = _new_agent(model)
-    chat = ChatSession(store, agent, verify=verify)
+    chat = ChatSession(
+        store,
+        agent,
+        verify=verify,
+        claim_check=claim_check,
+    )
 
     while True:
         try:

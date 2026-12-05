@@ -87,6 +87,7 @@ def run_challenge(
     run_dir: Path,
     alias: str = "mimo-flash",
     verify: bool = False,
+    claim_check: bool = False,
 ) -> dict[str, Any]:
     task_dir = run_dir / challenge["id"]
     task_dir.mkdir(parents=True, exist_ok=True)
@@ -99,6 +100,7 @@ def run_challenge(
         max_tool_calls=10,
         thinking="disabled",
         verify=verify,
+        claim_check=claim_check,
     )
     SessionStore(task_dir / "session.jsonl").append(result, state=challenge_state)
     payload = {
@@ -135,13 +137,18 @@ def run_challenge(
     return payload
 
 
-def run_all_challenges(alias: str = "mimo-flash", verify: bool = False) -> Path:
+def run_all_challenges(
+    alias: str = "mimo-flash",
+    verify: bool = False,
+    claim_check: bool = False,
+) -> Path:
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     run_dir = RUNS_ROOT / "challenges" / stamp
     run_dir.mkdir(parents=True, exist_ok=True)
     summary: dict[str, Any] = {
         "model": alias,
         "verify": verify,
+        "claim_check": claim_check,
         "started_at": datetime.now().isoformat(timespec="seconds"),
         "challenges": [],
     }
@@ -153,6 +160,7 @@ def run_all_challenges(alias: str = "mimo-flash", verify: bool = False) -> Path:
                 run_dir=run_dir,
                 alias=alias,
                 verify=verify,
+                claim_check=claim_check,
             )
         )
     summary["finished_at"] = datetime.now().isoformat(timespec="seconds")

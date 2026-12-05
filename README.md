@@ -29,6 +29,8 @@ PYTHONPATH=src python -m bookfriend challenge --id ai-right --verify
 PYTHONPATH=src python -m bookfriend webtests --model mimo-flash
 PYTHONPATH=src python -m bookfriend chat
 PYTHONPATH=src python -m bookfriend chat --session runs/bookfriend/chat/xxx.jsonl
+PYTHONPATH=src python -m bookfriend chat --claim-check
+PYTHONPATH=src python -m bookfriend challenges --model mimo-flash --claim-check
 ```
 
 书友实验的输出在 `runs/bookfriend/<timestamp>/`；完整报告在
@@ -77,7 +79,9 @@ tests/                # 本地测试，不调用模型
   反驳时不使用“你说得对”开场，输出做长段落去重。
 - `challenges`：四类分歧压力测试（用户对/AI 错、AI 对/用户错、
   两边部分对、原文模糊）。
-- `--verify` 可选开启事实校对：只改 contradicted，unverified 只进 issues，
+- `--claim-check` 可选做轻量归属检查：抽 2 条“第X章 + 谁做了什么”，
+  本地检索片段后调用一次模型判断；只给 contradicted 追加校正，默认关闭。
+- `--verify` 可选开启完整事实校对：只改 contradicted，unverified 只进 issues，
   不给整篇加“待核”；默认关闭，避免额外延迟。
 - 书友回答不强制引用；需要出处时再查。
 
