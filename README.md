@@ -24,6 +24,8 @@ PYTHONPATH=src python -m bookfriend smoke --question "黄蓉第一次出场时�
 PYTHONPATH=src python -m bookfriend run --model mimo-flash
 PYTHONPATH=src python -m bookfriend dialogues --model mimo-flash
 PYTHONPATH=src python -m bookfriend dialogue --id huang-yaoshi
+PYTHONPATH=src python -m bookfriend challenges --model mimo-flash
+PYTHONPATH=src python -m bookfriend challenge --id ai-right --verify
 ```
 
 书友实验的输出在 `runs/bookfriend/<timestamp>/`；完整报告在
@@ -58,6 +60,9 @@ tests/                # 本地测试，不调用模型
 - 每次问答记录耗时、prompt/completion tokens、工具调用、联网次数；
   每题有 `trace.json` 和 answer.md 时间线。
 - 多轮对话注入最小“对话账本”，用于保持立场和记录用户观点。
+- `challenges`：四类分歧压力测试（用户对/AI 错、AI 对/用户错、
+  两边部分对、原文模糊）。
+- `--verify` 可选开启事实校对；默认关闭，避免额外延迟。
 - 书友回答不强制引用；需要出处时再查。
 
 ## 环境

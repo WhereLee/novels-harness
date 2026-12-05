@@ -41,7 +41,7 @@ class AnswerVerifier:
         question: str,
         answer: str,
         *,
-        max_steps: int = 4,
+        max_steps: int = 6,
         max_tool_calls: int = 5,
     ) -> dict[str, Any]:
         messages: list[dict[str, Any]] = [
@@ -120,6 +120,32 @@ class AnswerVerifier:
                     ),
                 }
             )
+        messages.append(
+            {
+                "role": "user",
+                "content": (
+                    "时间到。不要再调用工具，只输出 JSON："
+                    "issues + corrected_answer。没有问题的句子保持原样。"
+                ),
+            }
+        )
+        response = self.client.chat(
+            messages,
+            tools=None,
+            max_tokens=4096,
+            temperature=0.2,
+            extra_body={"thinking": {"type": "disabled"}},
+        )
+        self.usage.add(response)
+        data = self._parse(response.content.strip())
+        if data is not None:
+            corrected = str(data.get("corrected_answer", "")).strip()
+            issues = data.get("issues")
+            return {
+                "corrected_answer": corrected or answer,
+                "issues": issues if isinstance(issues, list) else [],
+                "raw": response.content[:4000],
+            }
         return {"corrected_answer": answer, "issues": [], "error": "max_steps"}
 
     @staticmethod

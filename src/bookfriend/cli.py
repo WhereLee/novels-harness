@@ -6,6 +6,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+from .challenges import CHALLENGES, run_all_challenges, run_challenge
 from .dialogue import DIALOGUES, run_all_dialogues, run_dialogue
 from .runner import PAIR, RUNS_ROOT, SINGLES, run_all, run_single
 
@@ -68,6 +69,32 @@ def cmd_dialogue(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_challenges(args: argparse.Namespace) -> int:
+    run_dir = run_all_challenges(alias=args.model, verify=args.verify)
+    print(f"\nrun_dir: {run_dir}")
+    return 0
+
+
+def cmd_challenge(args: argparse.Namespace) -> int:
+    challenge = next(
+        (item for item in CHALLENGES if item["id"] == args.id),
+        None,
+    )
+    if challenge is None:
+        print(f"未知 challenge id：{args.id}", file=sys.stderr)
+        return 2
+    run_dir = RUNS_ROOT / "challenges" / datetime.now().strftime("%Y%m%d-%H%M%S")
+    run_dir.mkdir(parents=True, exist_ok=True)
+    run_challenge(
+        challenge,
+        run_dir=run_dir,
+        alias=args.model,
+        verify=args.verify,
+    )
+    print(f"\nrun_dir: {run_dir}")
+    return 0
+
+
 def cmd_show(args: argparse.Namespace) -> int:
     run_dir = Path(args.run_dir)
     summary = run_dir / "summary.json"
@@ -104,6 +131,17 @@ def main(argv: list[str] | None = None) -> int:
     p_dialogue.add_argument("--id", required=True)
     p_dialogue.add_argument("--model", default="mimo-flash")
     p_dialogue.set_defaults(func=cmd_dialogue)
+
+    p_challenges = sub.add_parser("challenges")
+    p_challenges.add_argument("--model", default="mimo-flash")
+    p_challenges.add_argument("--verify", action="store_true")
+    p_challenges.set_defaults(func=cmd_challenges)
+
+    p_challenge = sub.add_parser("challenge")
+    p_challenge.add_argument("--id", required=True)
+    p_challenge.add_argument("--model", default="mimo-flash")
+    p_challenge.add_argument("--verify", action="store_true")
+    p_challenge.set_defaults(func=cmd_challenge)
 
     p_show = sub.add_parser("show")
     p_show.add_argument("run_dir")
