@@ -163,15 +163,15 @@ class WebSearcher:
             messages,
             tools=web_search_tools(self.provider.name),
             tool_choice="auto",
-            max_tokens=2048,
+            max_tokens=1536,
             temperature=0.2,
         )
         self.usage.add(response)
         sources = _extract_sources(response.annotations, response.content)
         return {
             "query": query,
-            "brief": response.content[:6000] or "（联网搜索未返回正文）",
-            "sources": sources[:8],
+            "brief": response.content[:4000] or "（联网搜索未返回正文）",
+            "sources": sources[:6],
             "web_usage": {
                 "prompt_tokens": response.prompt_tokens,
                 "completion_tokens": response.completion_tokens,

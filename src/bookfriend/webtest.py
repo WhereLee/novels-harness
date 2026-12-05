@@ -24,14 +24,15 @@ def run_web_question(
         "web_required": True,
         "turn_rule": (
             "这道题涉及版本差异/网上说法。先用 web_search 查外部资料，"
-            "再用本地原文核实；不要只凭记忆。外部说法和原文分开说。"
+            "最多 2 次，每次 query 尽量具体；再用本地原文核实。"
+            "外部说法和原文分开说。"
         ),
         "note": "联网结果只作线索；书内事实回原文。",
     }
     result = agent.run_question(
         question,
         state=state,
-        max_tool_calls=12,
+        max_tool_calls=10,
         thinking="disabled",
         verify=False,
     )
