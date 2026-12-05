@@ -92,6 +92,8 @@ def _write_answer(path: Path, title: str, result: QuestionResult) -> None:
                 f"{event.get('prompt_tokens', 0)}+"
                 f"{event.get('completion_tokens', 0)}"
             )
+            if event.get("reasoning_tokens"):
+                tokens += f" (reasoning {event['reasoning_tokens']})"
         lines.append(
             f"| {event.get('ts_ms', 0)} | {event.get('event')} | "
             f"{event.get('tool') or event.get('step')} | "

@@ -13,6 +13,7 @@ from .memory import BookMemory
 from .prompts import SYSTEM_PROMPT
 from .tools import BOOK_TOOL_SCHEMAS, BookTools, WebSearcher, parse_tool_arguments
 from .usage import Usage
+from .verify import AnswerVerifier
 
 _REFUSAL_MARKERS = (
     "high risk",
@@ -70,9 +71,19 @@ class BookFriendAgent:
         question: str,
         history: list[dict[str, Any]] | None = None,
         state: dict[str, Any] | None = None,
+        *,
+        max_tool_calls: int | None = None,
+        thinking: str | None = None,
+        verify: bool = False,
     ) -> QuestionResult:
         started = time.monotonic()
         usage = Usage()
+        tool_limit = max_tool_calls or self.max_tool_calls
+        extra_body = (
+            {"thinking": {"type": thinking}}
+            if thinking in ("enabled", "disabled")
+            else None
+        )
         web = WebSearcher(self.provider, self.model, usage)
         memory = BookMemory(PROJECT_ROOT / "data" / "book_memory")
         tools = BookTools(self.book, web, usage, memory=memory)
@@ -97,7 +108,12 @@ class BookFriendAgent:
                 }
             )
 
-        log(event="question_start", context_chars=self._context_chars(messages))
+        log(
+            event="question_start",
+            context_chars=self._context_chars(messages),
+            tool_limit=tool_limit,
+            thinking=thinking or "default",
+        )
         last_content = ""
         force_next = False
         refusal_retries = 0
@@ -111,13 +127,15 @@ class BookFriendAgent:
                 if last_content:
                     answer = last_content
                     refused = _is_refusal(answer)
-                    return self._result(
+                    return self._finalize(
                         question,
                         answer,
                         "refused" if refused else "ok",
                         started,
                         usage,
                         trace,
+                        tools,
+                        verify,
                         "模型触发内容过滤" if refused else "",
                     )
                 log(
@@ -132,6 +150,7 @@ class BookFriendAgent:
                     tools=None,
                     max_tokens=self.max_tokens,
                     temperature=self.temperature,
+                    extra_body=extra_body,
                 )
                 log(
                     event="llm_end",
@@ -140,18 +159,21 @@ class BookFriendAgent:
                     elapsed_ms=int((time.monotonic() - llm_started) * 1000),
                     prompt_tokens=response.prompt_tokens,
                     completion_tokens=response.completion_tokens,
+                    reasoning_tokens=response.reasoning_tokens,
                     finish_reason=response.finish_reason,
                 )
                 usage.add(response)
                 answer = response.content.strip()
                 refused = _is_refusal(answer)
-                return self._result(
+                return self._finalize(
                     question,
                     answer,
                     "refused" if refused else ("ok" if answer else "failed"),
                     started,
                     usage,
                     trace,
+                    tools,
+                    verify,
                     "模型触发内容过滤"
                     if refused
                     else ("" if answer else "模型没有给出最终回答"),
@@ -170,6 +192,7 @@ class BookFriendAgent:
                 tool_choice="auto",
                 max_tokens=self.max_tokens,
                 temperature=self.temperature,
+                extra_body=extra_body,
             )
             log(
                 event="llm_end",
@@ -178,6 +201,7 @@ class BookFriendAgent:
                 elapsed_ms=int((time.monotonic() - llm_started) * 1000),
                 prompt_tokens=response.prompt_tokens,
                 completion_tokens=response.completion_tokens,
+                reasoning_tokens=response.reasoning_tokens,
                 finish_reason=response.finish_reason,
                 tool_calls=[call.name for call in response.tool_calls],
             )
@@ -201,13 +225,15 @@ class BookFriendAgent:
                         )
                         last_content = ""
                         continue
-                    return self._result(
+                    return self._finalize(
                         question,
                         response.content.strip(),
                         "ok" if not _is_refusal(response.content) else "refused",
                         started,
                         usage,
                         trace,
+                        tools,
+                        verify,
                         "" if not _is_refusal(response.content) else "模型触发内容过滤",
                     )
                 messages.append(
@@ -271,7 +297,7 @@ class BookFriendAgent:
 
             self._compact_tool_messages(messages)
 
-            if usage.tool_calls >= self.max_tool_calls:
+            if usage.tool_calls >= tool_limit:
                 force_next = True
                 messages.append(
                     {
@@ -286,14 +312,25 @@ class BookFriendAgent:
                 force_next = True
 
         if last_content:
-            return self._result(question, last_content, "ok", started, usage, trace)
-        return self._result(
+            return self._finalize(
+                question,
+                last_content,
+                "ok",
+                started,
+                usage,
+                trace,
+                tools,
+                verify,
+            )
+        return self._finalize(
             question,
             "",
             "failed",
             started,
             usage,
             trace,
+            tools,
+            verify,
             "超过最大步数或时间预算，模型没有给出回答",
         )
 
@@ -351,6 +388,41 @@ class BookFriendAgent:
             messages[index]["content"] = json.dumps(
                 observation, ensure_ascii=False
             )
+
+    def _finalize(
+        self,
+        question: str,
+        answer: str,
+        status: str,
+        started: float,
+        usage: Usage,
+        trace: list[dict[str, Any]],
+        tools: BookTools,
+        verify: bool,
+        error: str = "",
+    ) -> QuestionResult:
+        if verify and answer and not _is_refusal(answer):
+            trace.append(
+                {
+                    "ts_ms": int((time.monotonic() - started) * 1000),
+                    "event": "verify_start",
+                }
+            )
+            verifier = AnswerVerifier(self.client, tools, usage)
+            verification = verifier.verify(question, answer)
+            corrected = str(verification.get("corrected_answer", "")).strip()
+            trace.append(
+                {
+                    "ts_ms": int((time.monotonic() - started) * 1000),
+                    "event": "verify_end",
+                    "issues": verification.get("issues", []),
+                    "corrected": bool(corrected and corrected != answer),
+                    "error": verification.get("error", ""),
+                }
+            )
+            if corrected and not _is_refusal(corrected):
+                answer = corrected
+        return self._result(question, answer, status, started, usage, trace, error)
 
     @staticmethod
     def _context_chars(messages: list[dict[str, Any]]) -> int:

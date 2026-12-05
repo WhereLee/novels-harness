@@ -32,6 +32,7 @@ class LLMResponse:
     finish_reason: str
     usage: dict[str, Any] = field(default_factory=dict)
     latency_ms: int = 0
+    reasoning_tokens: int = 0
 
 
 def _as_int(value: object) -> int:
@@ -147,6 +148,11 @@ class ChatClient:
                 annotations = annotations if isinstance(annotations, list) else []
                 usage = data.get("usage") if isinstance(data, dict) else {}
                 usage = usage if isinstance(usage, dict) else {}
+                details = usage.get("completion_tokens_details")
+                details = details if isinstance(details, dict) else {}
+                reasoning_tokens = _as_int(details.get("reasoning_tokens"))
+                if not reasoning_tokens:
+                    reasoning_tokens = _as_int(usage.get("reasoning_tokens"))
                 finish = first.get("finish_reason") if isinstance(first, dict) else ""
                 return LLMResponse(
                     content=content,
@@ -157,6 +163,7 @@ class ChatClient:
                     finish_reason=str(finish or ""),
                     usage=usage,
                     latency_ms=int((time.monotonic() - started) * 1000),
+                    reasoning_tokens=reasoning_tokens,
                 )
             except urllib.error.HTTPError as exc:
                 detail = ""

@@ -50,6 +50,11 @@ def _state(topic: str, turn: int, user_text: str, previous: QuestionResult | Non
             if previous
             else []
         ),
+        "turn_rule": (
+            "第一轮：最多 3 段，一个判断 + 一个场景 + 一个钩子；工具最多 4 次。"
+            if turn == 1
+            else "追问：每轮只推进一个点；先接住用户的新证据，再决定改不改。"
+        ),
         "note": "保持立场；只在证据或论证真的改变时修改。",
     }
 
@@ -96,6 +101,9 @@ def run_dialogue(
             user_text,
             history=history,
             state=_state(topic, index, user_text, previous),
+            max_tool_calls=8 if index == 1 else 12,
+            thinking="disabled",
+            verify=False,
         )
         (task_dir / f"turn{index}.json").write_text(
             json.dumps(_result_dict(result), ensure_ascii=False, indent=2) + "\n",
