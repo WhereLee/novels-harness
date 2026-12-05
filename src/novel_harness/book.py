@@ -1,0 +1,154 @@
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class Section:
+    seq: int | None
+    kind: str
+    title: str
+    file: str
+    chars: int
+
+
+class Book:
+    """Read-only chapter corpus produced by novel-splitter."""
+
+    def __init__(self, data_root: Path, name: str = "射雕英雄传"):
+        self.data_root = data_root
+        self.name = name
+        self.root = data_root / name
+        self.raw = self.root / "raw"
+        manifest_path = self.raw / "manifest.json"
+        if not manifest_path.is_file():
+            raise FileNotFoundError(f"找不到 manifest：{manifest_path}")
+        self.manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.sections = [
+            Section(
+                seq=item.get("seq"),
+                kind=str(item.get("kind", "")),
+                title=str(item.get("title", "")),
+                file=str(item.get("file", "")),
+                chars=int(item.get("chars", 0)),
+            )
+            for item in self.manifest.get("sections", [])
+            if item.get("file")
+        ]
+        self._line_cache: dict[str, list[str]] = {}
+
+    def chapters(self) -> list[Section]:
+        return [s for s in self.sections if s.kind == "chapter"]
+
+    def section(self, seq: int) -> Section:
+        for section in self.sections:
+            if section.seq == seq:
+                return section
+        raise KeyError(f"没有第 {seq} 章")
+
+    def lines(self, section: Section) -> list[str]:
+        if section.file not in self._line_cache:
+            path = self.raw / section.file
+            if not path.is_file():
+                raise FileNotFoundError(f"找不到章节文件：{path}")
+            self._line_cache[section.file] = path.read_text(
+                encoding="utf-8"
+            ).splitlines()
+        return self._line_cache[section.file]
+
+    def describe(self) -> dict:
+        return {
+            "book": self.name,
+            "chapters": [
+                {"seq": s.seq, "title": s.title, "chars": s.chars}
+                for s in self.chapters()
+            ],
+        }
+
+    def search(self, pattern: str, max_hits: int = 20) -> dict:
+        try:
+            rx = re.compile(pattern)
+        except re.error as exc:
+            return {"error": f"正则错误：{exc}"}
+        hits: list[dict] = []
+        total = 0
+        for section in self.chapters():
+            for line_no, line in enumerate(self.lines(section), 1):
+                match = rx.search(line)
+                if not match:
+                    continue
+                total += 1
+                if len(hits) >= max_hits:
+                    continue
+                left = max(0, match.start() - 40)
+                right = min(len(line), match.end() + 120)
+                hits.append(
+                    {
+                        "chapter": section.seq,
+                        "title": section.title,
+                        "line": line_no,
+                        "text": line[left:right],
+                    }
+                )
+        return {
+            "pattern": pattern,
+            "total": total,
+            "hits": hits,
+            "truncated": total > len(hits),
+        }
+
+    def stats(self, pattern: str) -> dict:
+        try:
+            rx = re.compile(pattern)
+        except re.error as exc:
+            return {"error": f"正则错误：{exc}"}
+        rows: list[dict] = []
+        total = 0
+        for section in self.chapters():
+            count = sum(1 for line in self.lines(section) if rx.search(line))
+            if count:
+                rows.append(
+                    {"chapter": section.seq, "title": section.title, "hits": count}
+                )
+                total += count
+        return {"pattern": pattern, "total": total, "by_chapter": rows}
+
+    def read(
+        self,
+        seq: int,
+        start: int = 1,
+        end: int | None = None,
+        max_lines: int = 200,
+        max_chars: int = 16000,
+    ) -> dict:
+        section = self.section(seq)
+        lines = self.lines(section)
+        total_lines = len(lines)
+        start = max(1, int(start))
+        if start > total_lines:
+            return {
+                "error": f"第 {seq} 章只有 {total_lines} 行，start={start} 超出范围"
+            }
+        if end is None:
+            end = start + max_lines - 1
+        end = max(start, min(int(end), total_lines, start + max_lines - 1))
+        selected: list[str] = []
+        chars = 0
+        for line_no in range(start, end + 1):
+            text = f"{line_no:5d}\t{lines[line_no - 1]}"
+            if chars + len(text) > max_chars and selected:
+                end = line_no - 1
+                break
+            selected.append(text)
+            chars += len(text)
+        return {
+            "chapter": seq,
+            "title": section.title,
+            "start": start,
+            "end": end,
+            "total_lines": total_lines,
+            "text": "\n".join(selected),
+        }

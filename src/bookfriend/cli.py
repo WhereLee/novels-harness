@@ -1,0 +1,81 @@
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from .runner import PAIR, RUNS_ROOT, SINGLES, run_all, run_single
+
+
+def _force_utf8() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+
+
+def cmd_tasks(args: argparse.Namespace) -> int:
+    print("PAIR:")
+    for index, question in enumerate(PAIR, 1):
+        print(f"  Q{index}: {question}")
+    print("SINGLES:")
+    for index, question in enumerate(SINGLES, 1):
+        print(f"  {index}: {question}")
+    return 0
+
+
+def cmd_smoke(args: argparse.Namespace) -> int:
+    result = run_single(
+        args.question,
+        task_id="smoke",
+        run_dir=RUNS_ROOT / "smoke",
+        alias=args.model,
+    )
+    print(f"status: {result.status}")
+    print(f"elapsed: {result.elapsed_ms / 1000:.1f}s")
+    print(f"usage: {json.dumps(result.usage, ensure_ascii=False)}")
+    print(f"tools: {[item['tool'] for item in result.tool_trace]}")
+    print("\n" + result.answer)
+    return 0 if result.status == "ok" else 1
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    run_dir = run_all(alias=args.model)
+    print(f"\nrun_dir: {run_dir}")
+    return 0
+
+
+def cmd_show(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir)
+    summary = run_dir / "summary.json"
+    if not summary.is_file():
+        print(f"找不到 {summary}", file=sys.stderr)
+        return 2
+    data = json.loads(summary.read_text(encoding="utf-8"))
+    print(json.dumps(data, ensure_ascii=False, indent=2))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    _force_utf8()
+    parser = argparse.ArgumentParser(prog="bookfriend")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_tasks = sub.add_parser("tasks")
+    p_tasks.set_defaults(func=cmd_tasks)
+
+    p_smoke = sub.add_parser("smoke")
+    p_smoke.add_argument("--model", default="mimo-flash")
+    p_smoke.add_argument("--question", default=SINGLES[0])
+    p_smoke.set_defaults(func=cmd_smoke)
+
+    p_run = sub.add_parser("run")
+    p_run.add_argument("--model", default="mimo-flash")
+    p_run.set_defaults(func=cmd_run)
+
+    p_show = sub.add_parser("show")
+    p_show.add_argument("run_dir")
+    p_show.set_defaults(func=cmd_show)
+
+    args = parser.parse_args(argv)
+    return args.func(args)

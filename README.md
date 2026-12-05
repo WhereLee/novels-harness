@@ -1,0 +1,69 @@
+# novels-harness
+
+面向长文本（《射雕英雄传》）的 **agent harness** 实验。目标不是做通用框架，而是验证：
+
+- 一个主 Agent，够用的工具，能不能像书友一样聊；
+- 模型自己决定查不查、查多深，而不是走固定流水线；
+- 质量优先，同时记录耗时和 token。
+
+## 两个入口
+
+- **`bookfriend`**：当前主实验。单 Agent + 5 个工具 + 书友 prompt，不做强制
+  联网/引用/`finish` 表单。
+- **`novel_harness`**：早期两阶段（web → local）+ 引用校验实验，保留用于对照。
+
+## 快速开始
+
+```bash
+cp .env.example .env
+# 填 MIMO_API_KEY；把 NOVEL_DATA_ROOT 指向你的语料目录
+# 语料格式：<book>/raw/manifest.json + 章节 txt（由 novel-splitter 生成）
+
+PYTHONPATH=src python -m bookfriend tasks
+PYTHONPATH=src python -m bookfriend smoke --question "黄蓉第一次出场时的形象"
+PYTHONPATH=src python -m bookfriend run --model mimo-flash
+```
+
+书友实验的输出在 `runs/bookfriend/<timestamp>/`；完整报告在
+`docs/EXPERIMENT_REPORT.md`。`runs/` 不提交。
+
+早期 harness：
+
+```bash
+PYTHONPATH=src python -m novel_harness models
+PYTHONPATH=src python -m novel_harness smoke --model mimo-flash
+PYTHONPATH=src python -m novel_harness run --models mimo-flash --runs 1
+PYTHONPATH=src python -m novel_harness report
+```
+
+## 目录
+
+```text
+src/
+├── bookfriend/       # 单 Agent、五工具、书友式回答
+└── novel_harness/    # 早期两阶段 + 引用校验实验
+docs/                 # 契约、实验协议、实验报告
+tests/                # 本地测试，不调用模型
+```
+
+## 关键设计
+
+- 模型是策略，harness 是环境；harness 不预选证据。
+- 工具：章节列表、全文检索、读章节、统计、联网。
+- 默认让模型自己判断：书内事实回原文，外部信息才联网。
+- 旧工具观察会压缩，避免上下文无限增长。
+- 每次问答记录耗时、prompt/completion tokens、工具调用、联网次数。
+- 书友回答不强制引用；需要出处时再查。
+
+## 环境
+
+- Python 3.10+
+- 无第三方依赖；只用标准库
+- 模型：MiMo `mimo-v2.6-flash`（默认）；DeepSeek `deepseek-flash` 可选
+- 语料不随仓库提交；请自行放置 `data/novels/` 或配置 `NOVEL_DATA_ROOT`
+
+## 测试
+
+```bash
+python -m pytest -q
+```

@@ -1,0 +1,90 @@
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_DATA_ROOT = PROJECT_ROOT / "data" / "novels"
+DEFAULT_RUNS_ROOT = PROJECT_ROOT / "runs"
+
+
+def _load_dotenv(path: Path) -> None:
+    if not path.is_file():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+def load_env() -> None:
+    _load_dotenv(Path.cwd() / ".env")
+    _load_dotenv(PROJECT_ROOT / ".env")
+    _load_dotenv(Path.cwd() / ".env.deepseek")
+    _load_dotenv(PROJECT_ROOT / ".env.deepseek")
+
+
+@dataclass(frozen=True)
+class ProviderConfig:
+    name: str
+    api_key: str
+    base_url: str
+    timeout: float
+    max_retries: int
+    max_output_tokens: int
+
+
+@dataclass(frozen=True)
+class ModelSpec:
+    alias: str
+    provider: str
+    model: str
+    supports_web_search: bool = True
+
+
+MODELS: dict[str, ModelSpec] = {
+    "mimo-flash": ModelSpec("mimo-flash", "mimo", "mimo-v2.6-flash"),
+    "mimo-pro": ModelSpec("mimo-pro", "mimo", "mimo-v2.6-pro"),
+    "deepseek-flash": ModelSpec("deepseek-flash", "deepseek", "deepseek-flash"),
+}
+
+
+def get_provider_config(provider: str) -> ProviderConfig:
+    load_env()
+    if provider == "mimo":
+        return ProviderConfig(
+            name="mimo",
+            api_key=os.environ.get("MIMO_API_KEY", ""),
+            base_url=os.environ.get(
+                "MIMO_BASE_URL", "https://api.xiaomimimo.com/v1"
+            ).rstrip("/"),
+            timeout=float(os.environ.get("MIMO_TIMEOUT", "120")),
+            max_retries=int(os.environ.get("MIMO_MAX_RETRIES", "10")),
+            max_output_tokens=int(
+                os.environ.get("MIMO_MAX_OUTPUT_TOKENS", "65536")
+            ),
+        )
+    if provider == "deepseek":
+        return ProviderConfig(
+            name="deepseek",
+            api_key=os.environ.get("DEEPSEEK_API_KEY", ""),
+            base_url=os.environ.get(
+                "DEEPSEEK_BASE_URL", "https://api.deepseek.com"
+            ).rstrip("/"),
+            timeout=float(os.environ.get("DEEPSEEK_TIMEOUT", "120")),
+            max_retries=int(os.environ.get("DEEPSEEK_MAX_RETRIES", "10")),
+            max_output_tokens=int(
+                os.environ.get("DEEPSEEK_MAX_OUTPUT_TOKENS", "65536")
+            ),
+        )
+    raise ValueError(f"未知 provider：{provider}")
+
+
+def get_model(alias: str) -> ModelSpec:
+    try:
+        return MODELS[alias]
+    except KeyError as exc:
+        raise ValueError(f"未知模型别名：{alias}") from exc
