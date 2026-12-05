@@ -6,9 +6,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from novel_harness.book import Book
-from novel_harness.config import ModelSpec, ProviderConfig
+from novel_harness.config import PROJECT_ROOT, ModelSpec, ProviderConfig
 from novel_harness.llm import ChatClient
 
+from .memory import BookMemory
 from .prompts import SYSTEM_PROMPT
 from .tools import BOOK_TOOL_SCHEMAS, BookTools, WebSearcher, parse_tool_arguments
 from .usage import Usage
@@ -37,6 +38,7 @@ class QuestionResult:
     elapsed_ms: int
     usage: dict[str, int]
     tool_trace: list[dict[str, Any]] = field(default_factory=list)
+    trace: list[dict[str, Any]] = field(default_factory=list)
     error: str = ""
 
 
@@ -67,17 +69,35 @@ class BookFriendAgent:
         self,
         question: str,
         history: list[dict[str, Any]] | None = None,
+        state: dict[str, Any] | None = None,
     ) -> QuestionResult:
         started = time.monotonic()
         usage = Usage()
         web = WebSearcher(self.provider, self.model, usage)
-        tools = BookTools(self.book, web, usage)
+        memory = BookMemory(PROJECT_ROOT / "data" / "book_memory")
+        tools = BookTools(self.book, web, usage, memory=memory)
+        user_content = question
+        if state:
+            user_content += (
+                "\n\n[内部对话账本，只用于保持立场，不要复述]\n"
+                + json.dumps(state, ensure_ascii=False, indent=2)
+            )
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": SYSTEM_PROMPT},
             *(history or []),
-            {"role": "user", "content": question},
+            {"role": "user", "content": user_content},
         ]
         trace: list[dict[str, Any]] = []
+
+        def log(**fields: Any) -> None:
+            trace.append(
+                {
+                    "ts_ms": int((time.monotonic() - started) * 1000),
+                    **fields,
+                }
+            )
+
+        log(event="question_start", context_chars=self._context_chars(messages))
         last_content = ""
         force_next = False
         refusal_retries = 0
@@ -100,11 +120,27 @@ class BookFriendAgent:
                         trace,
                         "模型触发内容过滤" if refused else "",
                     )
+                log(
+                    event="llm_start",
+                    step=step,
+                    forced=True,
+                    context_chars=self._context_chars(messages),
+                )
+                llm_started = time.monotonic()
                 response = self.client.chat(
                     messages,
                     tools=None,
                     max_tokens=self.max_tokens,
                     temperature=self.temperature,
+                )
+                log(
+                    event="llm_end",
+                    step=step,
+                    forced=True,
+                    elapsed_ms=int((time.monotonic() - llm_started) * 1000),
+                    prompt_tokens=response.prompt_tokens,
+                    completion_tokens=response.completion_tokens,
+                    finish_reason=response.finish_reason,
                 )
                 usage.add(response)
                 answer = response.content.strip()
@@ -121,12 +157,29 @@ class BookFriendAgent:
                     else ("" if answer else "模型没有给出最终回答"),
                 )
 
+            log(
+                event="llm_start",
+                step=step,
+                forced=False,
+                context_chars=self._context_chars(messages),
+            )
+            llm_started = time.monotonic()
             response = self.client.chat(
                 messages,
                 tools=BOOK_TOOL_SCHEMAS,
                 tool_choice="auto",
                 max_tokens=self.max_tokens,
                 temperature=self.temperature,
+            )
+            log(
+                event="llm_end",
+                step=step,
+                forced=False,
+                elapsed_ms=int((time.monotonic() - llm_started) * 1000),
+                prompt_tokens=response.prompt_tokens,
+                completion_tokens=response.completion_tokens,
+                finish_reason=response.finish_reason,
+                tool_calls=[call.name for call in response.tool_calls],
             )
             usage.add(response)
 
@@ -186,7 +239,20 @@ class BookFriendAgent:
             for call in response.tool_calls:
                 args = parse_tool_arguments(call.arguments)
                 usage.tool_calls += 1
+                log(event="tool_start", step=step, tool=call.name, args=args)
+                tool_started = time.monotonic()
                 observation = tools.execute(call.name, args)
+                tool_elapsed = int((time.monotonic() - tool_started) * 1000)
+                log(
+                    event="tool_end",
+                    step=step,
+                    tool=call.name,
+                    elapsed_ms=tool_elapsed,
+                    observation_chars=len(
+                        json.dumps(observation, ensure_ascii=False)
+                    ),
+                    error=observation.get("error") if isinstance(observation, dict) else None,
+                )
                 trace.append(
                     {
                         "tool": call.name,
@@ -287,6 +353,21 @@ class BookFriendAgent:
             )
 
     @staticmethod
+    def _context_chars(messages: list[dict[str, Any]]) -> int:
+        total = 0
+        for message in messages:
+            content = message.get("content")
+            if isinstance(content, str):
+                total += len(content)
+            elif content is not None:
+                total += len(json.dumps(content, ensure_ascii=False))
+            if message.get("tool_calls"):
+                total += len(
+                    json.dumps(message["tool_calls"], ensure_ascii=False)
+                )
+        return total
+
+    @staticmethod
     def _result(
         question: str,
         answer: str,
@@ -296,12 +377,29 @@ class BookFriendAgent:
         trace: list[dict[str, Any]],
         error: str = "",
     ) -> QuestionResult:
+        elapsed_ms = int((time.monotonic() - started) * 1000)
+        trace.append(
+            {
+                "ts_ms": elapsed_ms,
+                "event": "question_end",
+                "status": status,
+                "elapsed_ms": elapsed_ms,
+                "usage": usage.as_dict(),
+                "error": error,
+            }
+        )
+        tool_trace = [
+            item
+            for item in trace
+            if "tool" in item and "event" not in item
+        ]
         return QuestionResult(
             question=question,
             answer=answer,
             status=status,
-            elapsed_ms=int((time.monotonic() - started) * 1000),
+            elapsed_ms=elapsed_ms,
             usage=usage.as_dict(),
-            tool_trace=trace,
+            tool_trace=tool_trace,
+            trace=trace,
             error=error,
         )

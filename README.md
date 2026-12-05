@@ -22,6 +22,8 @@ cp .env.example .env
 PYTHONPATH=src python -m bookfriend tasks
 PYTHONPATH=src python -m bookfriend smoke --question "黄蓉第一次出场时的形象"
 PYTHONPATH=src python -m bookfriend run --model mimo-flash
+PYTHONPATH=src python -m bookfriend dialogues --model mimo-flash
+PYTHONPATH=src python -m bookfriend dialogue --id huang-yaoshi
 ```
 
 书友实验的输出在 `runs/bookfriend/<timestamp>/`；完整报告在
@@ -49,10 +51,13 @@ tests/                # 本地测试，不调用模型
 ## 关键设计
 
 - 模型是策略，harness 是环境；harness 不预选证据。
-- 工具：章节列表、全文检索、读章节、统计、联网。
+- 工具：章节列表、全文检索、读章节、统计、book memory、联网。
+- `book_memory`：章节一句话、人物别名/首次出场、关键场景，只做导航。
 - 默认让模型自己判断：书内事实回原文，外部信息才联网。
 - 旧工具观察会压缩，避免上下文无限增长。
-- 每次问答记录耗时、prompt/completion tokens、工具调用、联网次数。
+- 每次问答记录耗时、prompt/completion tokens、工具调用、联网次数；
+  每题有 `trace.json` 和 answer.md 时间线。
+- 多轮对话注入最小“对话账本”，用于保持立场和记录用户观点。
 - 书友回答不强制引用；需要出处时再查。
 
 ## 环境

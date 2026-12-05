@@ -116,7 +116,7 @@ def cmd_report(args: argparse.Namespace) -> int:
 def cmd_web(args: argparse.Namespace) -> int:
     """Only run the web-search phase, for connectivity debugging."""
     from .book import Book
-    from .config import DEFAULT_DATA_ROOT
+    from .config import get_data_root
     from .harness import Harness
     from .runner import _run_id
 
@@ -126,7 +126,7 @@ def cmd_web(args: argparse.Namespace) -> int:
     if not provider.api_key:
         print(f"{args.model} 缺少 key", file=sys.stderr)
         return 2
-    book = Book(DEFAULT_DATA_ROOT)
+    book = Book(get_data_root())
     run_id = _run_id(args.model, 99)
     harness = Harness(
         book,

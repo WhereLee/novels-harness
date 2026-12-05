@@ -7,8 +7,8 @@ from typing import Any
 
 from novel_harness.book import Book
 from novel_harness.config import (
-    DEFAULT_DATA_ROOT,
     PROJECT_ROOT,
+    get_data_root,
     get_model,
     get_provider_config,
     load_env,
@@ -37,7 +37,7 @@ def _new_agent(alias: str = "mimo-flash") -> BookFriendAgent:
     provider = get_provider_config(model.provider)
     if not provider.api_key:
         raise RuntimeError(f"{alias} 缺少 API key")
-    book = Book(DEFAULT_DATA_ROOT)
+    book = Book(get_data_root())
     return BookFriendAgent(
         book,
         provider,
@@ -58,6 +58,7 @@ def _result_dict(result: QuestionResult) -> dict[str, Any]:
         "elapsed_ms": result.elapsed_ms,
         "usage": result.usage,
         "tool_trace": result.tool_trace,
+        "trace": result.trace,
         "error": result.error,
     }
 
@@ -81,6 +82,22 @@ def _write_answer(path: Path, title: str, result: QuestionResult) -> None:
         lines.append(
             f"- `{item.get('tool')}` {json.dumps(item.get('args'), ensure_ascii=False)}"
         )
+    lines += ["", "## 时间线", "", "| ts(ms) | event | step/tool | ms | tokens | context |", "| ---: | --- | --- | ---: | --- | ---: |"]
+    for event in result.trace:
+        if event.get("event") not in ("llm_end", "tool_end"):
+            continue
+        tokens = ""
+        if event.get("event") == "llm_end":
+            tokens = (
+                f"{event.get('prompt_tokens', 0)}+"
+                f"{event.get('completion_tokens', 0)}"
+            )
+        lines.append(
+            f"| {event.get('ts_ms', 0)} | {event.get('event')} | "
+            f"{event.get('tool') or event.get('step')} | "
+            f"{event.get('elapsed_ms', 0)} | {tokens} | "
+            f"{event.get('context_chars', '')} |"
+        )
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -95,8 +112,13 @@ def run_single(
     result = agent.run_question(question)
     task_dir = run_dir / task_id
     task_dir.mkdir(parents=True, exist_ok=True)
+    payload = _result_dict(result)
     (task_dir / "result.json").write_text(
-        json.dumps(_result_dict(result), ensure_ascii=False, indent=2) + "\n",
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    (task_dir / "trace.json").write_text(
+        json.dumps(result.trace, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
     _write_answer(task_dir / "answer.md", task_id, result)
@@ -133,6 +155,15 @@ def run_pair(
     }
     (task_dir / "result.json").write_text(
         json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    (task_dir / "trace.json").write_text(
+        json.dumps(
+            {"q1": first.trace, "q2": second.trace},
+            ensure_ascii=False,
+            indent=2,
+        )
+        + "\n",
         encoding="utf-8",
     )
     lines = [

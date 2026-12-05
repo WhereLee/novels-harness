@@ -3,8 +3,10 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from datetime import datetime
 from pathlib import Path
 
+from .dialogue import DIALOGUES, run_all_dialogues, run_dialogue
 from .runner import PAIR, RUNS_ROOT, SINGLES, run_all, run_single
 
 
@@ -45,6 +47,27 @@ def cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_dialogues(args: argparse.Namespace) -> int:
+    run_dir = run_all_dialogues(alias=args.model)
+    print(f"\nrun_dir: {run_dir}")
+    return 0
+
+
+def cmd_dialogue(args: argparse.Namespace) -> int:
+    dialogue = next(
+        (item for item in DIALOGUES if item["id"] == args.id),
+        None,
+    )
+    if dialogue is None:
+        print(f"未知 dialogue id：{args.id}", file=sys.stderr)
+        return 2
+    run_dir = RUNS_ROOT / "dialogues" / datetime.now().strftime("%Y%m%d-%H%M%S")
+    run_dir.mkdir(parents=True, exist_ok=True)
+    run_dialogue(dialogue, run_dir=run_dir, alias=args.model)
+    print(f"\nrun_dir: {run_dir}")
+    return 0
+
+
 def cmd_show(args: argparse.Namespace) -> int:
     run_dir = Path(args.run_dir)
     summary = run_dir / "summary.json"
@@ -72,6 +95,15 @@ def main(argv: list[str] | None = None) -> int:
     p_run = sub.add_parser("run")
     p_run.add_argument("--model", default="mimo-flash")
     p_run.set_defaults(func=cmd_run)
+
+    p_dialogues = sub.add_parser("dialogues")
+    p_dialogues.add_argument("--model", default="mimo-flash")
+    p_dialogues.set_defaults(func=cmd_dialogues)
+
+    p_dialogue = sub.add_parser("dialogue")
+    p_dialogue.add_argument("--id", required=True)
+    p_dialogue.add_argument("--model", default="mimo-flash")
+    p_dialogue.set_defaults(func=cmd_dialogue)
 
     p_show = sub.add_parser("show")
     p_show.add_argument("run_dir")

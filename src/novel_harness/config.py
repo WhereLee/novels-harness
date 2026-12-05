@@ -27,6 +27,11 @@ def load_env() -> None:
     _load_dotenv(PROJECT_ROOT / ".env.deepseek")
 
 
+def get_data_root() -> Path:
+    raw = os.environ.get("NOVEL_DATA_ROOT", "").strip()
+    return Path(raw).expanduser() if raw else DEFAULT_DATA_ROOT
+
+
 @dataclass(frozen=True)
 class ProviderConfig:
     name: str

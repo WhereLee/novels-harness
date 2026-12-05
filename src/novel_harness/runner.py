@@ -9,8 +9,8 @@ from typing import Any
 
 from .book import Book
 from .config import (
-    DEFAULT_DATA_ROOT,
     DEFAULT_RUNS_ROOT,
+    get_data_root,
     get_model,
     get_provider_config,
     load_env,
@@ -40,7 +40,7 @@ def run_one(
     provider = get_provider_config(model.provider)
     if not provider.api_key:
         raise RuntimeError(f"{alias} 缺少 API key（provider={model.provider}）")
-    book = Book(DEFAULT_DATA_ROOT)
+    book = Book(get_data_root())
     run_id = _run_id(alias, run_index)
     run_dir = runs_root / run_id
     harness = Harness(

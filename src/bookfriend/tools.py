@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from typing import Any
 
 from novel_harness.book import Book
 from novel_harness.config import ModelSpec, ProviderConfig
 from novel_harness.llm import ChatClient, web_search_tools
 
+from .memory import BookMemory
 from .usage import Usage
 
 _URL_RE = re.compile(r"https?://[^\s)\]}>\"']+")
@@ -73,6 +75,29 @@ BOOK_TOOL_SCHEMAS: list[dict[str, Any]] = [
     {
         "type": "function",
         "function": {
+            "name": "book_memory",
+            "description": (
+                "查本书的导航卡：章节一句话、人物别名/首次出场/关键章节、关键场景。"
+                "只作导航，不是证据；具体情节仍要 read_chapter 回原文。"
+                "复杂题先用它决定读哪几章。"
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "kind": {
+                        "type": "string",
+                        "enum": ["chapters", "characters", "scenes", "all"],
+                    },
+                    "query": {"type": "string"},
+                    "limit": {"type": "integer"},
+                },
+                "required": ["kind"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "web_search",
             "description": (
                 "联网搜索公开资料。书内情节不要依赖它；只在版本、作者、出版信息、"
@@ -123,6 +148,7 @@ class WebSearcher:
         self.client = ChatClient(provider, model)
 
     def search(self, query: str) -> dict[str, Any]:
+        started = time.monotonic()
         messages = [
             {
                 "role": "system",
@@ -146,14 +172,26 @@ class WebSearcher:
             "query": query,
             "brief": response.content[:6000] or "（联网搜索未返回正文）",
             "sources": sources[:8],
+            "web_usage": {
+                "prompt_tokens": response.prompt_tokens,
+                "completion_tokens": response.completion_tokens,
+                "latency_ms": int((time.monotonic() - started) * 1000),
+            },
         }
 
 
 class BookTools:
-    def __init__(self, book: Book, web: WebSearcher, usage: Usage):
+    def __init__(
+        self,
+        book: Book,
+        web: WebSearcher,
+        usage: Usage,
+        memory: BookMemory | None = None,
+    ):
         self.book = book
         self.web = web
         self.usage = usage
+        self.memory = memory
 
     def execute(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         try:
@@ -179,6 +217,14 @@ class BookTools:
                 if not pattern:
                     return {"error": "pattern 不能为空"}
                 return self.book.stats(pattern)
+            if name == "book_memory":
+                if self.memory is None:
+                    return {"error": "book_memory 未配置"}
+                return self.memory.query(
+                    str(args.get("kind", "all")),
+                    str(args.get("query", "")),
+                    int(args.get("limit", 12)),
+                )
             if name == "web_search":
                 query = str(args.get("query", "")).strip()
                 if not query:
