@@ -27,6 +27,8 @@ PYTHONPATH=src python -m bookfriend dialogue --id huang-yaoshi
 PYTHONPATH=src python -m bookfriend challenges --model mimo-flash
 PYTHONPATH=src python -m bookfriend challenge --id ai-right --verify
 PYTHONPATH=src python -m bookfriend webtests --model mimo-flash
+PYTHONPATH=src python -m bookfriend chat
+PYTHONPATH=src python -m bookfriend chat --session runs/bookfriend/chat/xxx.jsonl
 ```
 
 书友实验的输出在 `runs/bookfriend/<timestamp>/`；完整报告在
@@ -63,6 +65,12 @@ tests/                # 本地测试，不调用模型
 - 上下文超过 96k 字符时触发 compaction：`thinking=disabled` 的模型摘要 +
   最近 12 条消息；失败时规则压缩兜底。
 - 同一轮泛搜 2 次后会提示必须 `read_chapter`；`book_memory` 支持自然语言场景查询。
+- `chat` 入口支持连续对话；退出后用同一个 `session.jsonl` 恢复 history/state。
+- 证据护栏：
+  - 0 工具但出现引文/章节，会触发一次 `source_retry`；
+  - 引文未在本地原文找到，会触发一次 `quote_retry`，仍找不到则去掉引号并标“待核”；
+  - 反驳开场自动去掉“你说得对 / 我上一轮说得不够”。
+- 对话追问工具预算 8 次；复杂题优先收口，不重复读章。
 - 每次问答记录耗时、prompt/completion tokens、工具调用、联网次数；
   每题有 `trace.json` 和 answer.md 时间线。
 - 多轮对话注入最小“对话账本”，用于保持立场和记录用户观点；

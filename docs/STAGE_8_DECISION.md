@@ -1,5 +1,8 @@
 # Stage 8 决策：停在 harness，不做薄 API / Java / 前端
 
+> 实施状态：Stage 9 已落地 chat CLI、跨进程 resume、引文/来源护栏和追问工具收口；
+> 正式的 2 次稳定性跑仍待补。
+
 ## 决策
 
 **现在不做薄 API/SSE，不做 Java 控制面、计费、配额、前端。**

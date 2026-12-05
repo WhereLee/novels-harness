@@ -119,7 +119,7 @@ def run_dialogue(
             user_text,
             history=history,
             state=turn_state,
-            max_tool_calls=8 if index == 1 else 12,
+            max_tool_calls=8,
             thinking="disabled",
             verify=False,
         )

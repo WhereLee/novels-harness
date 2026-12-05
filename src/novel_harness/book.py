@@ -39,6 +39,7 @@ class Book:
             if item.get("file")
         ]
         self._line_cache: dict[str, list[str]] = {}
+        self._full_text: str | None = None
 
     def chapters(self) -> list[Section]:
         return [s for s in self.sections if s.kind == "chapter"]
@@ -58,6 +59,15 @@ class Book:
                 encoding="utf-8"
             ).splitlines()
         return self._line_cache[section.file]
+
+    def full_text(self) -> str:
+        if self._full_text is None:
+            self._full_text = "\n".join(
+                line
+                for section in self.chapters()
+                for line in self.lines(section)
+            )
+        return self._full_text
 
     def describe(self) -> dict:
         return {

@@ -7,6 +7,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .challenges import CHALLENGES, run_all_challenges, run_challenge
+from .chat import run_chat
 from .dialogue import DIALOGUES, run_all_dialogues, run_dialogue
 from .runner import PAIR, RUNS_ROOT, SINGLES, run_all, run_single
 from .webtest import run_all_web_tests
@@ -102,6 +103,24 @@ def cmd_challenge(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_chat(args: argparse.Namespace) -> int:
+    if args.session:
+        session_path = Path(args.session)
+    else:
+        session_path = (
+            RUNS_ROOT
+            / "chat"
+            / f"{datetime.now().strftime('%Y%m%d-%H%M%S')}.jsonl"
+        )
+    run_chat(
+        session_path=session_path,
+        model=args.model,
+        verify=args.verify,
+    )
+    print(f"\nsession: {session_path}")
+    return 0
+
+
 def cmd_show(args: argparse.Namespace) -> int:
     run_dir = Path(args.run_dir)
     summary = run_dir / "summary.json"
@@ -153,6 +172,12 @@ def main(argv: list[str] | None = None) -> int:
     p_challenge.add_argument("--model", default="mimo-flash")
     p_challenge.add_argument("--verify", action="store_true")
     p_challenge.set_defaults(func=cmd_challenge)
+
+    p_chat = sub.add_parser("chat")
+    p_chat.add_argument("--session", default="")
+    p_chat.add_argument("--model", default="mimo-flash")
+    p_chat.add_argument("--verify", action="store_true")
+    p_chat.set_defaults(func=cmd_chat)
 
     p_show = sub.add_parser("show")
     p_show.add_argument("run_dir")

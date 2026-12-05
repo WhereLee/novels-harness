@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -24,6 +25,41 @@ _REFUSAL_MARKERS = (
     "cannot assist",
     "can't assist",
 )
+
+_QUOTE_RE = re.compile(r"[“\"「]([^”\"」\n]{12,})[”\"」]")
+
+_QUOTE_MARKS = str.maketrans("", "", "“”‘’\"'「」『』")
+
+_SYCOPHANTIC_OPENER_RE = re.compile(
+    r"^\s*(?:\*\*)?(?:你说得对|你说得没错|我上一轮说得不够)"
+    r"(?:\*\*)?\s*(?:[，,：:。.\-—]+\s*|\s+)"
+)
+
+_BOOK_CUES = (
+    "原文",
+    "原话",
+    "书中",
+    "书里",
+    "金庸",
+    "写道",
+    "写着",
+    "写到",
+    "那句",
+    "一句",
+    "原句",
+    "台词",
+    "看出",
+    "指出",
+    "提到",
+    "说过",
+    "讲过",
+    "道：",
+    "说：",
+)
+
+_SPEECH_CUES = ("他说", "她说", "说道", "说")
+
+_CITATION_CUES = (*_BOOK_CUES, *_SPEECH_CUES)
 
 
 def _is_refusal(text: str) -> bool:
@@ -87,6 +123,7 @@ class BookFriendAgent:
         self.temperature = temperature
         self.compact_at_chars = compact_at_chars
         self.compact_keep_last = compact_keep_last
+        self._quote_corpus: str | None = None
 
     def run_question(
         self,
@@ -144,6 +181,8 @@ class BookFriendAgent:
         last_content = ""
         force_next = False
         refusal_retries = 0
+        quote_retry = False
+        source_retry = False
         searches_since_read = 0
         search_nudged = False
 
@@ -238,12 +277,11 @@ class BookFriendAgent:
             )
             usage.add(response)
 
-            if response.content.strip():
-                last_content = response.content.strip()
-
             if not response.tool_calls:
                 if response.content.strip():
-                    if _is_refusal(response.content) and refusal_retries < 1:
+                    answer = response.content.strip()
+                    refused = _is_refusal(answer)
+                    if refused and refusal_retries < 1:
                         refusal_retries += 1
                         messages.append(
                             {
@@ -256,15 +294,80 @@ class BookFriendAgent:
                         )
                         last_content = ""
                         continue
-                    return finish(
-                        response.content.strip(),
-                        "ok" if not _is_refusal(response.content) else "refused",
-                        (
-                            ""
-                            if not _is_refusal(response.content)
-                            else "模型触发内容过滤"
-                        ),
+                    if refused:
+                        return finish(answer, "refused", "模型触发内容过滤")
+                    if (
+                        usage.tool_calls == 0
+                        and not source_retry
+                        and self._has_citation(answer)
+                    ):
+                        source_retry = True
+                        last_content = ""
+                        log(
+                            event="source_retry",
+                            reason="zero_tools_with_citation",
+                        )
+                        messages.append(
+                            {"role": "assistant", "content": answer}
+                        )
+                        messages.append(
+                            {
+                                "role": "user",
+                                "content": (
+                                    "这一轮你一次工具都没用。回答里出现了"
+                                    "引文、章节或具体情节；请先用 book_memory、"
+                                    "search_text 或 read_chapter 核对，再重写。"
+                                    "不要凭记忆写引文。"
+                                ),
+                            }
+                        )
+                        continue
+                    if (
+                        usage.tool_calls == 0
+                        and self._has_citation(answer)
+                    ):
+                        log(
+                            event="source_unverified",
+                            reason="zero_tools_with_citation",
+                        )
+                        answer = (
+                            answer.rstrip()
+                            + "\n\n（说明：本轮未调用工具核对，"
+                            "以上引文/章节请当作待核。）"
+                        )
+                    misses = (
+                        []
+                        if usage.web_calls
+                        else self._unverified_quotes(answer)
                     )
+                    if misses and not quote_retry:
+                        quote_retry = True
+                        last_content = ""
+                        log(event="quote_retry", quotes=misses[:5])
+                        messages.append(
+                            {"role": "assistant", "content": answer}
+                        )
+                        messages.append(
+                            {
+                                "role": "user",
+                                "content": (
+                                    "以下引文没有在本地原文中找到：\n"
+                                    + "\n".join(
+                                        f"- “{quote[:120]}”"
+                                        for quote in misses[:5]
+                                    )
+                                    + "\n请重写回答：只保留工具能查到的原文；"
+                                    "找不到的引文去掉引号，改成转述或"
+                                    "“我记得，待核”。不要新增未核对的事实。"
+                                ),
+                            }
+                        )
+                        continue
+                    if misses:
+                        log(event="quote_unverified", quotes=misses[:5])
+                        answer = self._mark_unverified_quotes(answer, misses)
+                    last_content = answer
+                    return finish(answer, "ok")
                 messages.append(
                     {
                         "role": "user",
@@ -272,6 +375,9 @@ class BookFriendAgent:
                     }
                 )
                 continue
+
+            if response.content.strip():
+                last_content = response.content.strip()
 
             messages.append(
                 {
@@ -470,6 +576,31 @@ class BookFriendAgent:
             )
             if corrected and not _is_refusal(corrected):
                 answer = corrected
+        rewritten = self._strip_sycophantic_opener(answer)
+        if rewritten != answer:
+            trace.append(
+                {
+                    "ts_ms": int((time.monotonic() - started) * 1000),
+                    "event": "opener_rewrite",
+                }
+            )
+            answer = rewritten
+        if (
+            answer
+            and not usage.web_calls
+            and getattr(self, "book", None) is not None
+        ):
+            misses = self._unverified_quotes(answer)
+            if misses:
+                trace.append(
+                    {
+                        "ts_ms": int((time.monotonic() - started) * 1000),
+                        "event": "quote_unverified",
+                        "stage": "finalize",
+                        "quotes": misses[:5],
+                    }
+                )
+                answer = self._mark_unverified_quotes(answer, misses)
         answer = self._dedupe_paragraphs(answer)
         result = self._result(question, answer, status, started, usage, trace, error)
         if history is not None:
@@ -629,6 +760,113 @@ class BookFriendAgent:
             if text:
                 lines.append(f"{role}: {text}")
         return "\n".join(lines)
+
+    @staticmethod
+    def _has_citation(answer: str) -> bool:
+        return (
+            answer.count('"') >= 2
+            or "“" in answer
+            or bool(re.search(r"第\s*\d+\s*章", answer))
+            or "原文" in answer
+        )
+
+    @staticmethod
+    def _quote_candidate(
+        answer: str,
+        match: re.Match[str],
+    ) -> str | None:
+        quote = match.group(1).strip()
+        if not quote or len(quote) > 120:
+            return None
+        if quote[0] in "。，！？；：、…—":
+            return None
+        if "\n" in quote or "**" in quote or '"' in quote:
+            return None
+        if quote.count("。") + quote.count("！") + quote.count("？") > 2:
+            return None
+        if quote.count("：") > 2 or "——" in quote:
+            return None
+        context = answer[max(0, match.start() - 40) : match.start()]
+        if any(
+            marker in context
+            for marker in (
+                "神雕",
+                "另一本书",
+                "网上",
+                "外部",
+                "新修版",
+                "连载版",
+            )
+        ):
+            return None
+        prefix = answer[max(0, match.start() - 12) : match.start()]
+        cut = max(prefix.rfind(char) for char in "“\"「”」")
+        if cut >= 0:
+            prefix = prefix[cut + 1 :]
+        if "你" in prefix and not any(
+            cue in prefix for cue in ("原文", "原话", "书中", "书里", "金庸")
+        ):
+            return None
+        cues = [cue for cue in _CITATION_CUES if cue in prefix]
+        if not cues:
+            return None
+        if any(cue in _BOOK_CUES for cue in cues):
+            return quote
+        if any(cue in _SPEECH_CUES for cue in cues):
+            if "你" in prefix or len(quote) < 13:
+                return None
+            return quote
+        return None
+
+    @staticmethod
+    def _normalize_quote(text: str) -> str:
+        return "".join(text.split()).translate(_QUOTE_MARKS)
+
+    def _unverified_quotes(self, answer: str) -> list[str]:
+        text = getattr(self, "_quote_corpus", None)
+        if text is None:
+            text = self._normalize_quote(self.book.full_text())
+            self._quote_corpus = text
+        misses: list[str] = []
+        seen: set[str] = set()
+        for match in _QUOTE_RE.finditer(answer):
+            quote = self._quote_candidate(answer, match)
+            if quote is None or quote in seen:
+                continue
+            parts = [
+                part
+                for part in re.split(r"……|…|\.\.\.", quote)
+                if len("".join(part.split())) >= 8
+            ]
+            if not parts:
+                parts = [quote]
+            if all(
+                self._normalize_quote(part) in text
+                for part in parts
+            ):
+                continue
+            seen.add(quote)
+            misses.append(quote)
+        return misses
+
+    @staticmethod
+    def _mark_unverified_quotes(answer: str, misses: list[str]) -> str:
+        for quote in misses:
+            answer = answer.replace(f"“{quote}”", quote)
+            answer = answer.replace(f"\"{quote}\"", quote)
+            answer = answer.replace(f"「{quote}」", quote)
+        return (
+            answer.rstrip()
+            + "\n\n（说明：以上有引文未在本地原文核到，已去掉引号，"
+            "暂不作为原文引用。）"
+        )
+
+    @staticmethod
+    def _strip_sycophantic_opener(text: str) -> str:
+        rewritten = _SYCOPHANTIC_OPENER_RE.sub("", text, count=1)
+        if not rewritten.strip():
+            return text
+        return rewritten
 
     @staticmethod
     def _dedupe_paragraphs(text: str) -> str:
