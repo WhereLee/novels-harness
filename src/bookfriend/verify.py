@@ -13,8 +13,9 @@ VERIFY_PROMPT = """你是原文校对员。只核对回答里的具体事实：
 
 不要评价文风，不要补充新观点，不要重写整篇回答。
 用工具查原文。对每条具体断言给出 supported / contradicted / unverified。
-发现 contradicted：改成正确说法。
-发现 unverified：改成“我记得/待核”或删掉。
+发现 contradicted：只改这一句，改成正确说法。
+发现 unverified：只在 issues 里标出，不要改 corrected_answer；
+不要给整篇回答加“待核”，也不要把 supported 的句子改得更保守。
 没有问题的句子保持原样。
 
 最后只输出一个 JSON 对象：
