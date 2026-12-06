@@ -152,15 +152,15 @@ Agent 在真实动作发生时推送：
 
 ## 8. 验收结果
 
-- 单测：`88 passed`；
-- 前端构建：通过；JS 249.60 kB / gzip 78.46 kB；
+- 单测：`90 passed`；
+- 前端构建：通过；JS 249.70 kB / gzip 78.47 kB；
 - 真实 SSE（MiMo）：首个 `process` 42ms，首个 reasoning 约 0.93s，首个正文约 5.7s，总 11.2s；
 - 真实 Agent（MiMo）：工具循环 6 次，reasoning 488 字，process 完整；
 - 真实 Agent（DeepSeek）：工具循环 6 次，reasoning 268 字，process 完整；
 - Playwright 桌面：首个过程区 42ms、默认展开、步骤追加、完成后折叠、点击展开、刷新后仍可展开；
 - Playwright 移动端：无横向溢出，输入框可见；
 - 停止：过程区保持展开，显示“已停止”；刷新后取消轮次的过程和 reasoning 仍在，且不进入下一轮模型历史；
-- 模拟错误：过程区保持展开，错误条可重试；
+- 模拟错误：过程区保持展开，错误条可重试；服务端错误轮次也会持久化过程和 reasoning，且不进入下一轮模型历史；
 - Lighthouse：Performance / Accessibility / Best Practices / SEO 均为 100；
 - console 0 error。
 

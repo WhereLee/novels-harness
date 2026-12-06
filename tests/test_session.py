@@ -129,6 +129,31 @@ def test_cancelled_turn_keeps_process_but_not_model_history(
     assert turn["process"][0]["label"] == "在翻书"
 
 
+def test_error_turn_keeps_process_but_not_model_history(
+    tmp_path: Path,
+) -> None:
+    store = SessionStore(tmp_path / "session.jsonl")
+    result = make_result("q", "")
+    result.status = "error"
+    result.error = "断流"
+    result.process = [
+        {
+            "id": "llm-1",
+            "kind": "thinking",
+            "label": "在翻书",
+            "status": "error",
+            "elapsed_ms": 10,
+        }
+    ]
+    result.reasoning = "先找。"
+    store.append(result, state={"goal": "g"})
+
+    assert store.messages() == []
+    turn = store.turns()[0]
+    assert turn["status"] == "error"
+    assert turn["process"][0]["status"] == "error"
+
+
 def test_ask_turn_enters_history_as_the_question_itself(
     tmp_path: Path,
 ) -> None:

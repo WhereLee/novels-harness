@@ -235,6 +235,62 @@ def test_chat_stream_emits_reasoning_and_process_and_persists(
     assert turn["protocol"] == "responses"
 
 
+def test_failed_turn_persists_process_for_refresh(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    book = upload_book(client)
+    session = client.post(
+        f"/api/books/{book['id']}/sessions"
+    ).json()
+
+    class ExplodingAgent:
+        def run_question(
+            self,
+            text: str,
+            history: list[dict[str, Any]] | None = None,
+            state: dict[str, Any] | None = None,
+            **kwargs: Any,
+        ) -> QuestionResult:
+            on_process = kwargs.get("on_process")
+            on_reasoning = kwargs.get("on_reasoning")
+            if on_process:
+                on_process(
+                    {
+                        "id": "llm-1",
+                        "kind": "thinking",
+                        "label": "在翻书",
+                        "detail": "第 1 轮",
+                        "status": "running",
+                        "started_ms": 0,
+                        "elapsed_ms": 0,
+                    }
+                )
+            if on_reasoning:
+                on_reasoning("先看张三。")
+            raise RuntimeError("断流")
+
+    monkeypatch.setattr(
+        server, "_make_agent", lambda record: ExplodingAgent()
+    )
+
+    response = client.post(
+        f"/api/sessions/{session['id']}/messages",
+        json={"text": "张三什么时候出场？"},
+    )
+
+    assert response.status_code == 200
+    assert "event: error" in response.text
+    assert "event: process" in response.text
+    session_data = client.get(f"/api/sessions/{session['id']}").json()
+    turn = session_data["turns"][0]
+    assert turn["status"] == "error"
+    assert turn["process"][0]["label"] == "在翻书"
+    assert turn["reasoning"] == "先看张三。"
+    assert session_data["messages"] == []
+
+
 def test_ask_result_is_exposed(
     tmp_path: Path,
     monkeypatch: Any,

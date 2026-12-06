@@ -482,16 +482,20 @@ export default function ChatView({ detail, onBack }: Props) {
             });
           }
         } else if (
-          turn.status === "cancelled" &&
+          (turn.status === "cancelled" || turn.status === "error") &&
           (turn.process?.length || turn.reasoning?.trim())
         ) {
           mapped.push({
             id: `${sessionId}-a-${turnIndex}`,
             role: "assistant",
-            content: "（已停止）",
-            status: "cancelled",
+            content:
+              turn.status === "cancelled"
+                ? "（已停止）"
+                : "（这次没有答完）",
+            status: turn.status,
             process: turn.process,
             reasoning: turn.reasoning,
+            error: turn.status === "error",
           });
         }
       });

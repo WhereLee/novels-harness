@@ -40,7 +40,7 @@ class SessionStore:
             "protocol": result.protocol,
         }
         if (
-            result.status != "cancelled"
+            result.status not in ("cancelled", "error")
             and result.history
             and any(
                 event.get("event") == "compaction" for event in result.trace
@@ -76,7 +76,7 @@ class SessionStore:
         out: list[dict[str, Any]] = []
         start = 0
         for index in range(len(turns) - 1, -1, -1):
-            if turns[index].get("status") == "cancelled":
+            if turns[index].get("status") in ("cancelled", "error"):
                 continue
             history = turns[index].get("history")
             if isinstance(history, list) and history:
@@ -84,7 +84,7 @@ class SessionStore:
                 start = index + 1
                 break
         for record in turns[start:]:
-            if record.get("status") == "cancelled":
+            if record.get("status") in ("cancelled", "error"):
                 continue
             question = str(record.get("question", "")).strip()
             answer = str(record.get("answer", "")).strip()

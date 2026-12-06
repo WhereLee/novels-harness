@@ -54,7 +54,7 @@
 | 16 | V2 私人书房：任意小说上传 + React | 通用运行时、切章、profile、ask/research、流式、Lighthouse 100 | `v0.18-v2` |
 | 17 | V2 两轮自检：引文列表、AskCard 其他、焦点与 SSE cancelled | 77 tests、浏览器自动化点击、真实流式、Lighthouse 100 | `v0.19-polish` |
 | 18 | V2 产品复盘：agent 自己增删档案、界面去工程词、首次运行诊断 | 81 tests；偏好增删现场验证；引文误报修复 | `v0.20-reflection` |
-| 19 | Responses 默认协议 + 过程面板 + LLM 限制审计 | 88 tests；两家 flash 真实流式；过程展开/折叠/刷新/停止/错误；默认 responses | `v0.21-process` |
+| 19 | Responses 默认协议 + 过程面板 + LLM 限制审计 | 90 tests；两家 flash 真实流式；过程展开/折叠/刷新/停止/错误；默认 responses | `v0.21-process` |
 
 ## Git 规则
 

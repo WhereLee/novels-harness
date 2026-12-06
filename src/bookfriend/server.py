@@ -5,6 +5,7 @@ import json
 import os
 import queue
 import threading
+import time
 import traceback
 from pathlib import Path
 from typing import Any, Callable
@@ -22,7 +23,7 @@ from novel_harness.config import (
 )
 from novel_harness.llm import ChatClient
 
-from .agent import BookFriendAgent
+from .agent import BookFriendAgent, QuestionResult
 from .ingest import ingest_bytes
 from .library import BookRecord, Library
 from .profile import (
@@ -512,6 +513,8 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
         events.put(("reasoning", text))
 
     def worker() -> None:
+        turn_started = time.monotonic()
+        state: dict[str, Any] | None = None
         try:
             history = store.messages()
             state = chat_state(
@@ -578,6 +581,26 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
             events.put(("result", result))
         except Exception as exc:
             traceback.print_exc()
+            detail = f"{type(exc).__name__}: {exc}"[:300]
+            if process_snapshot or reasoning_snapshot:
+                failed = QuestionResult(
+                    question=text,
+                    answer="",
+                    status="error",
+                    elapsed_ms=int(
+                        (time.monotonic() - turn_started) * 1000
+                    ),
+                    usage={},
+                    process=list(process_snapshot),
+                    reasoning="".join(reasoning_snapshot),
+                    error=detail,
+                )
+                try:
+                    store.append(failed, state=state or {})
+                    meta.message_count = len(store.turns())
+                    manager.save(meta)
+                except Exception:  # noqa: BLE001 - keep original error visible
+                    traceback.print_exc()
             events.put(
                 (
                     "error",
@@ -585,7 +608,7 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
                         "message": (
                             "这次请求没完成。可以重试，或者换一个问题。"
                         ),
-                        "detail": f"{type(exc).__name__}: {exc}"[:300],
+                        "detail": detail,
                         "process": list(process_snapshot),
                         "reasoning": "".join(reasoning_snapshot),
                     },
