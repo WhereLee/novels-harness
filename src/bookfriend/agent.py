@@ -185,6 +185,7 @@ class BookFriendAgent:
         refusal_retries = 0
         quote_retry = False
         source_retry = False
+        raw_tool_retry = False
         searches_since_read = 0
         search_nudged = False
 
@@ -283,6 +284,29 @@ class BookFriendAgent:
             if not response.tool_calls:
                 if response.content.strip():
                     answer = response.content.strip()
+                    if self._looks_like_raw_tool_call(answer):
+                        if not raw_tool_retry:
+                            raw_tool_retry = True
+                            last_content = ""
+                            log(event="raw_tool_retry")
+                            messages.append(
+                                {"role": "assistant", "content": answer}
+                            )
+                            messages.append(
+                                {
+                                    "role": "user",
+                                    "content": (
+                                        "请不要输出 <tool_call> XML 文本；"
+                                        "请使用工具调用接口，或直接给出最终回答。"
+                                    ),
+                                }
+                            )
+                            continue
+                        return finish(
+                            "",
+                            "failed",
+                            "模型输出了原始工具调用文本",
+                        )
                     refused = _is_refusal(answer)
                     if refused and refusal_retries < 1:
                         refusal_retries += 1
@@ -783,6 +807,13 @@ class BookFriendAgent:
             if text:
                 lines.append(f"{role}: {text}")
         return "\n".join(lines)
+
+    @staticmethod
+    def _looks_like_raw_tool_call(answer: str) -> bool:
+        return any(
+            marker in answer
+            for marker in ("<tool_call>", "<function=", "<parameter=")
+        )
 
     @staticmethod
     def _has_citation(answer: str) -> bool:

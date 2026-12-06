@@ -49,6 +49,7 @@
 | 11 | 按需 verifier：高强度事实校对 | 只改 contradicted，不改软整篇；默认关闭 | `v0.13-verify` |
 | 12 | 轻量 claim-level 归属检查 | 抓“第X章 + 谁做了什么”；约 +4s/题；默认关闭 | `v0.14-claims` |
 | 13 | 事实基准与检索升级 | 16 题 factbench，12/16 → 16/16；prompt/工具下降 | `v0.15-factbench` |
+| 14 | Factbench 扩展与工具异常修复 | 22 题最终 22/22；raw tool XML 重试；场景卡补齐 | `v0.16-factbench2` |
 
 ## Git 规则
 

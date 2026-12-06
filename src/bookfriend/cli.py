@@ -9,7 +9,7 @@ from pathlib import Path
 from .challenges import CHALLENGES, run_all_challenges, run_challenge
 from .chat import run_chat
 from .dialogue import DIALOGUES, run_all_dialogues, run_dialogue
-from .factbench import run_factbench
+from .factbench import FACT_CASES, run_factbench
 from .runner import PAIR, RUNS_ROOT, SINGLES, run_all, run_single
 from .webtest import run_all_web_tests
 
@@ -110,11 +110,23 @@ def cmd_challenge(args: argparse.Namespace) -> int:
 
 
 def cmd_factbench(args: argparse.Namespace) -> int:
+    cases = None
+    if args.case:
+        selected = set(args.case)
+        cases = [
+            case
+            for case in FACT_CASES
+            if case["id"] in selected
+        ]
+        if not cases:
+            print(f"未知 factbench id：{', '.join(args.case)}", file=sys.stderr)
+            return 2
     run_dir = run_factbench(
         alias=args.model,
         max_tool_calls=args.max_tool_calls,
         verify=args.verify,
         claim_check=args.claim_check,
+        cases=cases,
     )
     print(f"\nrun_dir: {run_dir}")
     return 0
@@ -198,6 +210,12 @@ def main(argv: list[str] | None = None) -> int:
     p_factbench.add_argument("--max-tool-calls", type=int, default=8)
     p_factbench.add_argument("--verify", action="store_true")
     p_factbench.add_argument("--claim-check", action="store_true")
+    p_factbench.add_argument(
+        "--case",
+        action="append",
+        default=[],
+        help="只跑指定 id，可重复",
+    )
     p_factbench.set_defaults(func=cmd_factbench)
 
     p_chat = sub.add_parser("chat")

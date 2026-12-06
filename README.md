@@ -62,8 +62,8 @@ tests/                # 本地测试，不调用模型
 - 工具：章节列表、全文检索、读章节、统计、book memory、联网。
 - `search_text` 支持多关键词空格分隔和 `chapter` 章内过滤；多词命中行优先。
 - `book_memory`：章节一句话、人物别名/首次出场、关键场景，只做导航。
-- `factbench`：16 道固定事实题，覆盖命案/因果/结局/出场/章节归属；
-  输出每题 answer.md 和汇总通过率。
+- `factbench`：22 道固定事实题，覆盖命案/因果/结局/出场/章节归属；
+  输出每题 answer.md 和汇总通过率，支持 `--case` 单题重跑。
 - 默认让模型自己判断：书内事实回原文，外部信息才联网。
 - 旧工具观察会压缩，避免上下文无限增长。
 - 每题有 append-only `session.jsonl`，记录 turn、goal/todos、trace；
