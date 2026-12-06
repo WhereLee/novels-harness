@@ -77,7 +77,7 @@
 ### 自动测试
 
 - `python -m pytest -q`：**77 passed**。
-- `cd web && npm run build`：通过，JS 约 244 kB / gzip 77 kB。
+- `cd web && npm run build`：通过，JS 约 246 kB / gzip 77 kB。
 - `no-legacy` 测试：运行时 12 个模块不含射雕/神雕/黄药师/郭靖/周伯通/黄蓉/欧阳锋/杨康/金庸。
 
 ### 手工端到端
@@ -110,6 +110,12 @@
   ask 轮在历史里只存问题本身，不再把“（我问：…）”这种界面提示喂回模型。
 - 短文本/模型空档案时，用启发式抽取人物和术语补足导航；档案仍标 low，
   并明确“只作导航，不是原文证据”。
+- 两轮自检后的浏览器自动化（Playwright + 本机 Chrome，种子书/会话，不走上传）：
+  打开书、AskCard、点“其他”只聚焦输入框不发消息、切会话、打开引用、
+  切换多条引文、Escape 关闭并把焦点还给引用按钮、新建对话、移动端侧栏、
+  console 无报错。
+- 另跑一次真实流式回答：输入问题 → 出现“停止” → 回答完成 → 引用按钮出现，
+  console 无报错。
 
 ## 已知限制
 
@@ -118,8 +124,8 @@
 3. `cancel` 只阻止结果入库，不能中断已经在跑的 provider 请求。
 4. 流式响应的 token usage 可能为 0；UI 不展示 usage，不影响聊天。
 5. 单用户、本地文件；没有登录、多租户、计费。
-6. 自动测试覆盖 API/ingestion/profile/guards，但还没有 Playwright E2E；
-   浏览器交互目前是手工 + Lighthouse + trace。
+6. 自动测试覆盖 API/ingestion/profile/guards；浏览器 E2E 目前是本地
+   Playwright 脚本（依赖本机 Chrome，未加进 package.json/CI）。
 7. 桌面 1440×900 与移动 390×844 已用真实浏览器检查；更窄的 320px 视口未专门测。
 8. 射雕 legacy benchmark 仍在仓库里，但不进入新书启动路径。
 

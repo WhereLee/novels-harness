@@ -1,6 +1,7 @@
 import type {
   BookDetail,
   BookRecord,
+  CancelledPayload,
   Citation,
   DonePayload,
   SessionMeta,
@@ -96,6 +97,7 @@ export type StreamEvent =
   | { kind: "status"; data: StatusPayload }
   | { kind: "delta"; data: { text: string } }
   | { kind: "done"; data: DonePayload }
+  | { kind: "cancelled"; data: CancelledPayload }
   | { kind: "error"; data: { message: string } };
 
 export async function streamMessage(
@@ -159,6 +161,7 @@ function parseBlock(block: string): StreamEvent | null {
     if (event === "status") return { kind: "status", data };
     if (event === "delta") return { kind: "delta", data };
     if (event === "done") return { kind: "done", data };
+    if (event === "cancelled") return { kind: "cancelled", data };
     if (event === "error") return { kind: "error", data };
   } catch {
     return null;

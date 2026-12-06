@@ -93,3 +93,5 @@ export type StatusPayload = {
   event?: string;
   tool?: string;
 };
+
+export type CancelledPayload = Record<string, never>;

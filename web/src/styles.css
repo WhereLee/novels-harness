@@ -49,6 +49,12 @@ button:disabled {
   opacity: 0.55;
 }
 
+button:focus-visible,
+[role="button"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 ::selection {
   background: var(--accent-soft);
 }
@@ -932,6 +938,34 @@ button:disabled {
   font-family: var(--serif);
   font-size: 20px;
   line-height: 1.4;
+}
+
+.citation-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 12px;
+}
+
+.citation-switch button {
+  border: 1px solid var(--line);
+  background: transparent;
+  padding: 5px 8px;
+  color: var(--muted);
+  font-family: var(--sans);
+  font-size: 10px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.citation-switch button:hover {
+  border-color: var(--line-strong);
+}
+
+.citation-switch button.is-active {
+  border-color: var(--line-strong);
+  background: var(--paper);
+  color: var(--ink);
 }
 
 .drawer-meta {

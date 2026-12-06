@@ -24,6 +24,17 @@ function newId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
 }
 
+function uniqueCitations(citations: Citation[] | undefined): Citation[] {
+  if (!citations?.length) return [];
+  const seen = new Set<string>();
+  return citations.filter((citation) => {
+    const key = `${citation.chapter}:${citation.line}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 function confidenceLabel(value?: string): string {
   if (value === "high") return "清晰";
   if (value === "medium") return "成形";
@@ -77,10 +88,10 @@ function RichText({ text }: { text: string }) {
 
 const MessageRow = memo(function MessageRow({
   message,
-  onCitation,
+  onCitations,
 }: {
   message: ChatMessage;
-  onCitation: (citation: Citation) => void;
+  onCitations: (citations: Citation[]) => void;
 }) {
   if (message.role === "user") {
     return (
@@ -89,6 +100,7 @@ const MessageRow = memo(function MessageRow({
       </div>
     );
   }
+  const citations = uniqueCitations(message.citations);
   return (
     <div className="message-row assistant">
       <div className="assistant-mark">书</div>
@@ -96,12 +108,12 @@ const MessageRow = memo(function MessageRow({
         <div className={`assistant-text ${message.error ? "is-error" : ""}`}>
           <RichText text={message.content} />
         </div>
-        {message.citations && message.citations.length > 0 && (
+        {citations.length > 0 && (
           <button
             className="citation-link"
-            onClick={() => onCitation(message.citations![0])}
+            onClick={() => onCitations(citations)}
           >
-            原文 · {message.citations.length} 处
+            原文 · {citations.length} 处
           </button>
         )}
         {message.status === "failed" && (
@@ -116,10 +128,12 @@ function AskCard({
   ask,
   disabled,
   onAnswer,
+  onFocusInput,
 }: {
   ask: Ask;
   disabled: boolean;
   onAnswer: (answer: string) => void;
+  onFocusInput: () => void;
 }) {
   return (
     <div className="ask-card">
@@ -127,16 +141,22 @@ function AskCard({
       <div className="ask-question">{ask.question}</div>
       {ask.options && ask.options.length > 0 && (
         <div className="ask-options">
-          {ask.options.map((option) => (
-            <button
-              key={option}
-              className="btn btn-quiet"
-              disabled={disabled}
-              onClick={() => onAnswer(option)}
-            >
-              {option}
-            </button>
-          ))}
+          {ask.options.map((option) => {
+            const isOther = option.trim().startsWith("其他");
+            return (
+              <button
+                key={option}
+                className="btn btn-quiet"
+                disabled={disabled}
+                title={isOther ? "在下面的输入框里说" : undefined}
+                onClick={() =>
+                  isOther ? onFocusInput() : onAnswer(option)
+                }
+              >
+                {option}
+              </button>
+            );
+          })}
         </div>
       )}
       <div className="ask-hint">也可以直接在下面回答。</div>
@@ -146,17 +166,61 @@ function AskCard({
 
 function CitationDrawer({
   bookId,
-  citation,
+  citations,
   onClose,
 }: {
   bookId: string;
-  citation: Citation;
+  citations: Citation[];
   onClose: () => void;
 }) {
+  const [index, setIndex] = useState(0);
+  const citation = citations[Math.min(index, citations.length - 1)];
   const [text, setText] = useState(citation.text);
   const [title, setTitle] = useState(citation.title);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const drawerRef = useRef<HTMLElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    closeRef.current?.focus();
+    return () => {
+      const previous = previousFocusRef.current;
+      if (previous?.isConnected) previous.focus();
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onClose();
+        return;
+      }
+      if (event.key !== "Tab" || !drawerRef.current) return;
+      const focusable = Array.from(
+        drawerRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((element) => element.offsetParent !== null);
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
 
   useEffect(() => {
     let cancelled = false;
@@ -181,19 +245,47 @@ function CitationDrawer({
   }, [bookId, citation]);
 
   return (
-    <div className="drawer-layer" role="dialog" aria-modal="true">
-      <button className="drawer-backdrop" onClick={onClose} aria-label="关闭" />
-      <aside className="citation-drawer">
+    <div className="drawer-layer" role="dialog" aria-modal="true" aria-label="原文引用">
+      <button
+        className="drawer-backdrop"
+        onClick={onClose}
+        aria-label="关闭"
+        tabIndex={-1}
+      />
+      <aside className="citation-drawer" ref={drawerRef}>
         <div className="drawer-head">
           <div>
             <div className="drawer-kicker">原文</div>
             <div className="drawer-title">{title}</div>
           </div>
-          <button className="icon-btn" onClick={onClose} aria-label="关闭">
+          <button
+            className="icon-btn"
+            onClick={onClose}
+            aria-label="关闭"
+            ref={closeRef}
+          >
             ×
           </button>
         </div>
-        <div className="drawer-meta">第 {citation.chapter} 节 · 第 {citation.line} 行起</div>
+        {citations.length > 1 && (
+          <div className="citation-switch">
+            {citations.map((item, itemIndex) => (
+              <button
+                key={`${item.chapter}:${item.line}:${itemIndex}`}
+                className={itemIndex === index ? "is-active" : ""}
+                onClick={() => setIndex(itemIndex)}
+              >
+                第 {item.chapter} 章 · 第 {item.line} 行
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="drawer-meta">
+          第 {citation.chapter} 章 · 第 {citation.line} 行起
+          {citations.length > 1
+            ? ` · 第 ${index + 1} / ${citations.length} 处`
+            : ""}
+        </div>
         {loading ? (
           <div className="drawer-loading">正在翻原文…</div>
         ) : error ? (
@@ -220,7 +312,9 @@ export default function ChatView({ detail, onBack }: Props) {
   const [error, setError] = useState("");
   const [retryText, setRetryText] = useState("");
   const [stoppedText, setStoppedText] = useState("");
-  const [selectedCitation, setSelectedCitation] = useState<Citation | null>(null);
+  const [selectedCitations, setSelectedCitations] = useState<Citation[] | null>(
+    null,
+  );
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
@@ -461,12 +555,15 @@ export default function ChatView({ detail, onBack }: Props) {
                     message_count: session.message_count + 1,
                     title:
                       session.title === "新对话"
-                        ? clean.slice(0, 28)
+                        ? clean.replace(/\s+/g, " ").slice(0, 28)
                         : session.title,
                   }
                 : session,
             ),
           );
+        } else if (event.kind === "cancelled") {
+          setPendingAsk(askBefore);
+          setStoppedText(clean);
         } else if (event.kind === "error") {
           setError(event.data.message || "这次请求失败了。");
           setRetryText(clean);
@@ -654,7 +751,7 @@ export default function ChatView({ detail, onBack }: Props) {
             <MessageRow
               key={message.id}
               message={message}
-              onCitation={setSelectedCitation}
+              onCitations={setSelectedCitations}
             />
           ))}
 
@@ -663,6 +760,7 @@ export default function ChatView({ detail, onBack }: Props) {
               ask={pendingAsk}
               disabled={streaming}
               onAnswer={(answer) => void runTurn(answer, true, "ask")}
+              onFocusInput={() => inputRef.current?.focus()}
             />
           )}
 
@@ -761,11 +859,11 @@ export default function ChatView({ detail, onBack }: Props) {
         </div>
       </main>
 
-      {selectedCitation && (
+      {selectedCitations && selectedCitations.length > 0 && (
         <CitationDrawer
           bookId={book.id}
-          citation={selectedCitation}
-          onClose={() => setSelectedCitation(null)}
+          citations={selectedCitations}
+          onClose={() => setSelectedCitations(null)}
         />
       )}
     </div>
