@@ -8,6 +8,7 @@ from bookfriend.ingest import ingest_bytes
 from bookfriend.library import Library
 from bookfriend.profile import (
     BookProfile,
+    apply_profile_note,
     build_profile,
     evolve_profile_from_feedback,
     load_profile,
@@ -137,6 +138,71 @@ def test_profile_evolves_from_feedback_without_duplicates() -> None:
 
     again = evolve_profile_from_feedback(evolved, "还是太长。")
     assert again is None
+
+
+def test_agent_can_record_durable_profile_notes() -> None:
+    profile = BookProfile(
+        title="测试小说",
+        overlay="",
+        boundaries=["不要提前揭凶手"],
+        angles=["线索"],
+        confidence="medium",
+        version=1,
+    )
+
+    updated = apply_profile_note(
+        profile,
+        "preference",
+        "用户偏好短回答：先给判断，最多两三段。",
+    )
+    assert updated is not None
+    assert updated.version == 2
+    assert "用户偏好短回答" in updated.overlay
+    assert updated.boundaries == ["不要提前揭凶手"]
+
+    boundary = apply_profile_note(updated, "boundary", "不要主动提结局。")
+    assert boundary is not None
+    assert boundary.version == 3
+    assert boundary.boundaries[-1] == "不要主动提结局。"
+
+    angle = apply_profile_note(boundary, "angle", "多聊人物动机。")
+    assert angle is not None
+    assert angle.version == 4
+    assert angle.angles[-1] == "多聊人物动机。"
+
+    assert (
+        apply_profile_note(
+            angle,
+            "preference",
+            "用户偏好短回答：先给判断，最多两三段。",
+        )
+        is None
+    )
+    assert apply_profile_note(angle, "preference", "   ") is None
+
+    removed = apply_profile_note(
+        angle,
+        "boundary",
+        "不要主动提结局。",
+        "remove",
+    )
+    assert removed is not None
+    assert "不要主动提结局。" not in removed.boundaries
+    assert apply_profile_note(
+        removed,
+        "boundary",
+        "不存在的规则",
+        "remove",
+    ) is None
+
+    no_pref = apply_profile_note(
+        removed,
+        "preference",
+        "用户偏好短回答",
+        "remove",
+    )
+    assert no_pref is not None
+    assert "用户偏好短回答" not in no_pref.overlay
 
 
 def test_profile_roundtrip(tmp_path: Path) -> None:

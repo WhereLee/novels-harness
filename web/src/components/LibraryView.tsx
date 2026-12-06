@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import type { BookRecord } from "../types";
+import type { BookRecord, Health } from "../types";
 
 type Props = {
   books: BookRecord[];
   openingId: string | null;
   loadError: string;
+  health: Health | null;
   onOpen: (bookId: string) => void;
   onUpload: (file: File, title: string, author: string) => Promise<void>;
 };
@@ -30,6 +31,7 @@ export default function LibraryView({
   books,
   openingId,
   loadError,
+  health,
   onOpen,
   onUpload,
 }: Props) {
@@ -99,6 +101,13 @@ export default function LibraryView({
       </header>
 
       <main className="library-main">
+        {health?.api_key_configured === false && (
+          <div className="setup-banner">
+            <strong>还没配置模型 key。</strong>
+            先把 <code>v2/.env</code> 里的 <code>MIMO_API_KEY</code> 填上，再重启服务。
+            现在可以先上传，但生成阅读档案和聊天会失败。
+          </div>
+        )}
         {loadError && <div className="inline-error">{loadError}</div>}
         <section className="intro">
           <h1>把一本书放进来。</h1>

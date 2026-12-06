@@ -7,7 +7,7 @@ import queue
 import threading
 import traceback
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -27,6 +27,7 @@ from .ingest import ingest_bytes
 from .library import BookRecord, Library
 from .profile import (
     BookProfile,
+    apply_profile_note,
     build_profile,
     evolve_profile_from_feedback,
     load_profile,
@@ -79,6 +80,39 @@ def _session_or_404(session_id: str) -> tuple[BookRecord, SessionMeta, SessionMa
     raise HTTPException(status_code=404, detail="找不到这个会话")
 
 
+def _profile_updater(
+    record: BookRecord,
+) -> Callable[[str, str, str], dict[str, Any]]:
+    def update(kind: str, note: str, action: str) -> dict[str, Any]:
+        current = load_profile(record.profile_path) or BookProfile(
+            title=record.title,
+            author=record.author,
+        )
+        updated = apply_profile_note(current, kind, note, action)
+        if updated is None:
+            return {
+                "updated": False,
+                "version": current.version,
+                "note": (
+                    "档案里没找到这条，可能已经删了或写法不同。"
+                    if action == "remove"
+                    else "这条已经在档案里了。"
+                ),
+            }
+        save_profile(record.profile_path, updated)
+        record.profile_version = updated.version
+        record.save()
+        return {
+            "updated": True,
+            "version": updated.version,
+            "kind": kind,
+            "action": action,
+            "note": note,
+        }
+
+    return update
+
+
 def _make_agent(record: BookRecord) -> BookFriendAgent:
     model = get_model(MODEL_ALIAS)
     provider = get_provider_config(model.provider)
@@ -98,6 +132,7 @@ def _make_agent(record: BookRecord) -> BookFriendAgent:
         book_title=record.title,
         profile=profile,
         memory_root=record.memory_root,
+        profile_update=_profile_updater(record),
     )
 
 
@@ -217,11 +252,11 @@ def _citations(record: BookRecord, result: Any) -> list[dict[str, Any]]:
 def _status_message(event: dict[str, Any]) -> str:
     kind = event.get("event")
     if kind == "llm_start":
-        return "正在想"
+        return "在翻书"
     if kind == "compaction":
-        return "正在整理上下文"
+        return "翻回前面看看"
     if kind == "tool_nudge":
-        return "正在收口"
+        return "准备收个尾"
     if kind == "ask_user":
         return "想问你一件事"
     if kind != "tool_start":
@@ -229,22 +264,24 @@ def _status_message(event: dict[str, Any]) -> str:
     tool = str(event.get("tool", ""))
     args = event.get("args") if isinstance(event.get("args"), dict) else {}
     if tool == "search_text":
-        return "正在查原文"
+        return "在找原文"
     if tool == "read_chapter":
         chapter = args.get("chapter")
-        return f"正在读第 {chapter} 章" if chapter else "正在读原文"
+        return f"在翻第 {chapter} 章" if chapter else "在翻原文"
     if tool == "list_chapters":
-        return "正在看目录"
+        return "在看目录"
     if tool == "stats":
-        return "正在统计关键词"
+        return "在数一数"
     if tool == "book_memory":
-        return "正在看人物/场景卡"
+        return "在翻人物卡"
     if tool == "web_search":
-        return "正在联网查资料"
+        return "在查书外资料"
     if tool == "research":
-        return "正在派研究子 Agent 查证据"
+        return "在串几条线索"
     if tool == "ask_user":
         return "想问你一件事"
+    if tool == "update_reading_profile":
+        return "记一下你的偏好"
     return ""
 
 
@@ -257,9 +294,14 @@ def _sse(event: str, data: dict[str, Any]) -> str:
 
 @app.get("/api/health")
 def health() -> dict[str, Any]:
+    model = get_model(MODEL_ALIAS)
+    provider = get_provider_config(model.provider)
     return {
         "ok": True,
         "model": MODEL_ALIAS,
+        "provider": model.provider,
+        "api_key_configured": bool(provider.api_key),
+        "web_built": _WEB_DIST.is_dir(),
         "library": str(LIBRARY_ROOT),
     }
 
@@ -431,6 +473,7 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
             )
             if meta.pending_ask:
                 state["pending_ask"] = meta.pending_ask
+            profile_version_before = record.profile_version
             agent = _make_agent(record)
             result = agent.run_question(
                 text,
@@ -445,15 +488,17 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
                 events.put(("cancelled", None))
                 return
             store.append(result, state=state)
-            current_profile = load_profile(record.profile_path)
-            if current_profile is not None:
-                evolved = evolve_profile_from_feedback(
-                    current_profile,
-                    text,
-                )
-                if evolved is not None:
-                    save_profile(record.profile_path, evolved)
-                    record.profile_version = evolved.version
+            if record.profile_version == profile_version_before:
+                current_profile = load_profile(record.profile_path)
+                if current_profile is not None:
+                    evolved = evolve_profile_from_feedback(
+                        current_profile,
+                        text,
+                    )
+                    if evolved is not None:
+                        save_profile(record.profile_path, evolved)
+                        record.profile_version = evolved.version
+                        record.save()
             meta.message_count = len(store.turns())
             meta.pending_ask = result.ask
             if meta.title == "新对话" and text:

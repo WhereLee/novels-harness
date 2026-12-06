@@ -4,6 +4,7 @@ import type {
   CancelledPayload,
   Citation,
   DonePayload,
+  Health,
   SessionMeta,
   StatusPayload,
 } from "./types";
@@ -20,6 +21,10 @@ async function readJson<T>(response: Response): Promise<T> {
     throw new Error(detail);
   }
   return response.json() as Promise<T>;
+}
+
+export async function getHealth(): Promise<Health> {
+  return readJson<Health>(await fetch("/api/health"));
 }
 
 export async function listBooks(): Promise<BookRecord[]> {

@@ -46,6 +46,20 @@ def upload_book(client: TestClient) -> dict[str, Any]:
     return response.json()
 
 
+def test_health_reports_setup_state(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    data = client.get("/api/health").json()
+
+    assert data["ok"] is True
+    assert data["model"]
+    assert isinstance(data["api_key_configured"], bool)
+    assert isinstance(data["web_built"], bool)
+    assert data["library"].endswith("library")
+
+
 def test_upload_book_and_list(tmp_path: Path, monkeypatch: Any) -> None:
     client = make_client(tmp_path, monkeypatch)
     book = upload_book(client)
@@ -131,7 +145,7 @@ def test_session_and_chat_stream(
 
     assert response.status_code == 200
     assert "event: status" in response.text
-    assert "正在查原文" in response.text
+    assert "在找原文" in response.text
     assert "event: done" in response.text
     assert "张三在第一段出场" in response.text
     assert "第一章 开端" in response.text

@@ -179,8 +179,18 @@ def test_strip_sycophantic_opener() -> None:
 
 def test_has_citation_detects_quotes_and_chapters() -> None:
     assert BookFriendAgent._has_citation('原文说"是我对不住你们"。')
+    assert BookFriendAgent._has_citation('他说"是我对不住你们"。')
     assert BookFriendAgent._has_citation("见第4章那段。")
     assert not BookFriendAgent._has_citation("我觉得他挺复杂。")
+
+
+def test_has_citation_ignores_meta_commentary() -> None:
+    assert not BookFriendAgent._has_citation(
+        '上一轮我没写引文——那句"证据摆在眼前却读不懂"是我的概括。'
+    )
+    assert not BookFriendAgent._has_citation(
+        '上一轮我没写引文——那句"反复回到同几件旧物上打转"是我的概括。'
+    )
 
 
 class FakeQuoteClient:

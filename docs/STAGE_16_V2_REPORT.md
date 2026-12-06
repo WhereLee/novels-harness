@@ -42,6 +42,9 @@
 - profile 失败/短文本 → 通用模式，不阻塞聊天。
 - 用户反馈（太长/展开/别剧透/别和稀泥）会写回 overlay，version+1；
   不需要用户手改配置。
+- 主 Agent 新增 `update_reading_profile` 工具：用户明确表达长期偏好时自己写入；
+  用户撤销旧规则时用 `action=remove` 删除。工具更新后下一轮立即生效，
+  研究子 Agent 没有这个权限。关键词启发式只作为兜底，且工具已更新时不再重复写。
 
 ### 4. Agent 编排
 
@@ -61,7 +64,8 @@
   `status / delta / done / error / cancelled`。
 - `POST /api/sessions/{id}/cancel`：停止后不把结果写进 session。
 - `GET /api/books/{id}/chapters/{seq}`：引用侧栏读原文。
-- `/health`、`/v1/models`。
+- `/api/health`：模型、provider、是否配置 key、前端是否已构建、library 路径。
+- `/v1/models`。
 
 ### 6. React 书房
 
@@ -69,6 +73,9 @@
 - 上传：拖拽/选择、书名/作者、阶段提示、错误提示。
 - 聊天：流式文本、工具状态、停止/重试、AskCard、引用按钮、刷新恢复。
 - 视觉：纸色/墨色/少量朱砂；衬线正文；无渐变/玻璃/emoji/仪表盘。
+- 文案去工程词：`agent 正在读` → `正在读`，`agent 的阅读档案` → `这本书的阅读档案`，
+  `正在想` → `在翻书`，研究子 Agent 状态 → `在串几条线索`。
+- 首次运行：没配模型 key 时，书架页直接给出 `.env` 配置提示。
 - 移动端：侧栏抽屉 + 遮罩；输入框自适应；引用全屏。
 - 性能：流式文本按 frame 批量更新；旧消息 memo；只在接近底部时自动滚动。
 
@@ -76,7 +83,7 @@
 
 ### 自动测试
 
-- `python -m pytest -q`：**77 passed**。
+- `python -m pytest -q`：**81 passed**。
 - `cd web && npm run build`：通过，JS 约 246 kB / gzip 77 kB。
 - `no-legacy` 测试：运行时 12 个模块不含射雕/神雕/黄药师/郭靖/周伯通/黄蓉/欧阳锋/杨康/金庸。
 
@@ -116,6 +123,12 @@
   console 无报错。
 - 另跑一次真实流式回答：输入问题 → 出现“停止” → 回答完成 → 引用按钮出现，
   console 无报错。
+- 档案工具现场验证：用户说“以后别剧透；先给判断，最多两三段”，agent 调
+  `update_reading_profile`，档案 version 1→2；下一轮拒绝剧透。
+  用户说“把不剧透删掉”，agent 用 `action=remove` 删除旧条目并保留长度偏好，
+  version 继续递增。
+- 引文护栏误报修复：模型在解释“我没写引文”时引用了自己的话，不再被当成
+  书内引文追加“待核”说明；真正带“原文说……”的短引文仍会触发检查。
 
 ## 已知限制
 
@@ -155,4 +168,4 @@ PYTHONPATH=src python -m bookfriend serve --port 8000
 - 第一轮引用上传文本，不靠模型记忆；
 - 流式、引用、刷新、停止/重试可用；
 - Lighthouse 100/100/100；
-- 77 tests + web build 通过。
+- 81 tests + web build 通过。

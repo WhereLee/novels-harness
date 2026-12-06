@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { getBook, listBooks, uploadBook } from "./api";
-import type { BookDetail, BookRecord } from "./types";
+import { getBook, getHealth, listBooks, uploadBook } from "./api";
+import type { BookDetail, BookRecord, Health } from "./types";
 import ChatView from "./components/ChatView";
 import LibraryView from "./components/LibraryView";
 
@@ -9,6 +9,7 @@ export default function App() {
   const [activeBook, setActiveBook] = useState<BookDetail | null>(null);
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [loadError, setLoadError] = useState("");
+  const [health, setHealth] = useState<Health | null>(null);
 
   const refreshBooks = useCallback(async () => {
     try {
@@ -22,6 +23,11 @@ export default function App() {
 
   useEffect(() => {
     void refreshBooks();
+    void getHealth()
+      .then(setHealth)
+      .catch(() => {
+        // The shelf error already explains that the backend is unreachable.
+      });
   }, [refreshBooks]);
 
   useEffect(() => {
@@ -83,6 +89,7 @@ export default function App() {
       books={books}
       openingId={openingId}
       loadError={loadError}
+      health={health}
       onOpen={openBook}
       onUpload={handleUpload}
     />

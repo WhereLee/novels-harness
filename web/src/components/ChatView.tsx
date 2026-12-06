@@ -488,7 +488,7 @@ export default function ChatView({ detail, onBack }: Props) {
     setError("");
     setRetryText("");
     setStoppedText("");
-    setStatus("正在想");
+    setStatus("在翻书");
     clearStreamText();
     setPendingAsk(null);
     setDraft("");
@@ -622,12 +622,12 @@ export default function ChatView({ detail, onBack }: Props) {
           </button>
           <div className="chat-title-wrap">
             <div className="chat-title">{book.title}</div>
-            <div className="chat-meta">正在读这本书</div>
+            <div className="chat-meta">先读一遍</div>
           </div>
         </header>
         <main className="reading-state">
           <div className="reading-pulse" />
-          <h1>agent 正在读这本书</h1>
+          <h1>正在读这本书</h1>
           <p>
             {book.status === "profiling"
               ? "正在抽样阅读、整理人物和讨论边界。"
@@ -688,7 +688,7 @@ export default function ChatView({ detail, onBack }: Props) {
         </div>
         {profile && (
           <div className="sidebar-profile">
-            <div className="sidebar-kicker">agent 的阅读档案</div>
+            <div className="sidebar-kicker">这本书的阅读档案</div>
             {profile.genre && <div>{profile.genre}</div>}
             {profile.cast.length > 0 && (
               <div className="profile-line">
@@ -773,10 +773,10 @@ export default function ChatView({ detail, onBack }: Props) {
                     <RichText text={streamingText} />
                   </div>
                 )}
-                {(!streamingText || status !== "正在想") && (
+                {(!streamingText || status !== "在翻书") && (
                   <div className="status-line">
                     <span className="status-dot" />
-                    {status || "正在想"}
+                    {status || "在翻书"}
                   </div>
                 )}
               </div>
@@ -854,7 +854,7 @@ export default function ChatView({ detail, onBack }: Props) {
           </div>
           <div className="composer-hint">
             Enter 发送 · Shift + Enter 换行
-            {pendingAsk ? " · 先回答 agent 的问题，或者直接继续" : ""}
+            {pendingAsk ? " · 先回答书友的问题，或者直接继续" : ""}
           </div>
         </div>
       </main>

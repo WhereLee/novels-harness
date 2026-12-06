@@ -123,6 +123,14 @@ _FEEDBACK_RULES: tuple[tuple[tuple[str, ...], str], ...] = (
 )
 
 
+def _next_profile(profile: BookProfile, **changes: Any) -> BookProfile:
+    data = profile.to_dict()
+    data.update(changes)
+    data["version"] = profile.version + 1
+    data["updated_at"] = ""
+    return BookProfile.from_dict(data)
+
+
 def evolve_profile_from_feedback(
     profile: BookProfile,
     user_text: str,
@@ -137,20 +145,71 @@ def evolve_profile_from_feedback(
     overlay = profile.overlay.strip()
     addition = "；".join(notes)
     overlay = f"{overlay}；{addition}" if overlay else addition
-    return BookProfile(
-        title=profile.title,
-        author=profile.author,
-        genre=profile.genre,
-        narrative_style=profile.narrative_style,
-        cast=list(profile.cast),
-        terms=list(profile.terms),
-        themes=list(profile.themes),
-        boundaries=list(profile.boundaries),
-        angles=list(profile.angles),
-        overlay=overlay[:1200],
-        confidence=profile.confidence,
-        version=profile.version + 1,
+    return _next_profile(profile, overlay=overlay[:1200])
+
+
+def _note_matches(item: str, note: str) -> bool:
+    return item == note or (
+        len(note) >= 4 and (note in item or item in note)
     )
+
+
+def _remove_note(items: list[str], note: str) -> list[str] | None:
+    for index, item in enumerate(items):
+        if _note_matches(item, note):
+            return [*items[:index], *items[index + 1 :]]
+    return None
+
+
+def apply_profile_note(
+    profile: BookProfile,
+    kind: str,
+    note: str,
+    action: str = "add",
+) -> BookProfile | None:
+    """Apply one agent-chosen, durable reading note to the profile."""
+    clean = " ".join(note.split()).strip()[:160]
+    if not clean:
+        return None
+    if action == "remove":
+        if kind == "boundary":
+            remaining = _remove_note(profile.boundaries, clean)
+            if remaining is None:
+                return None
+            return _next_profile(profile, boundaries=remaining)
+        if kind == "angle":
+            remaining = _remove_note(profile.angles, clean)
+            if remaining is None:
+                return None
+            return _next_profile(profile, angles=remaining)
+        parts = [
+            part.strip()
+            for part in re.split(r"[；;]\s*", profile.overlay)
+            if part.strip()
+        ]
+        remaining = _remove_note(parts, clean)
+        if remaining is None:
+            return None
+        return _next_profile(profile, overlay="；".join(remaining))
+    if kind == "boundary":
+        if clean in profile.boundaries:
+            return None
+        return _next_profile(
+            profile,
+            boundaries=[*profile.boundaries, clean][:12],
+        )
+    if kind == "angle":
+        if clean in profile.angles:
+            return None
+        return _next_profile(
+            profile,
+            angles=[*profile.angles, clean][:10],
+        )
+    if clean in profile.overlay:
+        return None
+    overlay = profile.overlay.strip()
+    overlay = f"{overlay}；{clean}" if overlay else clean
+    return _next_profile(profile, overlay=overlay[:1200])
 
 
 def save_profile(path: Path, profile: BookProfile) -> None:

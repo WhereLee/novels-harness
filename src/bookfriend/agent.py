@@ -5,7 +5,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from novel_harness.book import Book
 from novel_harness.config import ModelSpec, ProviderConfig
@@ -30,6 +30,7 @@ _REFUSAL_MARKERS = (
 )
 
 _QUOTE_RE = re.compile(r"[“\"「]([^”\"」\n]{12,})[”\"」]")
+_CITATION_CHECK_RE = re.compile(r"[“\"「]([^”\"」\n]{2,})[”\"」]")
 
 _QUOTE_MARKS = str.maketrans("", "", "“”‘’\"'「」『』")
 
@@ -118,6 +119,7 @@ class BookFriendAgent:
         book_title: str | None = None,
         profile: BookProfile | None = None,
         memory_root: Path | None = None,
+        profile_update: Callable[[str, str, str], dict[str, Any]] | None = None,
         mode: str = "chat",
         depth: int = 0,
         max_depth: int = 1,
@@ -126,6 +128,7 @@ class BookFriendAgent:
         self.book_title = book_title or getattr(book, "title", None) or book.name
         self.profile = profile
         self.memory_root = memory_root
+        self.profile_update = profile_update
         self.memory = BookMemory(memory_root) if memory_root else None
         self.mode = mode
         self.depth = depth
@@ -193,6 +196,7 @@ class BookFriendAgent:
                 if self.depth < self.max_depth
                 else None
             ),
+            profile_update=self.profile_update,
         )
         user_content = question
         if state:
@@ -419,8 +423,8 @@ class BookFriendAgent:
                         )
                         answer = (
                             answer.rstrip()
-                            + "\n\n（说明：本轮未调用工具核对，"
-                            "以上引文/章节请当作待核。）"
+                            + "\n\n（这轮没回原文核对，"
+                            "上面的细节先当待核。）"
                         )
                     misses = (
                         []
@@ -958,17 +962,24 @@ class BookFriendAgent:
 
     @staticmethod
     def _has_citation(answer: str) -> bool:
-        return (
-            answer.count('"') >= 2
-            or "“" in answer
-            or bool(re.search(r"第\s*\d+\s*章", answer))
-            or "原文" in answer
+        if re.search(r"第\s*\d+\s*章", answer):
+            return True
+        return any(
+            BookFriendAgent._quote_candidate(
+                answer,
+                match,
+                allow_short_speech=True,
+            )
+            is not None
+            for match in _CITATION_CHECK_RE.finditer(answer)
         )
 
     @staticmethod
     def _quote_candidate(
         answer: str,
         match: re.Match[str],
+        *,
+        allow_short_speech: bool = False,
     ) -> str | None:
         quote = match.group(1).strip()
         if not quote or len(quote) > 120:
@@ -992,6 +1003,16 @@ class BookFriendAgent:
                 "外部",
                 "新修版",
                 "连载版",
+                "没写引文",
+                "没有引文",
+                "不是原文",
+                "不是引文",
+                "我的印象",
+                "我的概括",
+                "只是转述",
+                "换句话说",
+                "上一条",
+                "上一轮",
             )
         ):
             return None
@@ -1009,7 +1030,7 @@ class BookFriendAgent:
         if any(cue in _BOOK_CUES for cue in cues):
             return quote
         if any(cue in _SPEECH_CUES for cue in cues):
-            if "你" in prefix or len(quote) < 13:
+            if "你" in prefix or (len(quote) < 13 and not allow_short_speech):
                 return None
             return quote
         return None
@@ -1053,7 +1074,7 @@ class BookFriendAgent:
             answer = answer.replace(f"「{quote}」", quote)
         return (
             answer.rstrip()
-            + "\n\n（说明：以上有引文未在本地原文核到，已去掉引号，"
+            + "\n\n（上面这几句我没在原文里核到，先按转述算，"
             "暂不作为原文引用。）"
         )
 

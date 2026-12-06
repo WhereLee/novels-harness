@@ -1,3 +1,12 @@
+export type Health = {
+  ok: boolean;
+  model: string;
+  provider?: string;
+  api_key_configured?: boolean;
+  web_built?: boolean;
+  library: string;
+};
+
 export type BookRecord = {
   id: string;
   title: string;

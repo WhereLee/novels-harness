@@ -53,6 +53,7 @@
 | 15 | Factbench 2 次稳定性 | 44/44；记录成本与护栏触发率 | `v0.17-factstable` |
 | 16 | V2 私人书房：任意小说上传 + React | 通用运行时、切章、profile、ask/research、流式、Lighthouse 100 | `v0.18-v2` |
 | 17 | V2 两轮自检：引文列表、AskCard 其他、焦点与 SSE cancelled | 77 tests、浏览器自动化点击、真实流式、Lighthouse 100 | `v0.19-polish` |
+| 18 | V2 产品复盘：agent 自己增删档案、界面去工程词、首次运行诊断 | 81 tests；偏好增删现场验证；引文误报修复 | `v0.20-reflection` |
 
 ## Git 规则
 

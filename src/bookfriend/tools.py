@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import re
 import time
-from typing import Any
+from typing import Any, Callable
 
 from novel_harness.book import Book
 from novel_harness.config import ModelSpec, ProviderConfig
@@ -97,6 +97,43 @@ BOOK_TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "limit": {"type": "integer"},
                 },
                 "required": ["kind"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "update_reading_profile",
+            "description": (
+                "把用户明确表达的长期阅读偏好，或你确认过的讨论边界，写进这本书的阅读档案。"
+                "只在用户说“以后/每次/记住/别……”这类长期要求时用；一次性要求不要记。"
+                "不要写书内事实、剧情总结或未核实的判断；只写怎么聊这本书。"
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "kind": {
+                        "type": "string",
+                        "enum": ["preference", "boundary", "angle"],
+                        "description": (
+                            "preference=回答方式；boundary=不要做什么；"
+                            "angle=以后多聊什么"
+                        ),
+                    },
+                    "note": {
+                        "type": "string",
+                        "description": "一句具体、可执行的话，不超过 120 字",
+                    },
+                    "action": {
+                        "type": "string",
+                        "enum": ["add", "remove"],
+                        "description": (
+                            "默认 add；用户明确撤销或改掉旧规则时用 remove，"
+                            "note 写旧条目的原文或关键词"
+                        ),
+                    },
+                },
+                "required": ["kind", "note"],
             },
         },
     },
@@ -237,12 +274,14 @@ class BookTools:
         usage: Usage,
         memory: BookMemory | None = None,
         research_runner: Any | None = None,
+        profile_update: Callable[[str, str, str], dict[str, Any]] | None = None,
     ):
         self.book = book
         self.web = web
         self.usage = usage
         self.memory = memory
         self.research_runner = research_runner
+        self.profile_update = profile_update
 
     def execute(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         try:
@@ -299,6 +338,22 @@ class BookTools:
                         ),
                     }
                 return result
+            if name == "update_reading_profile":
+                if self.profile_update is None:
+                    return {
+                        "updated": False,
+                        "note": "当前模式只能查原文，不能改阅读档案。",
+                    }
+                kind = str(args.get("kind", "preference")).strip()
+                if kind not in ("preference", "boundary", "angle"):
+                    kind = "preference"
+                action = str(args.get("action", "add")).strip()
+                if action not in ("add", "remove"):
+                    action = "add"
+                note = " ".join(str(args.get("note", "")).split()).strip()
+                if not note:
+                    return {"updated": False, "note": "note 不能为空"}
+                return self.profile_update(kind, note[:160], action)
             if name == "ask_user":
                 question = str(args.get("question", "")).strip()
                 if not question:

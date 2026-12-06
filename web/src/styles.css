@@ -289,6 +289,29 @@ button:focus-visible,
   color: var(--accent);
 }
 
+.setup-banner {
+  margin: 16px 0 22px;
+  border-left: 2px solid var(--line-strong);
+  background: var(--surface);
+  padding: 12px 14px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.setup-banner strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.setup-banner code {
+  border: 1px solid var(--line);
+  background: var(--paper);
+  padding: 1px 4px;
+  font-family: var(--sans);
+  font-size: 12px;
+}
+
 .inline-error {
   margin-top: 16px;
   border-left: 2px solid var(--accent);

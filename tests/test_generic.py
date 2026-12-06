@@ -155,6 +155,44 @@ def test_empty_character_cards_are_reported_as_unavailable(
     assert "search_text" in result["note"]
 
 
+def test_profile_note_tool_calls_server_callback(tmp_path: Path) -> None:
+    library = Library(tmp_path / "library")
+    record = ingest_bytes(
+        library,
+        data="第一章 开端\n张三走进房间。\n".encode("utf-8"),
+        title="测试小说",
+    )
+    book = Book(library.root, record.id, title=record.title)
+    calls: list[tuple[str, str, str]] = []
+
+    def update(kind: str, note: str, action: str) -> dict[str, Any]:
+        calls.append((kind, note, action))
+        return {"updated": True, "version": 2}
+
+    tools = BookTools(
+        book,
+        None,  # type: ignore[arg-type]
+        Usage(),
+        profile_update=update,
+    )
+    result = tools.execute(
+        "update_reading_profile",
+        {"kind": "preference", "note": "  用户偏好短回答。  "},
+    )
+
+    assert result["updated"] is True
+    assert calls == [("preference", "用户偏好短回答。", "add")]
+
+    readonly = BookTools(book, None, Usage())  # type: ignore[arg-type]
+    assert (
+        readonly.execute(
+            "update_reading_profile",
+            {"kind": "preference", "note": "不要记这个。"},
+        )["updated"]
+        is False
+    )
+
+
 def test_research_mode_only_gets_read_only_tools(tmp_path: Path) -> None:
     library = Library(tmp_path / "library")
     record = ingest_bytes(
@@ -191,6 +229,7 @@ def test_research_mode_only_gets_read_only_tools(tmp_path: Path) -> None:
     assert "research" not in names
     assert "ask_user" not in names
     assert "web_search" not in names
+    assert "update_reading_profile" not in names
 
 
 def test_agent_prompt_is_built_from_uploaded_book(tmp_path: Path) -> None:
