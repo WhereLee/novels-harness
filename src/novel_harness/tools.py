@@ -4,8 +4,8 @@ from typing import Any
 
 from .book import Book
 
-MAX_HITS = 50
-MAX_READ_LINES = 200
+MAX_HITS = 500
+MAX_READ_LINES = 1000
 
 LOCAL_TOOL_SCHEMAS: list[dict[str, Any]] = [
     {
@@ -30,7 +30,7 @@ LOCAL_TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "pattern": {"type": "string", "description": "关键词或 Python 正则"},
                     "max_hits": {
                         "type": "integer",
-                        "description": "最多返回多少条，1-50，默认 20",
+                        "description": "需要多少条就取多少条，默认 60",
                     },
                 },
                 "required": ["pattern"],
@@ -121,7 +121,7 @@ class ToolExecutor:
                     return {"error": "pattern 不能为空"}
                 if len(pattern) > 200:
                     return {"error": "pattern 太长（上限 200 字）"}
-                max_hits = int(args.get("max_hits", 20))
+                max_hits = int(args.get("max_hits", 60))
                 max_hits = max(1, min(max_hits, MAX_HITS))
                 return self.book.search(pattern, max_hits=max_hits)
             if name == "read_chapter":

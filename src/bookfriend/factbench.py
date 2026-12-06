@@ -273,7 +273,7 @@ def _write_answer(
 def run_factbench(
     *,
     alias: str = "mimo-flash",
-    max_tool_calls: int = 8,
+    max_tool_calls: int = 40,
     verify: bool = False,
     claim_check: bool = False,
     cases: list[dict[str, Any]] | None = None,

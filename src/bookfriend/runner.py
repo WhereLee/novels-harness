@@ -43,10 +43,9 @@ def _new_agent(alias: str = "mimo-flash") -> BookFriendAgent:
         book,
         provider,
         model,
-        max_steps=30,
-        max_tool_calls=15,
-        time_budget_s=240.0,
-        max_tokens=16384,
+        max_steps=80,
+        max_tool_calls=60,
+        time_budget_s=900.0,
         temperature=0.5,
         memory_root=PROJECT_ROOT / "data" / "book_memory",
     )

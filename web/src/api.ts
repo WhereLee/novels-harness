@@ -4,7 +4,9 @@ import type {
   CancelledPayload,
   Citation,
   DonePayload,
+  ErrorPayload,
   Health,
+  ProcessStep,
   SessionMeta,
   StatusPayload,
 } from "./types";
@@ -68,8 +70,14 @@ export type SessionDetail = {
   turns: Array<{
     question: string;
     answer: string;
+    status?: string;
+    elapsed_ms?: number;
     ask: SessionMeta["pending_ask"];
     citations: Citation[];
+    reasoning?: string;
+    process?: ProcessStep[];
+    timings?: Record<string, number>;
+    protocol?: string;
   }>;
   pending_ask: SessionMeta["pending_ask"];
 };
@@ -101,9 +109,11 @@ export async function readChapter(
 export type StreamEvent =
   | { kind: "status"; data: StatusPayload }
   | { kind: "delta"; data: { text: string } }
+  | { kind: "reasoning"; data: { text: string } }
+  | { kind: "process"; data: { step: ProcessStep } }
   | { kind: "done"; data: DonePayload }
   | { kind: "cancelled"; data: CancelledPayload }
-  | { kind: "error"; data: { message: string } };
+  | { kind: "error"; data: ErrorPayload };
 
 export async function streamMessage(
   sessionId: string,
@@ -165,6 +175,8 @@ function parseBlock(block: string): StreamEvent | null {
     const data = JSON.parse(dataLines.join("\n"));
     if (event === "status") return { kind: "status", data };
     if (event === "delta") return { kind: "delta", data };
+    if (event === "reasoning") return { kind: "reasoning", data };
+    if (event === "process") return { kind: "process", data };
     if (event === "done") return { kind: "done", data };
     if (event === "cancelled") return { kind: "cancelled", data };
     if (event === "error") return { kind: "error", data };

@@ -28,6 +28,21 @@ PYTHONPATH=src python -m bookfriend serve --host 127.0.0.1 --port 8000
 
 打开 <http://127.0.0.1:8000>。
 
+可调预算（都有默认值，正常使用不需要改）：
+
+```text
+BOOKFRIEND_PROTOCOL=responses           # 或 chat_completions
+BOOKFRIEND_PROTOCOL_FALLBACK=chat_completions
+BOOKFRIEND_MAX_STEPS=80
+BOOKFRIEND_MAX_TOOL_CALLS=60
+BOOKFRIEND_TIME_BUDGET_S=900
+BOOKFRIEND_COMPACT_AT_CHARS=180000
+BOOKFRIEND_PROFILE_SAMPLE_CHARS=80000
+BOOKFRIEND_SEARCH_MAX_HITS=60
+BOOKFRIEND_READ_MAX_LINES=1000
+BOOKFRIEND_READ_MAX_CHARS=200000
+```
+
 开发模式：
 
 ```bash
@@ -68,6 +83,11 @@ data/library/<book_id>/
 ## 当前实现
 
 - 主 Agent：工具循环、上下文压缩、流式输出、错误重试。
+- 协议：默认 OpenAI Responses（无状态 `input` + `function_call_output`），
+  流式 reasoning 和工具事件驱动过程面板；Chat Completions 只作应急回退：
+  `BOOKFRIEND_PROTOCOL=chat_completions`。
+- 过程面板：流式时默认展开，步骤追加，完成后折叠，刷新可恢复；
+  停止/错误保持展开。reasoning 完整写入会话，但不会回灌模型上下文。
 - 工具：目录、原文检索（多关键词/章内过滤）、读章、统计、book memory、联网。
 - `ask_user`：关键不确定处暂停，前端内联问句；用户回答后继续。
 - `update_reading_profile`：用户表达长期偏好或撤销旧规则时，agent 自己增删阅读档案；

@@ -78,6 +78,16 @@ export type Citation = {
   text: string;
 };
 
+export type ProcessStep = {
+  id: string;
+  kind: string;
+  label: string;
+  detail?: string;
+  status: "running" | "done" | "error";
+  started_ms?: number;
+  elapsed_ms?: number;
+};
+
 export type ChatMessage = {
   id?: string;
   role: "user" | "assistant";
@@ -86,6 +96,11 @@ export type ChatMessage = {
   ask?: Ask | null;
   status?: string;
   error?: boolean;
+  process?: ProcessStep[];
+  reasoning?: string;
+  elapsedMs?: number;
+  timings?: Record<string, number>;
+  protocol?: string;
 };
 
 export type DonePayload = {
@@ -95,6 +110,12 @@ export type DonePayload = {
   usage: Record<string, number>;
   ask: Ask | null;
   citations: Citation[];
+  process?: ProcessStep[];
+  reasoning?: string;
+  timings?: Record<string, number>;
+  protocol?: string;
+  profile_version?: number;
+  fallback_reason?: string;
 };
 
 export type StatusPayload = {
@@ -103,4 +124,14 @@ export type StatusPayload = {
   tool?: string;
 };
 
-export type CancelledPayload = Record<string, never>;
+export type CancelledPayload = {
+  process?: ProcessStep[];
+  reasoning?: string;
+};
+
+export type ErrorPayload = {
+  message: string;
+  detail?: string;
+  process?: ProcessStep[];
+  reasoning?: string;
+};

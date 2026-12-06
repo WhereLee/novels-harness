@@ -58,7 +58,7 @@ class BookMemory:
             },
             "characters": [
                 {"name": item.get("name"), "aliases": item.get("aliases", [])}
-                for item in self.characters[:20]
+                for item in self.characters
             ],
             "note": "先选 kind：chapters / characters / scenes。",
         }

@@ -97,8 +97,6 @@ def run_challenge(
         challenge["user"],
         history=challenge["history"],
         state=challenge_state,
-        max_tool_calls=10,
-        thinking="disabled",
         verify=verify,
         claim_check=claim_check,
     )

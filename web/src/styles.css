@@ -678,6 +678,148 @@ button:focus-visible,
   white-space: pre-wrap;
 }
 
+.process-panel {
+  margin: 0 0 14px;
+  border-left: 2px solid var(--line);
+  padding-left: 12px;
+}
+
+.process-panel.is-running {
+  border-left-color: var(--accent);
+}
+
+.process-head {
+  display: flex;
+  width: 100%;
+  align-items: baseline;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  padding: 0 0 6px;
+  color: var(--muted);
+  text-align: left;
+}
+
+.process-head:hover .process-summary {
+  color: var(--ink);
+}
+
+.process-kicker {
+  color: var(--faint);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+}
+
+.process-summary {
+  overflow: hidden;
+  color: var(--muted);
+  font-family: var(--serif);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color 140ms ease;
+}
+
+.process-toggle {
+  margin-left: auto;
+  color: var(--faint);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.process-body {
+  padding: 2px 0 4px;
+}
+
+.process-reasoning {
+  margin: 2px 0 10px;
+  border: 1px solid var(--line);
+  background: rgba(251, 248, 240, 0.7);
+  padding: 9px 12px;
+}
+
+.process-reasoning pre {
+  overflow: auto;
+  max-height: 220px;
+  margin: 0;
+  color: var(--muted);
+  font-family: var(--sans);
+  font-size: 12px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.process-label {
+  margin-bottom: 4px;
+  color: var(--faint);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+}
+
+.process-no-reasoning {
+  margin: 0 0 9px;
+  color: var(--faint);
+  font-family: var(--serif);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.process-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.process-step {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.process-dot {
+  width: 5px;
+  height: 5px;
+  flex: 0 0 5px;
+  border-radius: 50%;
+  background: var(--line-strong);
+}
+
+.process-step.is-running .process-dot {
+  background: var(--accent);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.process-step.is-error .process-dot {
+  background: var(--accent);
+}
+
+.process-step .process-label {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 13px;
+  letter-spacing: 0;
+}
+
+.process-detail {
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.process-time {
+  margin-left: auto;
+  color: var(--faint);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
 .citation-link {
   margin-top: 12px;
   border: 0;
@@ -1142,6 +1284,27 @@ button:focus-visible,
 
   .assistant-text {
     font-size: 16px;
+  }
+
+  .process-panel {
+    padding-left: 9px;
+  }
+
+  .process-step {
+    flex-wrap: wrap;
+  }
+
+  .process-detail {
+    flex-basis: 100%;
+    padding-left: 13px;
+  }
+
+  .process-time {
+    margin-left: 0;
+  }
+
+  .process-reasoning pre {
+    max-height: 180px;
   }
 
   .composer-wrap {

@@ -9,7 +9,7 @@ from typing import Any, Callable
 
 from novel_harness.book import Book
 from novel_harness.config import ModelSpec, ProviderConfig
-from novel_harness.llm import ChatClient
+from novel_harness.llm import make_client
 
 from .claims import ClaimChecker
 from .memory import BookMemory
@@ -100,6 +100,10 @@ class QuestionResult:
     history: list[dict[str, Any]] = field(default_factory=list)
     ask: dict[str, Any] | None = None
     error: str = ""
+    reasoning: str = ""
+    process: list[dict[str, Any]] = field(default_factory=list)
+    timings: dict[str, int] = field(default_factory=dict)
+    protocol: str = ""
 
 
 class BookFriendAgent:
@@ -109,13 +113,15 @@ class BookFriendAgent:
         provider: ProviderConfig,
         model: ModelSpec,
         *,
-        max_steps: int = 25,
-        max_tool_calls: int = 15,
-        time_budget_s: float = 240.0,
-        max_tokens: int = 16384,
+        max_steps: int = 80,
+        max_tool_calls: int = 60,
+        time_budget_s: float = 900.0,
+        max_tokens: int | None = None,
         temperature: float = 0.5,
-        compact_at_chars: int = 96_000,
-        compact_keep_last: int = 12,
+        compact_at_chars: int = 180_000,
+        compact_keep_last: int | None = None,
+        compact_keep_chars: int = 90_000,
+        client: Any | None = None,
         book_title: str | None = None,
         profile: BookProfile | None = None,
         memory_root: Path | None = None,
@@ -154,7 +160,7 @@ class BookFriendAgent:
             ]
         self.provider = provider
         self.model = model
-        self.client = ChatClient(provider, model)
+        self.client = client or make_client(provider, model)
         self.max_steps = max_steps
         self.max_tool_calls = max_tool_calls
         self.time_budget_s = time_budget_s
@@ -162,7 +168,13 @@ class BookFriendAgent:
         self.temperature = temperature
         self.compact_at_chars = compact_at_chars
         self.compact_keep_last = compact_keep_last
+        self.compact_keep_chars = compact_keep_chars
         self._quote_corpus: str | None = None
+
+    @property
+    def protocol(self) -> str:
+        client = self.client
+        return str(getattr(client, "last_protocol", None) or getattr(client, "protocol", ""))
 
     def run_question(
         self,
@@ -176,6 +188,9 @@ class BookFriendAgent:
         claim_check: bool = False,
         event_sink: Any | None = None,
         on_delta: Any | None = None,
+        on_reasoning: Any | None = None,
+        on_process: Any | None = None,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> QuestionResult:
         started = time.monotonic()
         usage = Usage()
@@ -218,6 +233,9 @@ class BookFriendAgent:
             {"role": "user", "content": user_content},
         ]
         trace: list[dict[str, Any]] = []
+        reasoning_parts: list[str] = []
+        process_steps: list[dict[str, Any]] = []
+        timings: dict[str, int] = {}
 
         def log(**fields: Any) -> None:
             event = {
@@ -231,11 +249,99 @@ class BookFriendAgent:
                 except Exception:
                     pass
 
+        def elapsed_ms() -> int:
+            return int((time.monotonic() - started) * 1000)
+
+        def push_process(step: dict[str, Any]) -> None:
+            if on_process is not None:
+                try:
+                    on_process({**step})
+                except Exception:
+                    pass
+
+        def start_process(
+            pid: str,
+            kind: str,
+            label: str,
+            detail: str = "",
+        ) -> dict[str, Any]:
+            step = {
+                "id": pid,
+                "kind": kind,
+                "label": label,
+                "detail": detail,
+                "status": "running",
+                "started_ms": elapsed_ms(),
+                "elapsed_ms": 0,
+            }
+            process_steps.append(step)
+            push_process(step)
+            return step
+
+        def end_process(
+            pid: str,
+            detail: str | None = None,
+            *,
+            status: str = "done",
+        ) -> None:
+            for step in reversed(process_steps):
+                if step.get("id") != pid:
+                    continue
+                if detail is not None:
+                    step["detail"] = detail
+                step["status"] = status
+                step["elapsed_ms"] = max(
+                    0, elapsed_ms() - int(step.get("started_ms", 0))
+                )
+                push_process(step)
+                return
+
+        def reasoning_cb(text: str) -> None:
+            if not text:
+                return
+            if "first_reasoning_ms" not in timings:
+                timings["first_reasoning_ms"] = elapsed_ms()
+            reasoning_parts.append(text)
+            if on_reasoning is not None:
+                try:
+                    on_reasoning(text)
+                except Exception:
+                    pass
+
+        def delta_cb(text: str) -> None:
+            if not text:
+                return
+            if "first_delta_ms" not in timings:
+                timings["first_delta_ms"] = elapsed_ms()
+            if on_delta is not None:
+                on_delta(text)
+
+        def capture_reasoning(response: Any) -> None:
+            if on_reasoning is not None:
+                return
+            text = getattr(response, "reasoning", "")
+            if isinstance(text, str) and text:
+                if "first_reasoning_ms" not in timings:
+                    timings["first_reasoning_ms"] = elapsed_ms()
+                reasoning_parts.append(text)
+
+        start_process("question", "thinking", "在理解问题", "先接住你问的点")
         messages, compaction, history_prefix = self._maybe_compact(
             messages, usage, history=history
         )
         if compaction:
             log(event="compaction", **compaction)
+            start_process(
+                "compaction",
+                "note",
+                "翻回前面看看",
+                f"合并 {compaction.get('dropped_messages', 0)} 条旧对话",
+            )
+            end_process(
+                "compaction",
+                f"摘要 {compaction.get('summary_chars', 0)} 字",
+            )
+        end_process("question", "知道该往哪查了")
         log(
             event="question_start",
             context_chars=self._context_chars(messages),
@@ -252,7 +358,7 @@ class BookFriendAgent:
         search_nudged = False
 
         def finish(answer: str, status: str, error: str = "") -> QuestionResult:
-            return self._finalize(
+            result = self._finalize(
                 question,
                 answer,
                 status,
@@ -265,8 +371,21 @@ class BookFriendAgent:
                 history=history_prefix,
                 claim_check=claim_check,
             )
+            timings["total_ms"] = result.elapsed_ms
+            result.reasoning = "".join(reasoning_parts)
+            result.process = [dict(step) for step in process_steps]
+            result.timings = dict(timings)
+            result.protocol = self.protocol
+            return result
 
         for step in range(1, self.max_steps + 1):
+            if cancel_check is not None and cancel_check():
+                log(event="cancelled", step=step)
+                return finish(
+                    last_content,
+                    "cancelled",
+                    "用户停止",
+                )
             elapsed = time.monotonic() - started
             if elapsed >= self.time_budget_s:
                 force_next = True
@@ -286,6 +405,12 @@ class BookFriendAgent:
                     forced=True,
                     context_chars=self._context_chars(messages),
                 )
+                start_process(
+                    f"llm-{step}",
+                    "thinking",
+                    "收个尾",
+                    "证据够了，开始组织回答",
+                )
                 llm_started = time.monotonic()
                 response = self.client.chat(
                     messages,
@@ -293,8 +418,10 @@ class BookFriendAgent:
                     max_tokens=self.max_tokens,
                     temperature=self.temperature,
                     extra_body=extra_body,
-                    on_delta=on_delta,
+                    on_delta=delta_cb,
+                    on_reasoning=reasoning_cb,
                 )
+                capture_reasoning(response)
                 log(
                     event="llm_end",
                     step=step,
@@ -304,6 +431,13 @@ class BookFriendAgent:
                     completion_tokens=response.completion_tokens,
                     reasoning_tokens=response.reasoning_tokens,
                     finish_reason=response.finish_reason,
+                )
+                end_process(
+                    f"llm-{step}",
+                    "写完了" if response.content.strip() else "没有写出正文",
+                    status=(
+                        "done" if response.content.strip() else "error"
+                    ),
                 )
                 usage.add(response)
                 answer = response.content.strip()
@@ -322,6 +456,12 @@ class BookFriendAgent:
                 forced=False,
                 context_chars=self._context_chars(messages),
             )
+            start_process(
+                f"llm-{step}",
+                "thinking",
+                "在翻书" if step == 1 else "接着看",
+                f"第 {step} 轮",
+            )
             llm_started = time.monotonic()
             response = self.client.chat(
                 messages,
@@ -330,8 +470,10 @@ class BookFriendAgent:
                 max_tokens=self.max_tokens,
                 temperature=self.temperature,
                 extra_body=extra_body,
-                on_delta=on_delta,
+                on_delta=delta_cb,
+                on_reasoning=reasoning_cb,
             )
+            capture_reasoning(response)
             log(
                 event="llm_end",
                 step=step,
@@ -343,7 +485,29 @@ class BookFriendAgent:
                 finish_reason=response.finish_reason,
                 tool_calls=[call.name for call in response.tool_calls],
             )
+            if response.tool_calls:
+                end_process(
+                    f"llm-{step}",
+                    "要查：" + "、".join(
+                        call.name for call in response.tool_calls
+                    ),
+                )
+            else:
+                end_process(
+                    f"llm-{step}",
+                    "整理回答" if response.content.strip() else "没拿到正文",
+                )
             usage.add(response)
+            if response.content.strip():
+                last_content = response.content.strip()
+
+            if cancel_check is not None and cancel_check():
+                log(event="cancelled", step=step)
+                return finish(
+                    last_content,
+                    "cancelled",
+                    "用户停止",
+                )
 
             if not response.tool_calls:
                 if response.content.strip():
@@ -489,10 +653,17 @@ class BookFriendAgent:
             )
 
             step_ask: dict[str, Any] | None = None
-            for call in response.tool_calls:
+            for call_index, call in enumerate(response.tool_calls, 1):
                 args = parse_tool_arguments(call.arguments)
                 usage.tool_calls += 1
                 log(event="tool_start", step=step, tool=call.name, args=args)
+                process_id = f"tool-{step}-{call_index}"
+                start_process(
+                    process_id,
+                    "tool",
+                    self._tool_label(call.name, args),
+                    self._tool_detail(call.name, args),
+                )
                 tool_started = time.monotonic()
                 observation = tools.execute(call.name, args)
                 if (
@@ -515,6 +686,8 @@ class BookFriendAgent:
                         else None
                     ),
                 )
+                detail, status = self._tool_result(call.name, observation)
+                end_process(process_id, detail, status=status)
                 trace.append(
                     {
                         "tool": call.name,
@@ -534,8 +707,15 @@ class BookFriendAgent:
             if step_ask:
                 log(
                     event="ask_user",
-                    question=str(step_ask.get("question", ""))[:200],
+                    question=str(step_ask.get("question", "")),
                 )
+                start_process(
+                    "ask",
+                    "note",
+                    "想问你一件事",
+                    str(step_ask.get("question", "")),
+                )
+                end_process("ask", "等你回答")
                 result = finish("", "ask")
                 result.ask = step_ask
                 return result
@@ -592,6 +772,108 @@ class BookFriendAgent:
             "超过最大步数或时间预算，模型没有给出回答",
         )
 
+    @staticmethod
+    def _tool_label(name: str, args: dict[str, Any]) -> str:
+        if name == "search_text":
+            pattern = str(args.get("pattern", "")).strip()
+            return f"在找“{pattern}”" if pattern else "在找原文"
+        if name == "read_chapter":
+            chapter = args.get("chapter")
+            return f"在翻第 {chapter} 章" if chapter else "在翻原文"
+        if name == "list_chapters":
+            return "在看目录"
+        if name == "stats":
+            return "在数一数"
+        if name == "book_memory":
+            return "在翻人物卡"
+        if name == "web_search":
+            return "在查书外资料"
+        if name == "research":
+            return "在串几条线索"
+        if name == "ask_user":
+            return "想问你一件事"
+        if name == "update_reading_profile":
+            return "记一下你的偏好"
+        return f"在用 {name}"
+
+    @staticmethod
+    def _tool_detail(name: str, args: dict[str, Any]) -> str:
+        if name == "search_text":
+            chapter = args.get("chapter")
+            return (
+                f"只在第 {chapter} 章找"
+                if chapter
+                else "先从全书里找"
+            )
+        if name == "read_chapter":
+            start = args.get("start")
+            end = args.get("end")
+            if start and end:
+                return f"第 {start}–{end} 行"
+            if start:
+                return f"从第 {start} 行读起"
+        return ""
+
+    @staticmethod
+    def _tool_result(
+        name: str,
+        observation: Any,
+    ) -> tuple[str, str]:
+        if not isinstance(observation, dict):
+            return "查完了", "done"
+        if observation.get("error"):
+            return f"没查成：{observation['error']}", "error"
+        if name == "search_text":
+            total = int(observation.get("total", 0) or 0)
+            hits = observation.get("hits")
+            count = len(hits) if isinstance(hits, list) else 0
+            return f"找到 {total} 处，带回 {count} 条", "done"
+        if name == "read_chapter":
+            chapter = observation.get("chapter")
+            start = observation.get("start")
+            end = observation.get("end")
+            if chapter and start:
+                return f"读完第 {chapter} 章，第 {start}–{end} 行", "done"
+            return "读完了", "done"
+        if name == "list_chapters":
+            chapters = observation.get("chapters")
+            return (
+                f"看到 {len(chapters)} 节"
+                if isinstance(chapters, list)
+                else "目录看完了"
+            ), "done"
+        if name == "stats":
+            total = int(observation.get("total", 0) or 0)
+            rows = observation.get("by_chapter")
+            chapters = len(rows) if isinstance(rows, list) else 0
+            return f"命中 {total} 次，分布在 {chapters} 章", "done"
+        if name == "book_memory":
+            if observation.get("available") is False:
+                return "这本书没有卡片，改查原文", "done"
+            results = observation.get("results")
+            return (
+                f"查到 {len(results)} 条"
+                if isinstance(results, list)
+                else "人物卡看完了"
+            ), "done"
+        if name == "research":
+            status = str(observation.get("status", ""))
+            return f"子 Agent 回来了（{status or '完成'}）", "done"
+        if name == "update_reading_profile":
+            if observation.get("updated"):
+                return (
+                    f"记下了，档案 v{observation.get('version', '?')}",
+                    "done",
+                )
+            return str(observation.get("note") or "这条没写进档案"), "done"
+        if name == "ask_user":
+            return "等你回答", "done"
+        if name == "web_search":
+            sources = observation.get("sources")
+            count = len(sources) if isinstance(sources, list) else 0
+            return f"找到 {count} 条书外来源", "done"
+        return "查完了", "done"
+
     def _run_research(
         self,
         question: str,
@@ -607,11 +889,12 @@ class BookFriendAgent:
             self.book,
             self.provider,
             self.model,
-            max_steps=10,
-            max_tool_calls=6,
-            time_budget_s=90.0,
+            max_steps=30,
+            max_tool_calls=24,
+            time_budget_s=300.0,
             max_tokens=self.max_tokens,
             temperature=self.temperature,
+            client=self.client,
             book_title=self.book_title,
             profile=self.profile,
             memory_root=self.memory_root,
@@ -628,8 +911,7 @@ class BookFriendAgent:
         )
         result = child.run_question(
             task,
-            max_tool_calls=6,
-            thinking="disabled",
+            max_tool_calls=24,
         )
         if parent_usage is not None:
             for key in (
@@ -660,31 +942,42 @@ class BookFriendAgent:
         out = dict(observation)
         if isinstance(out.get("text"), str):
             text = out["text"]
-            out["text"] = text[:500] + ("..." if len(text) > 500 else "")
-        if isinstance(out.get("hits"), list):
-            out["hits"] = out["hits"][:5]
+            out["text"] = text[:4000] + ("..." if len(text) > 4000 else "")
         if isinstance(out.get("brief"), str):
             brief = out["brief"]
-            out["brief"] = brief[:500] + ("..." if len(brief) > 500 else "")
+            out["brief"] = brief[:4000] + ("..." if len(brief) > 4000 else "")
         return out
 
     @staticmethod
     def _compact_tool_messages(
-        messages: list[dict[str, Any]], keep_last: int = 6
+        messages: list[dict[str, Any]],
+        *,
+        keep_chars: int = 80_000,
     ) -> None:
         indices = [
             index
             for index, message in enumerate(messages)
             if message.get("role") == "tool"
         ]
-        for index in indices[:-keep_last]:
+        sizes = {
+            index: len(str(messages[index].get("content") or ""))
+            for index in indices
+        }
+        total = sum(sizes.values())
+        if total <= keep_chars:
+            return
+        for index in indices:
+            if total <= keep_chars:
+                break
             content = messages[index].get("content")
             if not isinstance(content, str) or len(content) <= 1200:
                 continue
+            before = len(content)
             try:
                 observation = json.loads(content)
             except json.JSONDecodeError:
                 messages[index]["content"] = content[:1200] + "...[旧观察已压缩]"
+                total -= before - len(messages[index]["content"])
                 continue
             if not isinstance(observation, dict):
                 continue
@@ -695,7 +988,7 @@ class BookFriendAgent:
                 )
                 observation["compacted"] = True
             elif name == "search_text" and isinstance(observation.get("hits"), list):
-                observation["hits"] = observation["hits"][:5]
+                observation["hits"] = observation["hits"][:20]
                 observation["compacted"] = True
             elif name == "web_search" and isinstance(observation.get("brief"), str):
                 observation["brief"] = (
@@ -707,6 +1000,7 @@ class BookFriendAgent:
             messages[index]["content"] = json.dumps(
                 observation, ensure_ascii=False
             )
+            total -= before - len(messages[index]["content"])
 
     def _finalize(
         self,
@@ -834,9 +1128,26 @@ class BookFriendAgent:
             for message in messages
             if message.get("role") != "system"
         ]
-        if len(rest) <= self.compact_keep_last:
-            return messages, None, list(history or [])
-        keep_start = len(rest) - self.compact_keep_last
+        keep_last = getattr(self, "compact_keep_last", None)
+        if keep_last is not None:
+            if len(rest) <= keep_last:
+                return messages, None, list(history or [])
+            keep_start = len(rest) - keep_last
+        else:
+            keep_budget = int(
+                getattr(self, "compact_keep_chars", 90_000) or 90_000
+            )
+            keep_start = len(rest)
+            used = 0
+            while keep_start > 0:
+                candidate = rest[keep_start - 1]
+                size = self._context_chars([candidate])
+                if used + size > keep_budget and keep_start < len(rest):
+                    break
+                used += size
+                keep_start -= 1
+            if keep_start == 0:
+                return messages, None, list(history or [])
         while keep_start > 0 and rest[keep_start].get("role") != "user":
             keep_start -= 1
         old_messages = rest[:keep_start]
@@ -887,9 +1198,7 @@ class BookFriendAgent:
                     {"role": "system", "content": _SUMMARY_PROMPT},
                     {"role": "user", "content": transcript},
                 ],
-                max_tokens=2048,
                 temperature=0.2,
-                extra_body={"thinking": {"type": "disabled"}},
             )
             usage.add(response)
             summary = response.content.strip()
@@ -922,8 +1231,8 @@ class BookFriendAgent:
     def _transcript(
         messages: list[dict[str, Any]],
         *,
-        max_chars: int = 100_000,
-        per_message: int = 4_000,
+        max_chars: int = 400_000,
+        per_message: int = 20_000,
     ) -> str:
         lines: list[str] = []
         for message in messages:
@@ -948,7 +1257,7 @@ class BookFriendAgent:
         lines = ["[规则压缩]"]
         for message in messages:
             role = str(message.get("role") or "unknown")
-            text = BookFriendAgent._message_text(message, limit=220)
+            text = BookFriendAgent._message_text(message, limit=2000)
             if text:
                 lines.append(f"{role}: {text}")
         return "\n".join(lines)

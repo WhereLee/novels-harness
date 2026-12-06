@@ -103,7 +103,7 @@ class Book:
     def search(
         self,
         pattern: str,
-        max_hits: int = 20,
+        max_hits: int = 60,
         chapter: int | None = None,
     ) -> dict:
         regex_chars = set("\\[](){}.*+?^$|")
@@ -251,8 +251,8 @@ class Book:
         seq: int,
         start: int = 1,
         end: int | None = None,
-        max_lines: int = 200,
-        max_chars: int = 16000,
+        max_lines: int = 1000,
+        max_chars: int = 200000,
     ) -> dict:
         section = self.section(seq)
         lines = self.lines(section)

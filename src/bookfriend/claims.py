@@ -86,7 +86,7 @@ class ClaimChecker:
         self,
         answer: str,
         *,
-        max_claims: int = 2,
+        max_claims: int | None = None,
     ) -> list[dict[str, Any]]:
         current_chapter: int | None = None
         candidates: list[dict[str, Any]] = []
@@ -124,7 +124,7 @@ class ClaimChecker:
                 continue
             seen.add(text)
             out.append(candidate)
-            if len(out) >= max_claims:
+            if max_claims is not None and len(out) >= max_claims:
                 break
         return out
 
@@ -137,7 +137,7 @@ class ClaimChecker:
                     term = chunk[start : start + size]
                     if term not in out:
                         out.append(term)
-        return out[:40]
+        return out[:200]
 
     def _terms(self, text: str) -> list[str]:
         terms: list[str] = []
@@ -157,7 +157,7 @@ class ClaimChecker:
                 continue
             seen.add(term)
             out.append(term)
-        return out[:30]
+        return out
 
     def _snippets(self, claim: dict[str, Any]) -> list[str]:
         chapter = claim.get("chapter")
@@ -169,23 +169,17 @@ class ClaimChecker:
                 result = self.book.search_chapter(
                     int(chapter),
                     re.escape(term),
-                    max_hits=50,
+                    max_hits=200,
                 )
                 hits = result.get("hits", [])
-                if len(hits) > 3:
-                    hits = [
-                        hits[0],
-                        hits[len(hits) // 2],
-                        hits[-1],
-                    ]
             else:
-                result = self.book.search(re.escape(term), max_hits=20)
-                hits = result.get("hits", [])[:3]
+                result = self.book.search(re.escape(term), max_hits=100)
+                hits = result.get("hits", [])
             if not hits:
                 if chapter is not None:
                     missing.append(term)
                 continue
-            for hit in hits[:3]:
+            for hit in hits[:10]:
                 key = (hit.get("chapter"), hit.get("line"))
                 if key in seen:
                     continue
@@ -200,16 +194,21 @@ class ClaimChecker:
                 snippets.append(
                     f"第{hit['chapter']}章 line {line - 1}-{line + 1}:\n{text}"
                 )
-            if len(snippets) >= 6:
+            if len(snippets) >= 20:
                 break
         if not snippets and chapter is not None:
             snippets.extend(
                 f"（第{chapter}章未检索到“{term}”）"
-                for term in missing[:3]
+                for term in missing[:10]
             )
-        return snippets[:6]
+        return snippets[:20]
 
-    def check(self, answer: str, *, max_claims: int = 2) -> list[dict[str, Any]]:
+    def check(
+        self,
+        answer: str,
+        *,
+        max_claims: int | None = None,
+    ) -> list[dict[str, Any]]:
         results: list[dict[str, Any]] = []
         for claim in self.extract_claims(answer, max_claims=max_claims):
             snippets = self._snippets(claim)
@@ -236,9 +235,7 @@ class ClaimChecker:
                     "content": json.dumps(payload, ensure_ascii=False),
                 },
             ],
-            max_tokens=512,
             temperature=0.0,
-            extra_body={"thinking": {"type": "disabled"}},
         )
         self.usage.add(response)
         data = self._parse(response.content)
@@ -279,4 +276,4 @@ class ClaimChecker:
         ]
         if not corrections:
             return ""
-        return "\n\n（校正：" + "；".join(corrections[:2]) + "）"
+        return "\n\n（校正：" + "；".join(corrections) + "）"

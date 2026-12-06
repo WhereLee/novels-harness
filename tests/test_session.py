@@ -77,6 +77,58 @@ def test_session_resume_keeps_compaction_summary(tmp_path: Path) -> None:
     ]
 
 
+def test_session_persists_full_reasoning_process_and_timings(
+    tmp_path: Path,
+) -> None:
+    store = SessionStore(tmp_path / "session.jsonl")
+    result = make_result("q", "a")
+    result.reasoning = "完整思路" * 5000
+    result.process = [
+        {
+            "id": "llm-1",
+            "kind": "thinking",
+            "label": "在翻书",
+            "detail": "第 1 轮",
+            "status": "done",
+            "elapsed_ms": 1200,
+        }
+    ]
+    result.timings = {"first_reasoning_ms": 300, "total_ms": 2400}
+    result.protocol = "responses"
+    store.append(result)
+
+    turn = store.turns()[0]
+    assert turn["reasoning"] == result.reasoning
+    assert len(turn["reasoning"]) == 20000
+    assert turn["process"][0]["label"] == "在翻书"
+    assert turn["timings"]["first_reasoning_ms"] == 300
+    assert turn["protocol"] == "responses"
+
+
+def test_cancelled_turn_keeps_process_but_not_model_history(
+    tmp_path: Path,
+) -> None:
+    store = SessionStore(tmp_path / "session.jsonl")
+    result = make_result("q", "")
+    result.status = "cancelled"
+    result.process = [
+        {
+            "id": "llm-1",
+            "kind": "thinking",
+            "label": "在翻书",
+            "status": "running",
+            "elapsed_ms": 0,
+        }
+    ]
+    result.reasoning = "先找。"
+    store.append(result)
+
+    assert store.messages() == []
+    turn = store.turns()[0]
+    assert turn["status"] == "cancelled"
+    assert turn["process"][0]["label"] == "在翻书"
+
+
 def test_ask_turn_enters_history_as_the_question_itself(
     tmp_path: Path,
 ) -> None:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 from typing import Any, Callable
@@ -36,7 +37,10 @@ BOOK_TOOL_SCHEMAS: list[dict[str, Any]] = [
                 "type": "object",
                 "properties": {
                     "pattern": {"type": "string"},
-                    "max_hits": {"type": "integer", "description": "默认 20，最多 40"},
+                    "max_hits": {
+                        "type": "integer",
+                        "description": "可选；需要多少条就取多少条，默认 60",
+                    },
                     "chapter": {
                         "type": "integer",
                         "description": "可选；只检索这一章",
@@ -122,7 +126,7 @@ BOOK_TOOL_SCHEMAS: list[dict[str, Any]] = [
                     },
                     "note": {
                         "type": "string",
-                        "description": "一句具体、可执行的话，不超过 120 字",
+                        "description": "一句具体、可执行的话",
                     },
                     "action": {
                         "type": "string",
@@ -249,15 +253,14 @@ class WebSearcher:
             messages,
             tools=web_search_tools(self.provider.name),
             tool_choice="auto",
-            max_tokens=1536,
             temperature=0.2,
         )
         self.usage.add(response)
         sources = _extract_sources(response.annotations, response.content)
         return {
             "query": query,
-            "brief": response.content[:4000] or "（联网搜索未返回正文）",
-            "sources": sources[:6],
+            "brief": response.content or "（联网搜索未返回正文）",
+            "sources": sources,
             "web_usage": {
                 "prompt_tokens": response.prompt_tokens,
                 "completion_tokens": response.completion_tokens,
@@ -282,6 +285,15 @@ class BookTools:
         self.memory = memory
         self.research_runner = research_runner
         self.profile_update = profile_update
+        self.search_max_hits = int(
+            os.environ.get("BOOKFRIEND_SEARCH_MAX_HITS", "60")
+        )
+        self.read_max_lines = int(
+            os.environ.get("BOOKFRIEND_READ_MAX_LINES", "1000")
+        )
+        self.read_max_chars = int(
+            os.environ.get("BOOKFRIEND_READ_MAX_CHARS", "200000")
+        )
 
     def execute(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         try:
@@ -293,8 +305,10 @@ class BookTools:
                     return {"error": "pattern 不能为空"}
                 if len(pattern) > 200:
                     return {"error": "pattern 太长"}
-                max_hits = int(args.get("max_hits", 20))
-                max_hits = max(1, min(max_hits, 40))
+                max_hits = int(
+                    args.get("max_hits", self.search_max_hits)
+                )
+                max_hits = max(1, max_hits)
                 chapter = args.get("chapter")
                 chapter = int(chapter) if chapter is not None else None
                 return self.book.search(
@@ -307,7 +321,13 @@ class BookTools:
                 start = int(args.get("start", 1))
                 end = args.get("end")
                 end = int(end) if end is not None else None
-                return self.book.read(chapter, start=start, end=end)
+                return self.book.read(
+                    chapter,
+                    start=start,
+                    end=end,
+                    max_lines=self.read_max_lines,
+                    max_chars=self.read_max_chars,
+                )
             if name == "stats":
                 pattern = str(args.get("pattern", "")).strip()
                 if not pattern:
@@ -323,7 +343,7 @@ class BookTools:
                 result = self.memory.query(
                     kind,
                     str(args.get("query", "")),
-                    int(args.get("limit", 12)),
+                    int(args.get("limit", 50)),
                 )
                 if (
                     kind in ("characters", "character", "scenes", "scene")
@@ -353,14 +373,14 @@ class BookTools:
                 note = " ".join(str(args.get("note", "")).split()).strip()
                 if not note:
                     return {"updated": False, "note": "note 不能为空"}
-                return self.profile_update(kind, note[:160], action)
+                return self.profile_update(kind, note, action)
             if name == "ask_user":
                 question = str(args.get("question", "")).strip()
                 if not question:
                     return {"error": "question 不能为空"}
                 options = args.get("options")
                 options = (
-                    [str(item).strip() for item in options if str(item).strip()][:4]
+                    [str(item).strip() for item in options if str(item).strip()]
                     if isinstance(options, list)
                     else []
                 )

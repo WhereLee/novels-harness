@@ -158,6 +158,83 @@ def test_session_and_chat_stream(
     assert session_data["session"]["message_count"] == 1
 
 
+def test_chat_stream_emits_reasoning_and_process_and_persists(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    book = upload_book(client)
+    session = client.post(
+        f"/api/books/{book['id']}/sessions"
+    ).json()
+
+    class ProcessAgent:
+        def run_question(
+            self,
+            text: str,
+            history: list[dict[str, Any]] | None = None,
+            state: dict[str, Any] | None = None,
+            **kwargs: Any,
+        ) -> QuestionResult:
+            on_process = kwargs.get("on_process")
+            on_reasoning = kwargs.get("on_reasoning")
+            on_delta = kwargs.get("on_delta")
+            step = {
+                "id": "llm-1",
+                "kind": "thinking",
+                "label": "在翻书",
+                "detail": "第 1 轮",
+                "status": "running",
+                "started_ms": 0,
+                "elapsed_ms": 0,
+            }
+            if on_process:
+                on_process(step)
+            if on_reasoning:
+                on_reasoning("先看张三。")
+            if on_delta:
+                on_delta("张三在第一段出场。")
+            step = {**step, "status": "done", "elapsed_ms": 123}
+            if on_process:
+                on_process(step)
+            return QuestionResult(
+                question=text,
+                answer="张三在第一段出场。",
+                status="ok",
+                elapsed_ms=456,
+                usage={},
+                reasoning="先看张三。",
+                process=[step],
+                timings={"first_reasoning_ms": 10, "total_ms": 456},
+                protocol="responses",
+                history=[
+                    *(history or []),
+                    {"role": "user", "content": text},
+                    {"role": "assistant", "content": "张三在第一段出场。"},
+                ],
+            )
+
+    monkeypatch.setattr(
+        server, "_make_agent", lambda record: ProcessAgent()
+    )
+
+    response = client.post(
+        f"/api/sessions/{session['id']}/messages",
+        json={"text": "张三什么时候出场？"},
+    )
+
+    assert response.status_code == 200
+    assert "event: reasoning" in response.text
+    assert "先看张三。" in response.text
+    assert "event: process" in response.text
+    assert '"protocol": "responses"' in response.text
+    session_data = client.get(f"/api/sessions/{session['id']}").json()
+    turn = session_data["turns"][0]
+    assert turn["reasoning"] == "先看张三。"
+    assert turn["process"][0]["label"] == "在翻书"
+    assert turn["protocol"] == "responses"
+
+
 def test_ask_result_is_exposed(
     tmp_path: Path,
     monkeypatch: Any,

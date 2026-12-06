@@ -69,7 +69,7 @@ def test_compaction_uses_model_summary_and_keeps_recent() -> None:
     assert prefix[1]["role"] == "user"
     assert prefix[-1]["role"] == "assistant"
     assert len(prefix) >= 4
-    assert client.calls[0]["extra_body"] == {"thinking": {"type": "disabled"}}
+    assert "extra_body" not in client.calls[0]
     assert usage.llm_calls == 1
     assert usage.prompt_tokens == 100
     assert usage.completion_tokens == 20

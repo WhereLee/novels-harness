@@ -72,8 +72,6 @@ class ChatSession:
             text,
             history=self.history,
             state=state,
-            max_tool_calls=8,
-            thinking="disabled",
             verify=self.verify,
             claim_check=self.claim_check,
         )

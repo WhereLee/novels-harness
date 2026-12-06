@@ -45,9 +45,9 @@ def _state(topic: str, turn: int, user_text: str, previous: QuestionResult | Non
         "topic": topic,
         "turn": turn,
         "user_position": user_text,
-        "ai_last_stance": (previous.answer[:1500] if previous else ""),
+        "ai_last_stance": (previous.answer if previous else ""),
         "last_tools": (
-            [item.get("tool") for item in previous.tool_trace][-8:]
+            [item.get("tool") for item in previous.tool_trace]
             if previous
             else []
         ),
@@ -67,9 +67,9 @@ def _state(topic: str, turn: int, user_text: str, previous: QuestionResult | Non
             ]
         ),
         "turn_rule": (
-            "第一轮：最多 3 段，一个判断 + 一个场景 + 一个钩子；工具最多 4 次。"
+            "第一轮：一个判断 + 一个场景 + 一个自然的接口；长度由问题决定。"
             if turn == 1
-            else "追问：每轮只推进一个点；先接住用户的新证据，再决定改不改。"
+            else "追问：先接住用户的新证据，再决定改不改；一次推进一个点。"
         ),
         "note": "保持立场；只在证据或论证真的改变时修改。",
     }
@@ -119,8 +119,6 @@ def run_dialogue(
             user_text,
             history=history,
             state=turn_state,
-            max_tool_calls=8,
-            thinking="disabled",
             verify=False,
         )
         (task_dir / f"turn{index}.json").write_text(

@@ -45,7 +45,26 @@ LIBRARY_ROOT = Path(
 ).expanduser()
 MAX_UPLOAD_BYTES = 80 * 1024 * 1024
 
-app = FastAPI(title="Book Friend", version="0.2")
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(os.environ.get(name, str(default)))
+    except ValueError:
+        return default
+
+
+def _env_float(name: str, default: float) -> float:
+    try:
+        return float(os.environ.get(name, str(default)))
+    except ValueError:
+        return default
+
+
+def _protocol_name() -> str:
+    return (os.environ.get("BOOKFRIEND_PROTOCOL") or "responses").strip().lower()
+
+
+app = FastAPI(title="Book Friend", version="0.3")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -120,15 +139,18 @@ def _make_agent(record: BookRecord) -> BookFriendAgent:
         raise RuntimeError("未配置模型 API key")
     book = record.book(library.root)
     profile = load_profile(record.profile_path)
+    max_tokens = _env_int("BOOKFRIEND_MAX_OUTPUT_TOKENS", 0) or None
     return BookFriendAgent(
         book,
         provider,
         model,
-        max_steps=28,
-        max_tool_calls=12,
-        time_budget_s=240.0,
-        max_tokens=16384,
-        temperature=0.5,
+        max_steps=_env_int("BOOKFRIEND_MAX_STEPS", 80),
+        max_tool_calls=_env_int("BOOKFRIEND_MAX_TOOL_CALLS", 60),
+        time_budget_s=_env_float("BOOKFRIEND_TIME_BUDGET_S", 900.0),
+        max_tokens=max_tokens,
+        temperature=float(os.environ.get("BOOKFRIEND_TEMPERATURE", "0.5")),
+        compact_at_chars=_env_int("BOOKFRIEND_COMPACT_AT_CHARS", 180_000),
+        compact_keep_chars=_env_int("BOOKFRIEND_COMPACT_KEEP_CHARS", 90_000),
         book_title=record.title,
         profile=profile,
         memory_root=record.memory_root,
@@ -225,7 +247,7 @@ def _citations_from_trace(
                     }
                 )
         elif tool == "search_text" and isinstance(observation, dict):
-            for hit in observation.get("hits", [])[:5]:
+            for hit in observation.get("hits", []) or []:
                 if not isinstance(hit, dict):
                     continue
                 chapter = int(hit.get("chapter", 0) or 0)
@@ -242,7 +264,7 @@ def _citations_from_trace(
                             "text": text,
                         }
                     )
-    return citations[:8]
+    return citations
 
 
 def _citations(record: BookRecord, result: Any) -> list[dict[str, Any]]:
@@ -296,10 +318,17 @@ def _sse(event: str, data: dict[str, Any]) -> str:
 def health() -> dict[str, Any]:
     model = get_model(MODEL_ALIAS)
     provider = get_provider_config(model.provider)
+    protocol = _protocol_name()
     return {
         "ok": True,
         "model": MODEL_ALIAS,
         "provider": model.provider,
+        "protocol": protocol,
+        "fallback": (
+            os.environ.get("BOOKFRIEND_PROTOCOL_FALLBACK", "chat_completions")
+            if protocol == "responses"
+            else ""
+        ),
         "api_key_configured": bool(provider.api_key),
         "web_built": _WEB_DIST.is_dir(),
         "library": str(LIBRARY_ROOT),
@@ -416,7 +445,13 @@ def get_session(session_id: str) -> dict[str, Any]:
             {
                 "question": turn.get("question", ""),
                 "answer": turn.get("answer", ""),
+                "status": turn.get("status", ""),
+                "elapsed_ms": turn.get("elapsed_ms", 0),
                 "ask": turn.get("ask"),
+                "reasoning": turn.get("reasoning", ""),
+                "process": turn.get("process", []),
+                "timings": turn.get("timings", {}),
+                "protocol": turn.get("protocol", ""),
                 "citations": _citations_from_trace(
                     record,
                     turn.get("tool_trace", []),
@@ -455,9 +490,26 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
     cancel_event.clear()
 
     events: queue.Queue[tuple[str, Any]] = queue.Queue()
+    process_snapshot: list[dict[str, Any]] = []
+    reasoning_snapshot: list[str] = []
+    agent_meta: dict[str, Any] = {}
 
     def sink(event: dict[str, Any]) -> None:
         events.put(("status", event))
+
+    def on_process(step: dict[str, Any]) -> None:
+        step_id = step.get("id")
+        for index, current in enumerate(process_snapshot):
+            if current.get("id") == step_id:
+                process_snapshot[index] = step
+                break
+        else:
+            process_snapshot.append(step)
+        events.put(("process", step))
+
+    def on_reasoning(text: str) -> None:
+        reasoning_snapshot.append(text)
+        events.put(("reasoning", text))
 
     def worker() -> None:
         try:
@@ -475,17 +527,36 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
                 state["pending_ask"] = meta.pending_ask
             profile_version_before = record.profile_version
             agent = _make_agent(record)
+            agent_meta["protocol"] = getattr(agent, "protocol", "")
             result = agent.run_question(
                 text,
                 history=history,
                 state=state,
-                max_tool_calls=12,
-                thinking="disabled",
                 event_sink=sink,
-                on_delta=lambda text: events.put(("delta", text)),
+                on_delta=lambda delta: events.put(("delta", delta)),
+                on_reasoning=on_reasoning,
+                on_process=on_process,
+                cancel_check=cancel_event.is_set,
+            )
+            agent_meta["fallback_reason"] = str(
+                getattr(getattr(agent, "client", None), "last_fallback_reason", "")
             )
             if cancel_event.is_set():
-                events.put(("cancelled", None))
+                result.status = "cancelled"
+                result.error = result.error or "用户停止"
+                if result.process or result.reasoning:
+                    store.append(result, state=state)
+                    meta.message_count = len(store.turns())
+                    manager.save(meta)
+                events.put(
+                    (
+                        "cancelled",
+                        {
+                            "process": result.process,
+                            "reasoning": result.reasoning,
+                        },
+                    )
+                )
                 return
             store.append(result, state=state)
             if record.profile_version == profile_version_before:
@@ -505,12 +576,19 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
                 meta.title = " ".join(text.split())[:28]
             manager.save(meta)
             events.put(("result", result))
-        except Exception:
+        except Exception as exc:
             traceback.print_exc()
             events.put(
                 (
                     "error",
-                    "这次请求没完成。可以重试，或者换一个问题。",
+                    {
+                        "message": (
+                            "这次请求没完成。可以重试，或者换一个问题。"
+                        ),
+                        "detail": f"{type(exc).__name__}: {exc}"[:300],
+                        "process": list(process_snapshot),
+                        "reasoning": "".join(reasoning_snapshot),
+                    },
                 )
             )
         finally:
@@ -534,6 +612,10 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
                     )
             elif kind == "delta":
                 yield _sse("delta", {"text": str(data)})
+            elif kind == "reasoning":
+                yield _sse("reasoning", {"text": str(data)})
+            elif kind == "process":
+                yield _sse("process", {"step": data})
             elif kind == "result":
                 result = data
                 yield _sse(
@@ -545,15 +627,34 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
                         "usage": result.usage,
                         "ask": result.ask,
                         "citations": _citations(record, result),
+                        "process": result.process,
+                        "reasoning": result.reasoning,
+                        "timings": result.timings,
+                        "protocol": result.protocol or agent_meta.get("protocol", ""),
+                        "profile_version": record.profile_version,
+                        "fallback_reason": str(agent_meta.get("fallback_reason", "")),
                     },
                 )
             elif kind == "error":
+                payload = data if isinstance(data, dict) else {"message": str(data)[:300]}
                 yield _sse(
                     "error",
-                    {"message": str(data)[:300]},
+                    {
+                        "message": str(payload.get("message", ""))[:300],
+                        "detail": str(payload.get("detail", ""))[:300],
+                        "process": payload.get("process", []),
+                        "reasoning": payload.get("reasoning", ""),
+                    },
                 )
             elif kind == "cancelled":
-                yield _sse("cancelled", {})
+                payload = data if isinstance(data, dict) else {}
+                yield _sse(
+                    "cancelled",
+                    {
+                        "process": payload.get("process", []),
+                        "reasoning": payload.get("reasoning", ""),
+                    },
+                )
                 break
             else:
                 break

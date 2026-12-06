@@ -12,6 +12,7 @@ import type {
   BookDetail,
   ChatMessage,
   Citation,
+  ProcessStep,
   SessionMeta,
 } from "../types";
 
@@ -86,6 +87,105 @@ function RichText({ text }: { text: string }) {
   );
 }
 
+function processSummary(
+  steps: ProcessStep[],
+  running: boolean,
+  elapsedMs?: number,
+): string {
+  if (running) {
+    const current = [...steps].reverse().find((step) => step.status === "running");
+    return current?.label || "在翻书";
+  }
+  const seconds =
+    elapsedMs && elapsedMs > 0 ? `${(elapsedMs / 1000).toFixed(1)}s` : "";
+  return [`${steps.length} 步`, seconds].filter(Boolean).join(" · ");
+}
+
+function ProcessPanel({
+  steps,
+  reasoning,
+  running,
+  forceOpen = false,
+  elapsedMs,
+}: {
+  steps: ProcessStep[];
+  reasoning?: string;
+  running: boolean;
+  forceOpen?: boolean;
+  elapsedMs?: number;
+}) {
+  const [open, setOpen] = useState(running || forceOpen);
+
+  useEffect(() => {
+    if (forceOpen) {
+      setOpen(true);
+    } else if (running) {
+      setOpen(true);
+    } else {
+      setOpen(false);
+    }
+  }, [running, forceOpen]);
+
+  if (!steps.length && !reasoning?.trim()) return null;
+
+  return (
+    <section className={`process-panel ${running ? "is-running" : ""}`}>
+      <button
+        type="button"
+        className="process-head"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <span className="process-kicker">
+          {running ? "正在读" : "过程"}
+        </span>
+        <span className="process-summary">
+          {processSummary(steps, running, elapsedMs)}
+        </span>
+        <span className="process-toggle">{open ? "收起" : "展开"}</span>
+      </button>
+      {open && (
+        <div className="process-body">
+          {reasoning?.trim() && (
+            <div className="process-reasoning">
+              <div className="process-label">思路</div>
+              <pre>{reasoning}</pre>
+            </div>
+          )}
+          {!reasoning?.trim() && steps.length > 0 && (
+            <div className="process-no-reasoning">
+              这次模型没有返回思考内容，只记录了动作。
+            </div>
+          )}
+          {steps.length > 0 && (
+            <ol className="process-steps">
+              {steps.map((step) => (
+                <li
+                  key={step.id}
+                  className={`process-step is-${step.status}`}
+                >
+                  <span className="process-dot" />
+                  <span className="process-label">{step.label}</span>
+                  {step.detail && (
+                    <span className="process-detail">{step.detail}</span>
+                  )}
+                  {step.status === "done" &&
+                    typeof step.elapsed_ms === "number" &&
+                    step.elapsed_ms > 0 && (
+                      <span className="process-time">
+                        {(step.elapsed_ms / 1000).toFixed(1)}s
+                      </span>
+                    )}
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 const MessageRow = memo(function MessageRow({
   message,
   onCitations,
@@ -101,10 +201,21 @@ const MessageRow = memo(function MessageRow({
     );
   }
   const citations = uniqueCitations(message.citations);
+  const interrupted =
+    message.status === "failed" || message.status === "cancelled";
   return (
     <div className="message-row assistant">
       <div className="assistant-mark">书</div>
       <div className="assistant-body">
+        {(message.process?.length || message.reasoning?.trim()) && (
+          <ProcessPanel
+            steps={message.process ?? []}
+            reasoning={message.reasoning}
+            running={false}
+            forceOpen={interrupted}
+            elapsedMs={message.elapsedMs}
+          />
+        )}
         <div className={`assistant-text ${message.error ? "is-error" : ""}`}>
           <RichText text={message.content} />
         </div>
@@ -307,6 +418,8 @@ export default function ChatView({ detail, onBack }: Props) {
   const [draft, setDraft] = useState("");
   const [streaming, setStreaming] = useState(false);
   const [streamingText, setStreamingText] = useState("");
+  const [streamingReasoning, setStreamingReasoning] = useState("");
+  const [streamingProcess, setStreamingProcess] = useState<ProcessStep[]>([]);
   const [status, setStatus] = useState("");
   const [pendingAsk, setPendingAsk] = useState<Ask | null>(null);
   const [error, setError] = useState("");
@@ -321,6 +434,11 @@ export default function ChatView({ detail, onBack }: Props) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const streamBufferRef = useRef("");
   const streamFrameRef = useRef<number | null>(null);
+  const reasoningBufferRef = useRef("");
+  const reasoningFrameRef = useRef<number | null>(null);
+  const streamingProcessRef = useRef<ProcessStep[]>([]);
+  const streamingReasoningRef = useRef("");
+  const streamingTextRef = useRef("");
   const unansweredUserRef = useRef<string | null>(null);
   const activeTurnRef = useRef<{
     text: string;
@@ -346,6 +464,12 @@ export default function ChatView({ detail, onBack }: Props) {
             role: "assistant",
             content: turn.answer,
             citations: turn.citations,
+            status: turn.status,
+            process: turn.process,
+            reasoning: turn.reasoning,
+            elapsedMs: turn.elapsed_ms,
+            timings: turn.timings,
+            protocol: turn.protocol,
           });
         } else if (turn.ask) {
           const isPending =
@@ -357,6 +481,18 @@ export default function ChatView({ detail, onBack }: Props) {
               content: turn.ask.question,
             });
           }
+        } else if (
+          turn.status === "cancelled" &&
+          (turn.process?.length || turn.reasoning?.trim())
+        ) {
+          mapped.push({
+            id: `${sessionId}-a-${turnIndex}`,
+            role: "assistant",
+            content: "（已停止）",
+            status: "cancelled",
+            process: turn.process,
+            reasoning: turn.reasoning,
+          });
         }
       });
       setMessages(mapped);
@@ -409,7 +545,14 @@ export default function ChatView({ detail, onBack }: Props) {
     if (nearBottom) {
       container.scrollTop = container.scrollHeight;
     }
-  }, [messages, status, streamingText, pendingAsk]);
+  }, [
+    messages,
+    status,
+    streamingText,
+    streamingReasoning,
+    streamingProcess,
+    pendingAsk,
+  ]);
 
   useEffect(() => {
     const area = inputRef.current;
@@ -421,6 +564,7 @@ export default function ChatView({ detail, onBack }: Props) {
 
   const appendStreamText = (text: string) => {
     streamBufferRef.current += text;
+    streamingTextRef.current = streamBufferRef.current;
     if (streamFrameRef.current !== null) return;
     streamFrameRef.current = window.requestAnimationFrame(() => {
       streamFrameRef.current = null;
@@ -434,7 +578,75 @@ export default function ChatView({ detail, onBack }: Props) {
       streamFrameRef.current = null;
     }
     streamBufferRef.current = "";
+    streamingTextRef.current = "";
     setStreamingText("");
+  };
+
+  const appendReasoning = (text: string) => {
+    reasoningBufferRef.current += text;
+    streamingReasoningRef.current = reasoningBufferRef.current;
+    if (reasoningFrameRef.current !== null) return;
+    reasoningFrameRef.current = window.requestAnimationFrame(() => {
+      reasoningFrameRef.current = null;
+      setStreamingReasoning(reasoningBufferRef.current);
+    });
+  };
+
+  const clearReasoning = () => {
+    if (reasoningFrameRef.current !== null) {
+      window.cancelAnimationFrame(reasoningFrameRef.current);
+      reasoningFrameRef.current = null;
+    }
+    reasoningBufferRef.current = "";
+    streamingReasoningRef.current = "";
+    setStreamingReasoning("");
+  };
+
+  const updateProcess = (step: ProcessStep) => {
+    setStreamingProcess((current) => {
+      const index = current.findIndex((item) => item.id === step.id);
+      const next =
+        index >= 0
+          ? current.map((item, itemIndex) =>
+              itemIndex === index ? step : item,
+            )
+          : [...current, step];
+      streamingProcessRef.current = next;
+      return next;
+    });
+  };
+
+  const clearProcess = () => {
+    streamingProcessRef.current = [];
+    setStreamingProcess([]);
+  };
+
+  const clearLiveTurn = () => {
+    clearStreamText();
+    clearReasoning();
+    clearProcess();
+  };
+
+  const freezeLiveTurn = (state: "failed" | "cancelled") => {
+    const text = streamingTextRef.current.trim();
+    const reasoning = streamingReasoningRef.current;
+    const process = [...streamingProcessRef.current];
+    if (!text && !reasoning.trim() && !process.length) return;
+    setMessages((current) => [
+      ...current,
+      {
+        id: newId("a"),
+        role: "assistant",
+        content:
+          text ||
+          (state === "cancelled" ? "（已停止）" : "（这次没有答完）"),
+        process,
+        reasoning,
+        status: state,
+        error: state === "failed",
+      },
+    ]);
+    clearLiveTurn();
   };
 
   const chooseSession = async (session: SessionMeta) => {
@@ -489,7 +701,7 @@ export default function ChatView({ detail, onBack }: Props) {
     setRetryText("");
     setStoppedText("");
     setStatus("在翻书");
-    clearStreamText();
+    clearLiveTurn();
     setPendingAsk(null);
     setDraft("");
     setStreaming(true);
@@ -522,11 +734,14 @@ export default function ChatView({ detail, onBack }: Props) {
           setStatus(event.data.message);
         } else if (event.kind === "delta") {
           appendStreamText(event.data.text);
+        } else if (event.kind === "reasoning") {
+          appendReasoning(event.data.text);
+        } else if (event.kind === "process") {
+          updateProcess(event.data.step);
         } else if (event.kind === "done") {
           const data = event.data;
           unansweredUserRef.current = null;
           activeTurnRef.current = null;
-          clearStreamText();
           if (data.ask && !data.answer) {
             setPendingAsk(data.ask);
           } else {
@@ -538,10 +753,16 @@ export default function ChatView({ detail, onBack }: Props) {
                 content: data.answer || "（这次没有返回内容）",
                 citations: data.citations,
                 status: data.status,
+                process: data.process,
+                reasoning: data.reasoning,
+                elapsedMs: data.elapsed_ms,
+                timings: data.timings,
+                protocol: data.protocol,
               },
             ]);
             setPendingAsk(data.ask);
           }
+          clearLiveTurn();
           setStatus("");
           if (data.status === "failed") {
             setError("这次没有答好，可以重试。");
@@ -562,21 +783,27 @@ export default function ChatView({ detail, onBack }: Props) {
             ),
           );
         } else if (event.kind === "cancelled") {
+          freezeLiveTurn("cancelled");
           setPendingAsk(askBefore);
           setStoppedText(clean);
+          setStatus("");
         } else if (event.kind === "error") {
+          freezeLiveTurn("failed");
           setError(event.data.message || "这次请求失败了。");
           setRetryText(clean);
+          setStatus("");
         }
       });
     } catch (exc) {
       if (exc instanceof DOMException && exc.name === "AbortError") {
+        freezeLiveTurn("cancelled");
         const turn = activeTurnRef.current;
         if (turn?.fromAsk && turn.askBefore) {
           setPendingAsk(turn.askBefore);
         }
         if (turn) setStoppedText(turn.text);
       } else {
+        freezeLiveTurn("failed");
         const message =
           exc instanceof Error && exc.message !== "Failed to fetch"
             ? exc.message
@@ -587,13 +814,14 @@ export default function ChatView({ detail, onBack }: Props) {
     } finally {
       abortRef.current = null;
       setStreaming(false);
-      clearStreamText();
+      clearLiveTurn();
       setStatus("");
     }
   };
 
   const stop = () => {
     const turn = activeTurnRef.current;
+    freezeLiveTurn("cancelled");
     if (turn?.fromAsk && turn.askBefore) {
       setPendingAsk(turn.askBefore);
     }
@@ -768,12 +996,17 @@ export default function ChatView({ detail, onBack }: Props) {
             <div className="message-row assistant pending-row">
               <div className="assistant-mark">书</div>
               <div className="assistant-body">
+                <ProcessPanel
+                  steps={streamingProcess}
+                  reasoning={streamingReasoning}
+                  running
+                />
                 {streamingText && (
                   <div className="assistant-text">
                     <RichText text={streamingText} />
                   </div>
                 )}
-                {(!streamingText || status !== "在翻书") && (
+                {!streamingProcess.length && !streamingReasoning && (
                   <div className="status-line">
                     <span className="status-dot" />
                     {status || "在翻书"}

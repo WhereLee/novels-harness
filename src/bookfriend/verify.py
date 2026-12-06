@@ -42,8 +42,8 @@ class AnswerVerifier:
         question: str,
         answer: str,
         *,
-        max_steps: int = 6,
-        max_tool_calls: int = 5,
+        max_steps: int = 24,
+        max_tool_calls: int = 24,
     ) -> dict[str, Any]:
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": VERIFY_PROMPT},
@@ -61,9 +61,7 @@ class AnswerVerifier:
                 messages,
                 tools=VERIFY_TOOLS,
                 tool_choice="auto",
-                max_tokens=4096,
                 temperature=0.2,
-                extra_body={"thinking": {"type": "disabled"}},
             )
             self.usage.add(response)
             if response.tool_calls:
@@ -133,9 +131,7 @@ class AnswerVerifier:
         response = self.client.chat(
             messages,
             tools=None,
-            max_tokens=4096,
             temperature=0.2,
-            extra_body={"thinking": {"type": "disabled"}},
         )
         self.usage.add(response)
         data = self._parse(response.content.strip())

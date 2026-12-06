@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections import Counter
 from dataclasses import asdict, dataclass, field
@@ -36,7 +37,7 @@ class BookProfile:
         if not self.updated_at:
             self.updated_at = datetime.now(timezone.utc).isoformat()
 
-    def summary(self, *, max_chars: int = 1800) -> str:
+    def summary(self, *, max_chars: int | None = None) -> str:
         lines: list[str] = []
         if self.genre:
             lines.append(f"题材：{self.genre}")
@@ -44,7 +45,7 @@ class BookProfile:
             lines.append(f"叙事风格：{self.narrative_style}")
         if self.cast:
             people = []
-            for item in self.cast[:12]:
+            for item in self.cast:
                 name = str(item.get("name", "")).strip()
                 role = str(item.get("role", "")).strip()
                 if name:
@@ -52,16 +53,18 @@ class BookProfile:
             if people:
                 lines.append("人物：" + "、".join(people))
         if self.terms:
-            lines.append("术语：" + "、".join(self.terms[:12]))
+            lines.append("术语：" + "、".join(self.terms))
         if self.themes:
-            lines.append("主题：" + "、".join(self.themes[:8]))
+            lines.append("主题：" + "、".join(self.themes))
         if self.boundaries:
-            lines.append("边界：" + "、".join(self.boundaries[:6]))
+            lines.append("边界：" + "、".join(self.boundaries))
         if self.angles:
-            lines.append("可聊的角度：" + "、".join(self.angles[:8]))
+            lines.append("可聊的角度：" + "、".join(self.angles))
         if self.overlay:
             lines.append("阅读提示：" + self.overlay.strip())
         text = "\n".join(lines)
+        if max_chars is None:
+            return text
         return text[:max_chars]
 
     def to_dict(self) -> dict[str, Any]:
@@ -145,7 +148,7 @@ def evolve_profile_from_feedback(
     overlay = profile.overlay.strip()
     addition = "；".join(notes)
     overlay = f"{overlay}；{addition}" if overlay else addition
-    return _next_profile(profile, overlay=overlay[:1200])
+    return _next_profile(profile, overlay=overlay)
 
 
 def _note_matches(item: str, note: str) -> bool:
@@ -168,7 +171,7 @@ def apply_profile_note(
     action: str = "add",
 ) -> BookProfile | None:
     """Apply one agent-chosen, durable reading note to the profile."""
-    clean = " ".join(note.split()).strip()[:160]
+    clean = " ".join(note.split()).strip()
     if not clean:
         return None
     if action == "remove":
@@ -196,20 +199,20 @@ def apply_profile_note(
             return None
         return _next_profile(
             profile,
-            boundaries=[*profile.boundaries, clean][:12],
+            boundaries=[*profile.boundaries, clean],
         )
     if kind == "angle":
         if clean in profile.angles:
             return None
         return _next_profile(
             profile,
-            angles=[*profile.angles, clean][:10],
+            angles=[*profile.angles, clean],
         )
     if clean in profile.overlay:
         return None
     overlay = profile.overlay.strip()
     overlay = f"{overlay}；{clean}" if overlay else clean
-    return _next_profile(profile, overlay=overlay[:1200])
+    return _next_profile(profile, overlay=overlay)
 
 
 def save_profile(path: Path, profile: BookProfile) -> None:
@@ -239,23 +242,44 @@ _PROFILE_PROMPT = """你是这本书的阅读助理。根据章节标题和正�
   "confidence": "low|medium|high"
 }
 
-人物最多 12 个，术语最多 12 个，主题最多 8 个；没有把握就留空或用 low。
+人物、术语、主题按实际需要列；没有把握就留空或用 low。
 """
 
 
-def _sample_text(book: Book, max_chapters: int = 6) -> str:
+def _sample_text(book: Book) -> str:
     chapters = book.chapters()
     if not chapters:
         return ""
-    step = max(1, len(chapters) // max_chapters)
-    selected = chapters[::step][:max_chapters]
+    max_chars = int(os.environ.get("BOOKFRIEND_PROFILE_SAMPLE_CHARS", "80000"))
+    lines_per_chapter = int(
+        os.environ.get("BOOKFRIEND_PROFILE_LINES_PER_CHAPTER", "80")
+    )
+    max_chapters = int(
+        os.environ.get("BOOKFRIEND_PROFILE_MAX_CHAPTERS", "0")
+    )
+    if max_chapters <= 0 or max_chapters > len(chapters):
+        max_chapters = len(chapters)
+    if len(chapters) <= max_chapters:
+        selected = chapters
+    else:
+        step = len(chapters) / max_chapters
+        selected = [
+            chapters[min(len(chapters) - 1, int(index * step))]
+            for index in range(max_chapters)
+        ]
     parts: list[str] = []
     for chapter in selected:
         if chapter.seq is None:
             continue
         parts.append(f"\n## {chapter.title}")
-        parts.append(book.read(chapter.seq, start=1, end=70).get("text", ""))
-    return "\n".join(parts)[:24000]
+        parts.append(
+            book.read(
+                chapter.seq,
+                start=1,
+                end=lines_per_chapter,
+            ).get("text", "")
+        )
+    return "\n".join(parts)[:max_chars]
 
 
 def _parse_json(content: str) -> dict[str, Any] | None:
@@ -270,7 +294,7 @@ def _parse_json(content: str) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
-def _strings(value: Any, limit: int) -> list[str]:
+def _strings(value: Any, limit: int | None = None) -> list[str]:
     if not isinstance(value, list):
         return []
     out: list[str] = []
@@ -278,7 +302,7 @@ def _strings(value: Any, limit: int) -> list[str]:
         text = str(item).strip()
         if text and text not in out:
             out.append(text)
-    return out[:limit]
+    return out if limit is None else out[:limit]
 
 
 def _cast(value: Any) -> list[dict[str, Any]]:
@@ -295,10 +319,10 @@ def _cast(value: Any) -> list[dict[str, Any]]:
             {
                 "name": name,
                 "role": str(item.get("role", "")).strip(),
-                "aliases": _strings(item.get("aliases", []), 6),
+                "aliases": _strings(item.get("aliases", [])),
             }
         )
-    return out[:12]
+    return out
 
 
 _CJK_RE = re.compile(r"^[\u4e00-\u9fff]+$")
@@ -495,7 +519,7 @@ def build_profile(
         return fallback
     prompt = (
         f"书名：{title}\n作者：{author or '未知'}\n"
-        f"章节标题：{'；'.join(c.title for c in book.chapters()[:40])}\n"
+        f"章节标题：{'；'.join(c.title for c in book.chapters())}\n"
         f"\n正文样本：\n{sample}"
     )
     try:
@@ -504,9 +528,7 @@ def build_profile(
                 {"role": "system", "content": _PROFILE_PROMPT},
                 {"role": "user", "content": prompt},
             ],
-            max_tokens=2200,
             temperature=0.2,
-            extra_body={"thinking": {"type": "disabled"}},
         )
         if usage is not None:
             usage.add(response)
@@ -524,11 +546,11 @@ def build_profile(
         genre=str(data.get("genre", "")).strip(),
         narrative_style=str(data.get("narrative_style", "")).strip(),
         cast=_cast(data.get("cast", [])),
-        terms=_strings(data.get("terms", []), 12),
-        themes=_strings(data.get("themes", []), 8),
-        boundaries=_strings(data.get("boundaries", []), 6),
-        angles=_strings(data.get("angles", []), 8),
-        overlay=str(data.get("overlay", "")).strip()[:600],
+        terms=_strings(data.get("terms", [])),
+        themes=_strings(data.get("themes", [])),
+        boundaries=_strings(data.get("boundaries", [])),
+        angles=_strings(data.get("angles", [])),
+        overlay=str(data.get("overlay", "")).strip(),
         confidence=str(data.get("confidence", "low")).strip() or "low",
     )
     _fill_heuristic_profile(profile, sample)

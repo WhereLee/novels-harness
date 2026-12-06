@@ -34,9 +34,17 @@ class SessionStore:
             "state": state or {},
             "ask": result.ask,
             "error": result.error,
+            "reasoning": result.reasoning,
+            "process": result.process,
+            "timings": result.timings,
+            "protocol": result.protocol,
         }
-        if result.history and any(
-            event.get("event") == "compaction" for event in result.trace
+        if (
+            result.status != "cancelled"
+            and result.history
+            and any(
+                event.get("event") == "compaction" for event in result.trace
+            )
         ):
             record["history"] = result.history
         with self.path.open("a", encoding="utf-8", newline="") as fh:
@@ -63,17 +71,21 @@ class SessionStore:
             if record.get("type") == "turn"
         ]
 
-    def messages(self, limit: int = 12) -> list[dict[str, Any]]:
+    def messages(self, limit: int | None = None) -> list[dict[str, Any]]:
         turns = self.turns()
         out: list[dict[str, Any]] = []
         start = 0
         for index in range(len(turns) - 1, -1, -1):
+            if turns[index].get("status") == "cancelled":
+                continue
             history = turns[index].get("history")
             if isinstance(history, list) and history:
                 out = [item for item in history if isinstance(item, dict)]
                 start = index + 1
                 break
         for record in turns[start:]:
+            if record.get("status") == "cancelled":
+                continue
             question = str(record.get("question", "")).strip()
             answer = str(record.get("answer", "")).strip()
             ask = record.get("ask")
@@ -88,7 +100,7 @@ class SessionStore:
                         "content": str(ask["question"]),
                     }
                 )
-        if len(out) <= limit:
+        if limit is None or len(out) <= limit:
             return out
         systems = [
             message for message in out if message.get("role") == "system"
@@ -105,7 +117,7 @@ class SessionStore:
                 return state
         return {}
 
-    def context(self, limit: int = 12) -> dict[str, Any]:
+    def context(self, limit: int | None = None) -> dict[str, Any]:
         return {
             "messages": self.messages(limit=limit),
             "state": self.last_state(),

@@ -61,7 +61,8 @@ def test_chat_session_persists_and_resumes(tmp_path: Path) -> None:
 
     assert first.answer == "答：黄药师怎么样？"
     assert chat.turn == 2
-    assert agent.calls[0]["max_tool_calls"] == 8
+    assert "max_tool_calls" not in agent.calls[0]
+    assert "thinking" not in agent.calls[0]
     assert agent.calls[0]["claim_check"] is False
     assert agent.calls[0]["state"]["turn"] == 1
     assert len(SessionStore(path).turns()) == 1
@@ -76,7 +77,7 @@ def test_chat_session_persists_and_resumes(tmp_path: Path) -> None:
 
     resumed.ask("那他配当师父吗？")
 
-    assert agent.calls[-1]["max_tool_calls"] == 8
+    assert "max_tool_calls" not in agent.calls[-1]
     assert agent.calls[-1]["history"][-1]["content"] == "答：黄药师怎么样？"
     assert "答：黄药师怎么样？" in agent.calls[-1]["state"]["ai_last_stance"]
     assert SessionStore(path).last_state()["turn"] == 2
