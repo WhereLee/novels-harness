@@ -1,103 +1,98 @@
-# novels-harness
+# Book Friend / 私人书房
 
-面向长文本（《射雕英雄传》）的 **agent harness** 实验。目标不是做通用框架，而是验证：
+上传一本小说文本，agent 先读，再和你聊。
 
-- 一个主 Agent，够用的工具，能不能像书友一样聊；
-- 模型自己决定查不查、查多深，而不是走固定流水线；
-- 质量优先，同时记录耗时和 token。
+不是通用问答，也不是研究报告生成器。目标是一个有立场、能争论、会回原文的书友：
 
-## 两个入口
+- 先给判断，再补具体场景；
+- 事实、解释、价值分层；
+- 用户说错时用原文顶住，用户说对时明确改；
+- 每本书有自己的阅读档案，但档案只做导航，不是证据；
+- 用户不编辑 prompt，agent 在对话里问、在后台自己调整策略。
 
-- **`bookfriend`**：当前主实验。单 Agent + 5 个工具 + 书友 prompt，不做强制
-  联网/引用/`finish` 表单。
-- **`novel_harness`**：早期两阶段（web → local）+ 引用校验实验，保留用于对照。
+## V2 快速开始
 
-## 快速开始
-
-```bash
-cp .env.example .env
-# 填 MIMO_API_KEY；把 NOVEL_DATA_ROOT 指向你的语料目录
-# 语料格式：<book>/raw/manifest.json + 章节 txt（由 novel-splitter 生成）
-
-PYTHONPATH=src python -m bookfriend tasks
-PYTHONPATH=src python -m bookfriend smoke --question "黄蓉第一次出场时的形象"
-PYTHONPATH=src python -m bookfriend run --model mimo-flash
-PYTHONPATH=src python -m bookfriend dialogues --model mimo-flash
-PYTHONPATH=src python -m bookfriend dialogue --id huang-yaoshi
-PYTHONPATH=src python -m bookfriend challenges --model mimo-flash
-PYTHONPATH=src python -m bookfriend challenge --id ai-right --verify
-PYTHONPATH=src python -m bookfriend webtests --model mimo-flash
-PYTHONPATH=src python -m bookfriend chat
-PYTHONPATH=src python -m bookfriend chat --session runs/bookfriend/chat/xxx.jsonl
-PYTHONPATH=src python -m bookfriend chat --claim-check
-PYTHONPATH=src python -m bookfriend challenges --model mimo-flash --claim-check
-PYTHONPATH=src python -m bookfriend factbench --model mimo-flash
-```
-
-书友实验的输出在 `runs/bookfriend/<timestamp>/`；完整报告在
-`docs/EXPERIMENT_REPORT.md`。`runs/` 不提交。
-
-早期 harness：
+需要 Python 3.10+、Node 20+。
 
 ```bash
-PYTHONPATH=src python -m novel_harness models
-PYTHONPATH=src python -m novel_harness smoke --model mimo-flash
-PYTHONPATH=src python -m novel_harness run --models mimo-flash --runs 1
-PYTHONPATH=src python -m novel_harness report
+pip install -e ".[dev]"
+cp .env.example .env        # 填 MIMO_API_KEY
+
+# 生产模式：构建前端，Python 直接托管
+cd web
+npm install
+npm run build
+cd ..
+PYTHONPATH=src python -m bookfriend serve --host 127.0.0.1 --port 8000
 ```
 
-## 目录
+打开 <http://127.0.0.1:8000>。
+
+开发模式：
+
+```bash
+# 终端 1：后端
+PYTHONPATH=src python -m bookfriend serve --port 8000
+
+# 终端 2：前端，Vite 代理 /api 到 8000
+cd web
+npm run dev
+```
+
+前端开发地址是 <http://127.0.0.1:5173>。
+
+## 使用流程
+
+1. 拖入 `.txt` / `.md`，填书名、作者（可选）；
+2. 系统读取、检测编码、切章，agent 抽样阅读、生成阅读档案；
+3. 进入书房，问一个人、一段情节，或者一个你拿不准的地方；
+4. agent 查原文、读章节、必要时问你一个问题，或派研究子 Agent 查证据；
+5. 回答流式出现，引文可点开原文；
+6. 刷新/重启后，会话和阅读档案都在。
+
+## 数据
 
 ```text
-src/
-├── bookfriend/       # 单 Agent、五工具、书友式回答
-└── novel_harness/    # 早期两阶段 + 引用校验实验
-docs/                 # 契约、实验协议、实验报告
-tests/                # 本地测试，不调用模型
+data/library/<book_id>/
+  book.json              # 元数据、状态
+  raw/manifest.json      # 章节清单
+  raw/001_....txt        # 原始章节
+  profile.json           # agent 生成的阅读档案
+  memory/                # 章节卡；人物/场景卡可选
+  sessions/<id>.jsonl    # 会话日志
+  sessions/<id>.json     # 会话元数据
 ```
 
-## 关键设计
+`data/library/` 与 `runs/` 不提交。模型 key 只从 `.env` 读，不写入仓库。
 
-- 模型是策略，harness 是环境；harness 不预选证据。
-- 工具：章节列表、全文检索、读章节、统计、book memory、联网。
-- `search_text` 支持多关键词空格分隔和 `chapter` 章内过滤；多词命中行优先。
-- `book_memory`：章节一句话、人物别名/首次出场、关键场景，只做导航。
-- `factbench`：22 道固定事实题，覆盖命案/因果/结局/出场/章节归属；
-  输出每题 answer.md 和汇总通过率，支持 `--case` 单题重跑。
-- 默认让模型自己判断：书内事实回原文，外部信息才联网。
-- 旧工具观察会压缩，避免上下文无限增长。
-- 每题有 append-only `session.jsonl`，记录 turn、goal/todos、trace；
-  可从日志重建最近对话和状态。
-- 上下文超过 96k 字符时触发 compaction：`thinking=disabled` 的模型摘要 +
-  最近 12 条消息；失败时规则压缩兜底。
-- 同一轮泛搜 2 次后会提示必须 `read_chapter`；`book_memory` 支持自然语言场景查询。
-- `chat` 入口支持连续对话；退出后用同一个 `session.jsonl` 恢复 history/state。
-- 证据护栏：
-  - 0 工具但出现引文/章节，会触发一次 `source_retry`；
-  - 引文未在本地原文找到，会触发一次 `quote_retry`，仍找不到则去掉引号并标“待核”；
-  - 反驳开场自动去掉“你说得对 / 我上一轮说得不够”。
-- 对话追问工具预算 8 次；复杂题优先收口，不重复读章。
-- 每次问答记录耗时、prompt/completion tokens、工具调用、联网次数；
-  每题有 `trace.json` 和 answer.md 时间线。
-- 多轮对话注入最小“对话账本”，用于保持立场和记录用户观点；
-  反驳时不使用“你说得对”开场，输出做长段落去重。
-- `challenges`：四类分歧压力测试（用户对/AI 错、AI 对/用户错、
-  两边部分对、原文模糊）。
-- `--claim-check` 可选做轻量归属检查：抽 2 条“第X章 + 谁做了什么”，
-  本地检索片段后调用一次模型判断；只给 contradicted 追加校正，默认关闭。
-- `--verify` 可选开启完整事实校对：只改 contradicted，unverified 只进 issues，
-  不给整篇加“待核”；默认关闭，避免额外延迟。
-- 书友回答不强制引用；需要出处时再查。
+## 当前实现
 
-## 环境
+- 主 Agent：工具循环、上下文压缩、流式输出、错误重试。
+- 工具：目录、原文检索（多关键词/章内过滤）、读章、统计、book memory、联网。
+- `ask_user`：关键不确定处暂停，前端内联问句；用户回答后继续。
+- `research`：只读原文的研究子 Agent，返回证据简报；主 Agent 不把简报当原文。
+- 阅读档案：上传后由 agent 抽样阅读生成；用户反馈会写回档案，版本递增；
+  短文本或模型空结果时用启发式补全人物/术语，只作导航。
+- 证据护栏：0 工具引文重写、未核引文去引号、归属检查、可选 verifier。
+- 会话：append-only JSONL，刷新恢复，支持多会话。
+- 前端：React + Vite；纸色/墨色/少量朱砂；桌面与移动端；引用侧栏；停止/重试。
 
-- Python 3.10+
-- 无第三方依赖；只用标准库
-- 模型：MiMo `mimo-v2.6-flash`（默认）；DeepSeek `deepseek-flash` 可选
-- 语料不随仓库提交；请自行放置 `data/novels/` 或配置 `NOVEL_DATA_ROOT`
+## 边界
+
+- 一次一本；不做多书混合、Java 控制面、计费、多租户。
+- 先支持 `.txt` / `.md`；EPUB 未做。
+- 模型会犯错；产品保证错误可见、可恢复，不保证永不犯错。
+- 22 题 factbench 只保留为射雕 legacy 回归，不作为新书主评测。
 
 ## 测试
 
 ```bash
 python -m pytest -q
+cd web && npm run build
 ```
+
+## 旧版记录
+
+`novel_harness/` 是早期两阶段（web → local）+ 引用校验实验；
+`bookfriend/dialogue.py`、`challenges.py`、`webtest.py`、`factbench.py` 是射雕专项回归，
+不在新书启动路径。历史阶段报告在 `docs/STAGE_*.md`。

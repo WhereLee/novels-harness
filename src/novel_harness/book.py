@@ -18,7 +18,25 @@ class Section:
 class Book:
     """Read-only chapter corpus produced by novel-splitter."""
 
-    def __init__(self, data_root: Path, name: str = "射雕英雄传"):
+    def __init__(
+        self,
+        data_root: Path,
+        name: str | None = None,
+        *,
+        title: str | None = None,
+    ):
+        if name is None:
+            candidates = [
+                path
+                for path in data_root.iterdir()
+                if (path / "raw" / "manifest.json").is_file()
+            ]
+            if len(candidates) != 1:
+                raise ValueError(
+                    "必须显式指定书名；当前数据目录下有 "
+                    f"{len(candidates)} 本书"
+                )
+            name = candidates[0].name
         self.data_root = data_root
         self.name = name
         self.root = data_root / name
@@ -27,6 +45,10 @@ class Book:
         if not manifest_path.is_file():
             raise FileNotFoundError(f"找不到 manifest：{manifest_path}")
         self.manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.title = (
+            title
+            or str(self.manifest.get("book") or name)
+        )
         self.sections = [
             Section(
                 seq=item.get("seq"),
@@ -71,7 +93,7 @@ class Book:
 
     def describe(self) -> dict:
         return {
-            "book": self.name,
+            "book": self.title,
             "chapters": [
                 {"seq": s.seq, "title": s.title, "chars": s.chars}
                 for s in self.chapters()

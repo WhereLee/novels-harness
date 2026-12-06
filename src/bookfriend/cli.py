@@ -109,6 +109,18 @@ def cmd_challenge(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_serve(args: argparse.Namespace) -> int:
+    import uvicorn
+
+    uvicorn.run(
+        "bookfriend.server:app",
+        host=args.host,
+        port=args.port,
+        reload=args.reload,
+    )
+    return 0
+
+
 def cmd_factbench(args: argparse.Namespace) -> int:
     cases = None
     if args.case:
@@ -169,6 +181,12 @@ def main(argv: list[str] | None = None) -> int:
 
     p_tasks = sub.add_parser("tasks")
     p_tasks.set_defaults(func=cmd_tasks)
+
+    p_serve = sub.add_parser("serve")
+    p_serve.add_argument("--host", default="127.0.0.1")
+    p_serve.add_argument("--port", type=int, default=8000)
+    p_serve.add_argument("--reload", action="store_true")
+    p_serve.set_defaults(func=cmd_serve)
 
     p_smoke = sub.add_parser("smoke")
     p_smoke.add_argument("--model", default="mimo-flash")

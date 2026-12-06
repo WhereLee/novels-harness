@@ -38,7 +38,7 @@ def _new_agent(alias: str = "mimo-flash") -> BookFriendAgent:
     provider = get_provider_config(model.provider)
     if not provider.api_key:
         raise RuntimeError(f"{alias} 缺少 API key")
-    book = Book(get_data_root())
+    book = Book(get_data_root(), "射雕英雄传")
     return BookFriendAgent(
         book,
         provider,
@@ -48,6 +48,7 @@ def _new_agent(alias: str = "mimo-flash") -> BookFriendAgent:
         time_budget_s=240.0,
         max_tokens=16384,
         temperature=0.5,
+        memory_root=PROJECT_ROOT / "data" / "book_memory",
     )
 
 

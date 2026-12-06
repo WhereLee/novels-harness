@@ -1,0 +1,104 @@
+from __future__ import annotations
+
+import json
+import uuid
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from .library import BookRecord
+from .session import SessionStore
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+@dataclass
+class SessionMeta:
+    id: str
+    book_id: str
+    title: str = "新对话"
+    created_at: str = field(default_factory=_now)
+    updated_at: str = field(default_factory=_now)
+    pending_ask: dict[str, Any] | None = None
+    message_count: int = 0
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "SessionMeta":
+        allowed = {
+            "id",
+            "book_id",
+            "title",
+            "created_at",
+            "updated_at",
+            "pending_ask",
+            "message_count",
+        }
+        return cls(**{key: value for key, value in data.items() if key in allowed})
+
+
+class SessionManager:
+    def __init__(self, record: BookRecord):
+        self.record = record
+        self.root = record.sessions_dir
+        self.root.mkdir(parents=True, exist_ok=True)
+
+    def path(self, session_id: str) -> Path:
+        return self.root / f"{session_id}.json"
+
+    def log_path(self, session_id: str) -> Path:
+        return self.root / f"{session_id}.jsonl"
+
+    def create(self, title: str = "") -> SessionMeta:
+        session_id = uuid.uuid4().hex[:12]
+        meta = SessionMeta(
+            id=session_id,
+            book_id=self.record.id,
+            title=title.strip() or "新对话",
+        )
+        self.save(meta)
+        return meta
+
+    def get(self, session_id: str) -> SessionMeta | None:
+        path = self.path(session_id)
+        if not path.is_file():
+            return None
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return None
+        if not isinstance(data, dict):
+            return None
+        return SessionMeta.from_dict(data)
+
+    def save(self, meta: SessionMeta) -> None:
+        meta.updated_at = _now()
+        self.path(meta.id).write_text(
+            json.dumps(meta.to_dict(), ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+
+    def list(self) -> list[SessionMeta]:
+        out: list[SessionMeta] = []
+        for path in self.root.glob("*.json"):
+            meta = self.get(path.stem)
+            if meta is not None:
+                out.append(meta)
+        out.sort(key=lambda item: item.updated_at, reverse=True)
+        return out
+
+    def store(self, meta: SessionMeta) -> SessionStore:
+        return SessionStore(self.log_path(meta.id))
+
+    def delete(self, session_id: str) -> bool:
+        paths = [self.path(session_id), self.log_path(session_id)]
+        existed = any(path.is_file() for path in paths)
+        for path in paths:
+            if path.is_file():
+                path.unlink()
+        return existed

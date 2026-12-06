@@ -120,7 +120,7 @@ def test_claim_checker_supported_has_no_note() -> None:
 
 def test_finalize_adds_claim_note(monkeypatch: Any) -> None:
     class FakeChecker:
-        def __init__(self, *args: Any):
+        def __init__(self, *args: Any, **kwargs: Any):
             pass
 
         def check(self, answer: str) -> list[dict[str, Any]]:

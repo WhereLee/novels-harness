@@ -77,6 +77,21 @@ def test_session_resume_keeps_compaction_summary(tmp_path: Path) -> None:
     ]
 
 
+def test_ask_turn_enters_history_as_the_question_itself(
+    tmp_path: Path,
+) -> None:
+    store = SessionStore(tmp_path / "session.jsonl")
+    result = make_result("我想聊一个人物。", "")
+    result.status = "ask"
+    result.ask = {"question": "你想聊谁？", "options": ["林默", "纸条"]}
+    store.append(result, state={"goal": "聊人物"})
+
+    assert store.messages() == [
+        {"role": "user", "content": "我想聊一个人物。"},
+        {"role": "assistant", "content": "你想聊谁？"},
+    ]
+
+
 def test_session_ignores_corrupt_lines(tmp_path: Path) -> None:
     path = tmp_path / "session.jsonl"
     good = {

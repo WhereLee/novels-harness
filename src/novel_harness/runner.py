@@ -40,7 +40,7 @@ def run_one(
     provider = get_provider_config(model.provider)
     if not provider.api_key:
         raise RuntimeError(f"{alias} 缺少 API key（provider={model.provider}）")
-    book = Book(get_data_root())
+    book = Book(get_data_root(), "射雕英雄传")
     run_id = _run_id(alias, run_index)
     run_dir = runs_root / run_id
     harness = Harness(

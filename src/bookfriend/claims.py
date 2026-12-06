@@ -4,8 +4,9 @@ import json
 import re
 from typing import Any
 
+from pathlib import Path
+
 from novel_harness.book import Book
-from novel_harness.config import PROJECT_ROOT
 from novel_harness.llm import ChatClient
 
 from .memory import BookMemory
@@ -16,7 +17,7 @@ _QUOTED_RE = re.compile(r"[“\"「]([^”\"」\n]{4,})[”\"」]")
 _CLAIM_RE = re.compile(
     r"(第\s*\d+\s*章|传信|密信|遗书|革书|书信|手笔|所杀|杀的|"
     r"自刎|烧了|偷了|交给|送给|打断|逐出|救|杀|死在|死于|"
-    r"写的|说道|告诉|让|派|抢|藏|守城|守经)"
+    r"写的|说道|告诉|让|派|抢|藏|守城)"
 )
 
 _KEYWORDS = (
@@ -39,7 +40,6 @@ _KEYWORDS = (
     "死于",
     "写的",
     "守城",
-    "守经",
 )
 
 _CLAIM_PROMPT = """你是原文归属校对员。只判断 claim 里的“谁做了什么 / 在哪一章”是否被 snippets 支持。
@@ -60,13 +60,19 @@ _CLAIM_PROMPT = """你是原文归属校对员。只判断 claim 里的“谁做
 class ClaimChecker:
     """Cheap attribution check: local retrieval plus one judge call per claim."""
 
-    def __init__(self, client: ChatClient, book: Book, usage: Usage):
+    def __init__(
+        self,
+        client: ChatClient,
+        book: Book,
+        usage: Usage,
+        memory_root: Path | None = None,
+    ):
         self.client = client
         self.book = book
         self.usage = usage
-        memory = BookMemory(PROJECT_ROOT / "data" / "book_memory")
+        memory = BookMemory(memory_root) if memory_root else None
         names: set[str] = set()
-        for item in memory.characters:
+        for item in (memory.characters if memory else []):
             name = str(item.get("name", "")).strip()
             if len(name) >= 2:
                 names.add(name)

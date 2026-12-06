@@ -5,6 +5,7 @@ import json
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -80,7 +81,18 @@ class ChatClient:
         max_tokens: int | None = None,
         temperature: float = 0.2,
         extra_body: dict[str, Any] | None = None,
+        on_delta: Callable[[str], None] | None = None,
     ) -> LLMResponse:
+        if on_delta is not None:
+            return self._chat_stream(
+                messages,
+                tools=tools,
+                tool_choice=tool_choice,
+                max_tokens=max_tokens,
+                temperature=temperature,
+                extra_body=extra_body,
+                on_delta=on_delta,
+            )
         payload: dict[str, Any] = {
             "model": self.model.model,
             "messages": messages,
@@ -183,3 +195,155 @@ class ChatClient:
             if attempt < self.provider.max_retries - 1:
                 time.sleep(min(2.0 * (2**attempt), 30.0))
         raise last_error or LLMError("LLM 调用失败")
+
+    def _chat_stream(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        tools: list[dict[str, Any]] | None,
+        tool_choice: str | dict[str, Any] | None,
+        max_tokens: int | None,
+        temperature: float,
+        extra_body: dict[str, Any] | None,
+        on_delta: Callable[[str], None],
+    ) -> LLMResponse:
+        payload: dict[str, Any] = {
+            "model": self.model.model,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens or self.provider.max_output_tokens,
+            "stream": True,
+        }
+        if tools:
+            payload["tools"] = tools
+        if tool_choice is not None:
+            payload["tool_choice"] = tool_choice
+        if extra_body:
+            payload.update(extra_body)
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {self.provider.api_key}",
+        }
+        if self.provider.name == "mimo":
+            headers["api-key"] = self.provider.api_key
+
+        last_error: Exception | None = None
+        for attempt in range(self.provider.max_retries):
+            emitted = False
+            started = time.monotonic()
+            request = urllib.request.Request(
+                self._url(),
+                data=body,
+                headers=headers,
+                method="POST",
+            )
+            try:
+                content_parts: list[str] = []
+                tool_parts: dict[int, dict[str, str]] = {}
+                usage: dict[str, Any] = {}
+                finish = ""
+                with urllib.request.urlopen(
+                    request, timeout=self.provider.timeout
+                ) as resp:
+                    for raw_line in resp:
+                        line = raw_line.decode("utf-8", "replace").strip()
+                        if not line or line.startswith(":"):
+                            continue
+                        if not line.startswith("data:"):
+                            continue
+                        data_text = line[5:].strip()
+                        if data_text == "[DONE]":
+                            break
+                        try:
+                            data = json.loads(data_text)
+                        except json.JSONDecodeError:
+                            continue
+                        if isinstance(data.get("usage"), dict):
+                            usage = data["usage"]
+                        choices = data.get("choices")
+                        if not isinstance(choices, list) or not choices:
+                            continue
+                        first = choices[0]
+                        if not isinstance(first, dict):
+                            continue
+                        finish = str(first.get("finish_reason") or finish)
+                        delta = first.get("delta")
+                        if not isinstance(delta, dict):
+                            continue
+                        text = delta.get("content")
+                        if isinstance(text, str) and text:
+                            content_parts.append(text)
+                            emitted = True
+                            on_delta(text)
+                        for item in delta.get("tool_calls") or []:
+                            if not isinstance(item, dict):
+                                continue
+                            index = int(item.get("index", 0) or 0)
+                            slot = tool_parts.setdefault(
+                                index,
+                                {"id": "", "name": "", "arguments": ""},
+                            )
+                            if item.get("id"):
+                                slot["id"] = str(item["id"])
+                            function = item.get("function")
+                            if isinstance(function, dict):
+                                name = function.get("name")
+                                if isinstance(name, str) and name:
+                                    slot["name"] += name
+                                arguments = function.get("arguments")
+                                if isinstance(arguments, str):
+                                    slot["arguments"] += arguments
+
+                tool_calls = [
+                    ToolCall(
+                        id=slot["id"],
+                        name=slot["name"],
+                        arguments=slot["arguments"] or "{}",
+                    )
+                    for _, slot in sorted(tool_parts.items())
+                    if slot["name"]
+                ]
+                details = usage.get("completion_tokens_details")
+                details = details if isinstance(details, dict) else {}
+                reasoning_tokens = _as_int(details.get("reasoning_tokens"))
+                if not reasoning_tokens:
+                    reasoning_tokens = _as_int(usage.get("reasoning_tokens"))
+                return LLMResponse(
+                    content="".join(content_parts),
+                    tool_calls=tool_calls,
+                    annotations=[],
+                    prompt_tokens=_as_int(usage.get("prompt_tokens")),
+                    completion_tokens=_as_int(usage.get("completion_tokens")),
+                    finish_reason=finish,
+                    usage=usage,
+                    latency_ms=int((time.monotonic() - started) * 1000),
+                    reasoning_tokens=reasoning_tokens,
+                )
+            except urllib.error.HTTPError as exc:
+                detail = ""
+                try:
+                    detail = exc.read().decode("utf-8", "replace")[:800]
+                except OSError:
+                    pass
+                last_error = LLMError(f"HTTP {exc.code}: {detail}")
+                if emitted or (
+                    exc.code not in (408, 429) and exc.code < 500
+                ):
+                    break
+            except LLMError as exc:
+                last_error = exc
+            except (
+                urllib.error.URLError,
+                TimeoutError,
+                OSError,
+                http.client.HTTPException,
+            ) as exc:
+                last_error = LLMError(f"连接失败：{exc}")
+            except ValueError as exc:
+                last_error = LLMError(f"响应不是合法 JSON：{exc}")
+            if emitted:
+                break
+            if attempt < self.provider.max_retries - 1:
+                time.sleep(min(2.0 * (2**attempt), 30.0))
+        raise last_error or LLMError("LLM 流式调用失败")

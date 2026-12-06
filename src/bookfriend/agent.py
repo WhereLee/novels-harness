@@ -4,15 +4,17 @@ import json
 import re
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from novel_harness.book import Book
-from novel_harness.config import PROJECT_ROOT, ModelSpec, ProviderConfig
+from novel_harness.config import ModelSpec, ProviderConfig
 from novel_harness.llm import ChatClient
 
 from .claims import ClaimChecker
 from .memory import BookMemory
-from .prompts import SYSTEM_PROMPT
+from .profile import BookProfile
+from .prompts import build_research_prompt, build_system_prompt
 from .tools import BOOK_TOOL_SCHEMAS, BookTools, WebSearcher, parse_tool_arguments
 from .usage import Usage
 from .verify import AnswerVerifier
@@ -41,7 +43,7 @@ _BOOK_CUES = (
     "原话",
     "书中",
     "书里",
-    "金庸",
+    "作者",
     "写道",
     "写着",
     "写到",
@@ -95,6 +97,7 @@ class QuestionResult:
     tool_trace: list[dict[str, Any]] = field(default_factory=list)
     trace: list[dict[str, Any]] = field(default_factory=list)
     history: list[dict[str, Any]] = field(default_factory=list)
+    ask: dict[str, Any] | None = None
     error: str = ""
 
 
@@ -112,8 +115,40 @@ class BookFriendAgent:
         temperature: float = 0.5,
         compact_at_chars: int = 96_000,
         compact_keep_last: int = 12,
+        book_title: str | None = None,
+        profile: BookProfile | None = None,
+        memory_root: Path | None = None,
+        mode: str = "chat",
+        depth: int = 0,
+        max_depth: int = 1,
     ):
         self.book = book
+        self.book_title = book_title or getattr(book, "title", None) or book.name
+        self.profile = profile
+        self.memory_root = memory_root
+        self.memory = BookMemory(memory_root) if memory_root else None
+        self.mode = mode
+        self.depth = depth
+        self.max_depth = max_depth
+        self.tool_schemas = [
+            schema
+            for schema in BOOK_TOOL_SCHEMAS
+            if schema.get("function", {}).get("name") != "research"
+            or depth < max_depth
+        ]
+        if mode == "research":
+            allowed = {
+                "list_chapters",
+                "search_text",
+                "read_chapter",
+                "stats",
+                "book_memory",
+            }
+            self.tool_schemas = [
+                schema
+                for schema in self.tool_schemas
+                if schema.get("function", {}).get("name") in allowed
+            ]
         self.provider = provider
         self.model = model
         self.client = ChatClient(provider, model)
@@ -136,6 +171,8 @@ class BookFriendAgent:
         thinking: str | None = None,
         verify: bool = False,
         claim_check: bool = False,
+        event_sink: Any | None = None,
+        on_delta: Any | None = None,
     ) -> QuestionResult:
         started = time.monotonic()
         usage = Usage()
@@ -146,28 +183,49 @@ class BookFriendAgent:
             else None
         )
         web = WebSearcher(self.provider, self.model, usage)
-        memory = BookMemory(PROJECT_ROOT / "data" / "book_memory")
-        tools = BookTools(self.book, web, usage, memory=memory)
+        tools = BookTools(
+            self.book,
+            web,
+            usage,
+            memory=self.memory,
+            research_runner=(
+                (lambda q, f: self._run_research(q, f, usage))
+                if self.depth < self.max_depth
+                else None
+            ),
+        )
         user_content = question
         if state:
             user_content += (
                 "\n\n[内部对话账本，只用于保持立场，不要复述]\n"
                 + json.dumps(state, ensure_ascii=False, indent=2)
             )
+        system_prompt = (
+            build_research_prompt(self.book_title)
+            if self.mode == "research"
+            else build_system_prompt(
+                self.book_title,
+                self.profile.summary() if self.profile else "",
+            )
+        )
         messages: list[dict[str, Any]] = [
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": system_prompt},
             *(history or []),
             {"role": "user", "content": user_content},
         ]
         trace: list[dict[str, Any]] = []
 
         def log(**fields: Any) -> None:
-            trace.append(
-                {
-                    "ts_ms": int((time.monotonic() - started) * 1000),
-                    **fields,
-                }
-            )
+            event = {
+                "ts_ms": int((time.monotonic() - started) * 1000),
+                **fields,
+            }
+            trace.append(event)
+            if event_sink is not None:
+                try:
+                    event_sink(event)
+                except Exception:
+                    pass
 
         messages, compaction, history_prefix = self._maybe_compact(
             messages, usage, history=history
@@ -231,6 +289,7 @@ class BookFriendAgent:
                     max_tokens=self.max_tokens,
                     temperature=self.temperature,
                     extra_body=extra_body,
+                    on_delta=on_delta,
                 )
                 log(
                     event="llm_end",
@@ -262,11 +321,12 @@ class BookFriendAgent:
             llm_started = time.monotonic()
             response = self.client.chat(
                 messages,
-                tools=BOOK_TOOL_SCHEMAS,
+                tools=self.tool_schemas,
                 tool_choice="auto",
                 max_tokens=self.max_tokens,
                 temperature=self.temperature,
                 extra_body=extra_body,
+                on_delta=on_delta,
             )
             log(
                 event="llm_end",
@@ -424,12 +484,18 @@ class BookFriendAgent:
                 }
             )
 
+            step_ask: dict[str, Any] | None = None
             for call in response.tool_calls:
                 args = parse_tool_arguments(call.arguments)
                 usage.tool_calls += 1
                 log(event="tool_start", step=step, tool=call.name, args=args)
                 tool_started = time.monotonic()
                 observation = tools.execute(call.name, args)
+                if (
+                    isinstance(observation, dict)
+                    and isinstance(observation.get("ask"), dict)
+                ):
+                    step_ask = observation["ask"]
                 tool_elapsed = int((time.monotonic() - tool_started) * 1000)
                 log(
                     event="tool_end",
@@ -460,6 +526,15 @@ class BookFriendAgent:
                         "content": json.dumps(observation, ensure_ascii=False),
                     }
                 )
+
+            if step_ask:
+                log(
+                    event="ask_user",
+                    question=str(step_ask.get("question", ""))[:200],
+                )
+                result = finish("", "ask")
+                result.ask = step_ask
+                return result
 
             self._compact_tool_messages(messages)
 
@@ -512,6 +587,67 @@ class BookFriendAgent:
             "failed",
             "超过最大步数或时间预算，模型没有给出回答",
         )
+
+    def _run_research(
+        self,
+        question: str,
+        focus: str = "",
+        parent_usage: Usage | None = None,
+    ) -> dict[str, Any]:
+        if self.depth >= self.max_depth:
+            return {
+                "available": False,
+                "note": "已经到了子 Agent 最大层级；请自己查原文。",
+            }
+        child = BookFriendAgent(
+            self.book,
+            self.provider,
+            self.model,
+            max_steps=10,
+            max_tool_calls=6,
+            time_budget_s=90.0,
+            max_tokens=self.max_tokens,
+            temperature=self.temperature,
+            book_title=self.book_title,
+            profile=self.profile,
+            memory_root=self.memory_root,
+            mode="research",
+            depth=self.depth + 1,
+            max_depth=self.max_depth,
+        )
+        task = f"研究任务：{question}"
+        if focus:
+            task += f"\n重点：{focus}"
+        task += (
+            "\n请只查原文，返回章节/行号、关键原文和正反证据；"
+            "不要写最终书友回答。"
+        )
+        result = child.run_question(
+            task,
+            max_tool_calls=6,
+            thinking="disabled",
+        )
+        if parent_usage is not None:
+            for key in (
+                "prompt_tokens",
+                "completion_tokens",
+                "reasoning_tokens",
+                "llm_calls",
+                "tool_calls",
+                "web_calls",
+            ):
+                setattr(
+                    parent_usage,
+                    key,
+                    getattr(parent_usage, key, 0)
+                    + int(result.usage.get(key, 0)),
+                )
+        return {
+            "brief": result.answer,
+            "status": result.status,
+            "tool_trace": result.tool_trace,
+            "usage": result.usage,
+        }
 
     @staticmethod
     def _summary(observation: Any) -> Any:
@@ -636,7 +772,12 @@ class BookFriendAgent:
             and not usage.web_calls
             and getattr(self, "book", None) is not None
         ):
-            checker = ClaimChecker(self.client, self.book, usage)
+            checker = ClaimChecker(
+                self.client,
+                self.book,
+                usage,
+                memory_root=getattr(self, "memory_root", None),
+            )
             claims = checker.check(answer)
             if claims:
                 trace.append(
@@ -844,7 +985,8 @@ class BookFriendAgent:
         if any(
             marker in context
             for marker in (
-                "神雕",
+                "其他书",
+                "别的书",
                 "另一本书",
                 "网上",
                 "外部",
@@ -858,7 +1000,7 @@ class BookFriendAgent:
         if cut >= 0:
             prefix = prefix[cut + 1 :]
         if "你" in prefix and not any(
-            cue in prefix for cue in ("原文", "原话", "书中", "书里", "金庸")
+            cue in prefix for cue in ("原文", "原话", "书中", "书里", "作者")
         ):
             return None
         cues = [cue for cue in _CITATION_CUES if cue in prefix]

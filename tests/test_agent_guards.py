@@ -7,7 +7,7 @@ from typing import Any
 from bookfriend.agent import BookFriendAgent
 from novel_harness.book import Book
 from novel_harness.config import ModelSpec, ProviderConfig
-from novel_harness.llm import LLMResponse
+from novel_harness.llm import LLMResponse, ToolCall
 
 
 def make_temp_book(tmp_path: Path) -> Book:
@@ -58,6 +58,62 @@ class RawToolThenAnswerClient:
             completion_tokens=5,
             finish_reason="stop",
         )
+
+
+class AskClient:
+    def chat(
+        self,
+        messages: list[dict[str, Any]],
+        **kwargs: Any,
+    ) -> LLMResponse:
+        return LLMResponse(
+            content="",
+            tool_calls=[
+                ToolCall(
+                    id="ask1",
+                    name="ask_user",
+                    arguments=json.dumps(
+                        {
+                            "question": "你读到哪了？",
+                            "options": ["刚开始", "读完了"],
+                        },
+                        ensure_ascii=False,
+                    ),
+                )
+            ],
+            annotations=[],
+            prompt_tokens=10,
+            completion_tokens=5,
+            finish_reason="tool_calls",
+        )
+
+
+def test_agent_pauses_on_ask_user(tmp_path: Path) -> None:
+    provider = ProviderConfig(
+        name="fake",
+        api_key="",
+        base_url="http://127.0.0.1",
+        timeout=1,
+        max_retries=1,
+        max_output_tokens=1024,
+    )
+    model = ModelSpec(alias="fake", provider="fake", model="fake")
+    agent = BookFriendAgent(
+        make_temp_book(tmp_path),
+        provider,
+        model,
+        max_steps=5,
+        max_tool_calls=3,
+        time_budget_s=10,
+    )
+    agent.client = AskClient()  # type: ignore[assignment]
+
+    result = agent.run_question("我想聊这本书。")
+
+    assert result.status == "ask"
+    assert result.ask is not None
+    assert result.ask["question"] == "你读到哪了？"
+    assert result.ask["options"] == ["刚开始", "读完了"]
 
 
 def test_agent_retries_raw_tool_call_text(tmp_path: Path) -> None:

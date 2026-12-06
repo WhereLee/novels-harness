@@ -126,7 +126,7 @@ def cmd_web(args: argparse.Namespace) -> int:
     if not provider.api_key:
         print(f"{args.model} 缺少 key", file=sys.stderr)
         return 2
-    book = Book(get_data_root())
+    book = Book(get_data_root(), "射雕英雄传")
     run_id = _run_id(args.model, 99)
     harness = Harness(
         book,

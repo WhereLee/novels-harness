@@ -32,6 +32,7 @@ class SessionStore:
             "tool_trace": result.tool_trace,
             "trace": result.trace,
             "state": state or {},
+            "ask": result.ask,
             "error": result.error,
         }
         if result.history and any(
@@ -75,10 +76,18 @@ class SessionStore:
         for record in turns[start:]:
             question = str(record.get("question", "")).strip()
             answer = str(record.get("answer", "")).strip()
+            ask = record.get("ask")
             if question:
                 out.append({"role": "user", "content": question})
             if answer:
                 out.append({"role": "assistant", "content": answer})
+            elif isinstance(ask, dict) and ask.get("question"):
+                out.append(
+                    {
+                        "role": "assistant",
+                        "content": str(ask["question"]),
+                    }
+                )
         if len(out) <= limit:
             return out
         systems = [

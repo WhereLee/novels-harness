@@ -1,0 +1,773 @@
+import { memo, useCallback, useEffect, useRef, useState } from "react";
+import {
+  cancelSession,
+  createSession,
+  getSession,
+  listSessions,
+  readChapter,
+  streamMessage,
+} from "../api";
+import type {
+  Ask,
+  BookDetail,
+  ChatMessage,
+  Citation,
+  SessionMeta,
+} from "../types";
+
+type Props = {
+  detail: BookDetail;
+  onBack: () => void;
+};
+
+function newId(prefix: string): string {
+  return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+}
+
+function confidenceLabel(value?: string): string {
+  if (value === "high") return "清晰";
+  if (value === "medium") return "成形";
+  if (value === "low") return "初步";
+  return "通用";
+}
+
+function starterPrompts(detail: BookDetail): string[] {
+  const angles = detail.profile?.angles ?? [];
+  const prompts = angles.slice(0, 3).map((angle) => `聊聊：${angle}`);
+  if (prompts.length) return prompts;
+  return [
+    "这本书里，你最想先聊谁？",
+    "哪一段你最先想聊？",
+    "这本书最打动你的是什么？",
+  ];
+}
+
+function RichText({ text }: { text: string }) {
+  const paragraphs = text.split(/\n{2,}/);
+  return (
+    <>
+      {paragraphs.map((paragraph, index) => {
+        const lines = paragraph.split("\n");
+        if (lines.every((line) => line.startsWith(">"))) {
+          return (
+            <blockquote key={index}>
+              {lines.map((line) => line.replace(/^>\s?/, "")).join("\n")}
+            </blockquote>
+          );
+        }
+        return (
+          <p key={index}>
+            {lines.map((line, lineIndex) => (
+              <span key={lineIndex}>
+                {lineIndex > 0 && <br />}
+                {line.split(/(\*\*[^*]+\*\*)/g).map((part, partIndex) => {
+                  if (part.startsWith("**") && part.endsWith("**")) {
+                    return <strong key={partIndex}>{part.slice(2, -2)}</strong>;
+                  }
+                  return <span key={partIndex}>{part}</span>;
+                })}
+              </span>
+            ))}
+          </p>
+        );
+      })}
+    </>
+  );
+}
+
+const MessageRow = memo(function MessageRow({
+  message,
+  onCitation,
+}: {
+  message: ChatMessage;
+  onCitation: (citation: Citation) => void;
+}) {
+  if (message.role === "user") {
+    return (
+      <div className="message-row user">
+        <div className="user-bubble">{message.content}</div>
+      </div>
+    );
+  }
+  return (
+    <div className="message-row assistant">
+      <div className="assistant-mark">书</div>
+      <div className="assistant-body">
+        <div className={`assistant-text ${message.error ? "is-error" : ""}`}>
+          <RichText text={message.content} />
+        </div>
+        {message.citations && message.citations.length > 0 && (
+          <button
+            className="citation-link"
+            onClick={() => onCitation(message.citations![0])}
+          >
+            原文 · {message.citations.length} 处
+          </button>
+        )}
+        {message.status === "failed" && (
+          <div className="message-note">这次没有答好，可以重试。</div>
+        )}
+      </div>
+    </div>
+  );
+});
+
+function AskCard({
+  ask,
+  disabled,
+  onAnswer,
+}: {
+  ask: Ask;
+  disabled: boolean;
+  onAnswer: (answer: string) => void;
+}) {
+  return (
+    <div className="ask-card">
+      <div className="ask-label">想先确认一下</div>
+      <div className="ask-question">{ask.question}</div>
+      {ask.options && ask.options.length > 0 && (
+        <div className="ask-options">
+          {ask.options.map((option) => (
+            <button
+              key={option}
+              className="btn btn-quiet"
+              disabled={disabled}
+              onClick={() => onAnswer(option)}
+            >
+              {option}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="ask-hint">也可以直接在下面回答。</div>
+    </div>
+  );
+}
+
+function CitationDrawer({
+  bookId,
+  citation,
+  onClose,
+}: {
+  bookId: string;
+  citation: Citation;
+  onClose: () => void;
+}) {
+  const [text, setText] = useState(citation.text);
+  const [title, setTitle] = useState(citation.title);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError("");
+    readChapter(bookId, citation.chapter, citation.line)
+      .then((data) => {
+        if (cancelled) return;
+        setText(data.text);
+        setTitle(data.title || citation.title);
+      })
+      .catch((exc) => {
+        if (cancelled) return;
+        setError(exc instanceof Error ? exc.message : "读不到这一段。");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [bookId, citation]);
+
+  return (
+    <div className="drawer-layer" role="dialog" aria-modal="true">
+      <button className="drawer-backdrop" onClick={onClose} aria-label="关闭" />
+      <aside className="citation-drawer">
+        <div className="drawer-head">
+          <div>
+            <div className="drawer-kicker">原文</div>
+            <div className="drawer-title">{title}</div>
+          </div>
+          <button className="icon-btn" onClick={onClose} aria-label="关闭">
+            ×
+          </button>
+        </div>
+        <div className="drawer-meta">第 {citation.chapter} 节 · 第 {citation.line} 行起</div>
+        {loading ? (
+          <div className="drawer-loading">正在翻原文…</div>
+        ) : error ? (
+          <div className="inline-error">{error}</div>
+        ) : (
+          <pre className="drawer-text">{text}</pre>
+        )}
+        <div className="drawer-foot">引用只用于回到原文；不是替你下结论。</div>
+      </aside>
+    </div>
+  );
+}
+
+export default function ChatView({ detail, onBack }: Props) {
+  const book = detail.book;
+  const [sessions, setSessions] = useState<SessionMeta[]>([]);
+  const [activeSession, setActiveSession] = useState<SessionMeta | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [draft, setDraft] = useState("");
+  const [streaming, setStreaming] = useState(false);
+  const [streamingText, setStreamingText] = useState("");
+  const [status, setStatus] = useState("");
+  const [pendingAsk, setPendingAsk] = useState<Ask | null>(null);
+  const [error, setError] = useState("");
+  const [retryText, setRetryText] = useState("");
+  const [stoppedText, setStoppedText] = useState("");
+  const [selectedCitation, setSelectedCitation] = useState<Citation | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
+  const messagesRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const streamBufferRef = useRef("");
+  const streamFrameRef = useRef<number | null>(null);
+  const unansweredUserRef = useRef<string | null>(null);
+  const activeTurnRef = useRef<{
+    text: string;
+    fromAsk: boolean;
+    askBefore: Ask | null;
+  } | null>(null);
+
+  const loadSession = useCallback(async (sessionId: string) => {
+    const data = await getSession(sessionId);
+    setActiveSession(data.session);
+    const turns = data.turns ?? [];
+    if (turns.length > 0) {
+      const mapped: ChatMessage[] = [];
+      turns.forEach((turn, turnIndex) => {
+        mapped.push({
+          id: `${sessionId}-u-${turnIndex}`,
+          role: "user",
+          content: turn.question,
+        });
+        if (turn.answer) {
+          mapped.push({
+            id: `${sessionId}-a-${turnIndex}`,
+            role: "assistant",
+            content: turn.answer,
+            citations: turn.citations,
+          });
+        } else if (turn.ask) {
+          const isPending =
+            Boolean(data.pending_ask) && turnIndex === turns.length - 1;
+          if (!isPending) {
+            mapped.push({
+              id: `${sessionId}-a-${turnIndex}`,
+              role: "assistant",
+              content: turn.ask.question,
+            });
+          }
+        }
+      });
+      setMessages(mapped);
+    } else {
+      setMessages(
+        data.messages.map((message, index) => ({
+          ...message,
+          id: `${sessionId}-${index}`,
+        })),
+      );
+    }
+    setPendingAsk(data.pending_ask);
+    setError("");
+    setStatus("");
+  }, []);
+
+  useEffect(() => {
+    if (book.status !== "ready") return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const list = await listSessions(book.id);
+        if (cancelled) return;
+        if (list.length) {
+          setSessions(list);
+          await loadSession(list[0].id);
+        } else {
+          const created = await createSession(book.id);
+          if (cancelled) return;
+          setSessions([created]);
+          await loadSession(created.id);
+        }
+      } catch (exc) {
+        if (!cancelled) {
+          setError(exc instanceof Error ? exc.message : "会话加载失败。");
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [book.id, book.status, loadSession]);
+
+  useEffect(() => {
+    const container = messagesRef.current;
+    if (!container) return;
+    const nearBottom =
+      container.scrollHeight - container.scrollTop - container.clientHeight <
+      180;
+    if (nearBottom) {
+      container.scrollTop = container.scrollHeight;
+    }
+  }, [messages, status, streamingText, pendingAsk]);
+
+  useEffect(() => {
+    const area = inputRef.current;
+    if (!area) return;
+    area.style.height = "0px";
+    area.style.height = `${Math.min(area.scrollHeight, 180)}px`;
+    area.style.overflowY = area.scrollHeight > 180 ? "auto" : "hidden";
+  }, [draft]);
+
+  const appendStreamText = (text: string) => {
+    streamBufferRef.current += text;
+    if (streamFrameRef.current !== null) return;
+    streamFrameRef.current = window.requestAnimationFrame(() => {
+      streamFrameRef.current = null;
+      setStreamingText(streamBufferRef.current);
+    });
+  };
+
+  const clearStreamText = () => {
+    if (streamFrameRef.current !== null) {
+      window.cancelAnimationFrame(streamFrameRef.current);
+      streamFrameRef.current = null;
+    }
+    streamBufferRef.current = "";
+    setStreamingText("");
+  };
+
+  const chooseSession = async (session: SessionMeta) => {
+    if (streaming) return;
+    setSidebarOpen(false);
+    try {
+      await loadSession(session.id);
+    } catch (exc) {
+      setError(exc instanceof Error ? exc.message : "会话加载失败。");
+    }
+  };
+
+  const startNewSession = async () => {
+    if (streaming) return;
+    try {
+      const created = await createSession(book.id);
+      setSessions((current) => [created, ...current]);
+      setMessages([]);
+      setPendingAsk(null);
+      setError("");
+      setStatus("");
+      setDraft("");
+      await loadSession(created.id);
+      setSidebarOpen(false);
+      inputRef.current?.focus();
+    } catch (exc) {
+      setError(exc instanceof Error ? exc.message : "新对话创建失败。");
+    }
+  };
+
+  const runTurn = async (
+    text: string,
+    appendUser: boolean,
+    source: "composer" | "ask" | "retry" = "composer",
+  ) => {
+    if (!activeSession || streaming || !text.trim()) return;
+    const clean = text.trim();
+    const askBefore = pendingAsk;
+    const orphanId = appendUser ? unansweredUserRef.current : null;
+    let userMessageId: string | null = null;
+    if (appendUser) {
+      userMessageId = newId("u");
+      unansweredUserRef.current = userMessageId;
+    }
+    activeTurnRef.current = {
+      text: clean,
+      fromAsk: source === "ask",
+      askBefore,
+    };
+
+    setError("");
+    setRetryText("");
+    setStoppedText("");
+    setStatus("正在想");
+    clearStreamText();
+    setPendingAsk(null);
+    setDraft("");
+    setStreaming(true);
+    if (appendUser && userMessageId) {
+      setMessages((current) => {
+        const base = orphanId
+          ? current.filter((message) => message.id !== orphanId)
+          : current;
+        return [
+          ...base,
+          ...(askBefore
+            ? [
+                {
+                  id: newId("a"),
+                  role: "assistant" as const,
+                  content: askBefore.question,
+                },
+              ]
+            : []),
+          { id: userMessageId!, role: "user" as const, content: clean },
+        ];
+      });
+    }
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    try {
+      await streamMessage(activeSession.id, clean, controller.signal, (event) => {
+        if (event.kind === "status") {
+          setStatus(event.data.message);
+        } else if (event.kind === "delta") {
+          appendStreamText(event.data.text);
+        } else if (event.kind === "done") {
+          const data = event.data;
+          unansweredUserRef.current = null;
+          activeTurnRef.current = null;
+          clearStreamText();
+          if (data.ask && !data.answer) {
+            setPendingAsk(data.ask);
+          } else {
+            setMessages((current) => [
+              ...current,
+              {
+                id: newId("a"),
+                role: "assistant",
+                content: data.answer || "（这次没有返回内容）",
+                citations: data.citations,
+                status: data.status,
+              },
+            ]);
+            setPendingAsk(data.ask);
+          }
+          setStatus("");
+          if (data.status === "failed") {
+            setError("这次没有答好，可以重试。");
+            setRetryText(clean);
+          }
+          setSessions((current) =>
+            current.map((session) =>
+              session.id === activeSession.id
+                ? {
+                    ...session,
+                    message_count: session.message_count + 1,
+                    title:
+                      session.title === "新对话"
+                        ? clean.slice(0, 28)
+                        : session.title,
+                  }
+                : session,
+            ),
+          );
+        } else if (event.kind === "error") {
+          setError(event.data.message || "这次请求失败了。");
+          setRetryText(clean);
+        }
+      });
+    } catch (exc) {
+      if (exc instanceof DOMException && exc.name === "AbortError") {
+        const turn = activeTurnRef.current;
+        if (turn?.fromAsk && turn.askBefore) {
+          setPendingAsk(turn.askBefore);
+        }
+        if (turn) setStoppedText(turn.text);
+      } else {
+        const message =
+          exc instanceof Error && exc.message !== "Failed to fetch"
+            ? exc.message
+            : "连接断了。你的消息还在，可以重试。";
+        setError(message);
+        setRetryText(clean);
+      }
+    } finally {
+      abortRef.current = null;
+      setStreaming(false);
+      clearStreamText();
+      setStatus("");
+    }
+  };
+
+  const stop = () => {
+    const turn = activeTurnRef.current;
+    if (turn?.fromAsk && turn.askBefore) {
+      setPendingAsk(turn.askBefore);
+    }
+    if (turn) setStoppedText(turn.text);
+    if (activeSession) {
+      void cancelSession(activeSession.id).catch(() => {
+        // The abort still stops the client stream.
+      });
+    }
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setStreaming(false);
+    setStatus("");
+  };
+
+  const ready = book.status === "ready";
+  const profile = detail.profile;
+  const starters = starterPrompts(detail);
+
+  if (!ready) {
+    return (
+      <div className="reading-shell">
+        <header className="chat-header">
+          <button className="text-btn" onClick={onBack}>
+            ← 书房
+          </button>
+          <div className="chat-title-wrap">
+            <div className="chat-title">{book.title}</div>
+            <div className="chat-meta">正在读这本书</div>
+          </div>
+        </header>
+        <main className="reading-state">
+          <div className="reading-pulse" />
+          <h1>agent 正在读这本书</h1>
+          <p>
+            {book.status === "profiling"
+              ? "正在抽样阅读、整理人物和讨论边界。"
+              : "正在切章、建立原文索引。"}
+          </p>
+          <div className="reading-meta">
+            {book.chapter_count
+              ? `${book.chapter_count} 节 · ${book.char_count.toLocaleString("zh-CN")} 字`
+              : "稍等片刻"}
+          </div>
+          {book.error && <div className="inline-error">{book.error}</div>}
+        </main>
+      </div>
+    );
+  }
+
+  return (
+    <div className="chat-shell">
+      {sidebarOpen && (
+        <button
+          className="sidebar-backdrop"
+          aria-label="关闭会话列表"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+      <aside className={`sidebar ${sidebarOpen ? "is-open" : ""}`}>
+        <div className="sidebar-top">
+          <button className="text-btn" onClick={onBack}>
+            ← 书房
+          </button>
+          <button className="icon-btn mobile-close" onClick={() => setSidebarOpen(false)}>
+            ×
+          </button>
+        </div>
+        <div className="sidebar-book">
+          <div className="sidebar-kicker">正在聊</div>
+          <div className="sidebar-title">{book.title}</div>
+          <div className="sidebar-meta">
+            {book.author || "佚名"} · {book.chapter_count} 节
+          </div>
+        </div>
+        <button className="btn btn-primary wide" onClick={() => void startNewSession()}>
+          新对话
+        </button>
+        <div className="session-list">
+          {sessions.map((session) => (
+            <button
+              key={session.id}
+              className={`session-row ${
+                session.id === activeSession?.id ? "is-active" : ""
+              }`}
+              onClick={() => void chooseSession(session)}
+            >
+              <span className="session-title">{session.title}</span>
+              <span className="session-meta">{session.message_count} 轮</span>
+            </button>
+          ))}
+        </div>
+        {profile && (
+          <div className="sidebar-profile">
+            <div className="sidebar-kicker">agent 的阅读档案</div>
+            {profile.genre && <div>{profile.genre}</div>}
+            {profile.cast.length > 0 && (
+              <div className="profile-line">
+                {profile.cast.slice(0, 5).map((person) => person.name).join("、")}
+              </div>
+            )}
+            {profile.boundaries.length > 0 && (
+              <div className="profile-line muted">{profile.boundaries[0]}</div>
+            )}
+          </div>
+        )}
+      </aside>
+
+      <main className="chat-main">
+        <header className="chat-header">
+          <button
+            className="icon-btn mobile-menu"
+            onClick={() => setSidebarOpen(true)}
+            aria-label="打开会话"
+          >
+            ☰
+          </button>
+          <div className="chat-title-wrap">
+            <div className="chat-title">{book.title}</div>
+            <div className="chat-meta">
+              {book.author || "佚名"} · {book.chapter_count} 节
+            </div>
+          </div>
+          <div className="chat-header-right">
+            <span className="ready-dot" />
+            {profile?.confidence
+              ? `阅读档案 ${confidenceLabel(profile.confidence)}`
+              : "通用阅读模式"}
+          </div>
+        </header>
+
+        {book.error && <div className="chat-setup-error">{book.error}</div>}
+
+        <div className="messages" ref={messagesRef}>
+          {messages.length === 0 && (
+            <div className="empty-chat">
+              <div className="empty-kicker">从这里开始</div>
+              <h1>想聊哪一段？</h1>
+              <p>不用先总结全书。说一个人、一个场景，或者一个你不确定的地方。</p>
+              <div className="starter-list">
+                {starters.map((starter) => (
+                  <button
+                    key={starter}
+                    className="starter"
+                    onClick={() => void runTurn(starter, true, "composer")}
+                  >
+                    {starter}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {messages.map((message) => (
+            <MessageRow
+              key={message.id}
+              message={message}
+              onCitation={setSelectedCitation}
+            />
+          ))}
+
+          {pendingAsk && (
+            <AskCard
+              ask={pendingAsk}
+              disabled={streaming}
+              onAnswer={(answer) => void runTurn(answer, true, "ask")}
+            />
+          )}
+
+          {streaming && (
+            <div className="message-row assistant pending-row">
+              <div className="assistant-mark">书</div>
+              <div className="assistant-body">
+                {streamingText && (
+                  <div className="assistant-text">
+                    <RichText text={streamingText} />
+                  </div>
+                )}
+                {(!streamingText || status !== "正在想") && (
+                  <div className="status-line">
+                    <span className="status-dot" />
+                    {status || "正在想"}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {error && (
+            <div className="error-banner">
+              <span>{error}</span>
+              {retryText && (
+                <button
+                  className="btn btn-quiet"
+                  onClick={() => void runTurn(retryText, false, "retry")}
+                >
+                  重试
+                </button>
+              )}
+            </div>
+          )}
+
+          {stoppedText && !streaming && (
+            <div className="stopped-banner">
+              <span>已停止。这个问题还没答完。</span>
+              <button
+                className="btn btn-quiet"
+                onClick={() => void runTurn(stoppedText, false, "retry")}
+              >
+                继续
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="composer-wrap">
+          <div className="composer">
+            <textarea
+              ref={inputRef}
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey) {
+                  event.preventDefault();
+                  void runTurn(
+                    draft,
+                    true,
+                    pendingAsk ? "ask" : "composer",
+                  );
+                }
+              }}
+              placeholder={
+                pendingAsk
+                  ? "回答上面的问题，或者直接说你自己的想法…"
+                  : "问一个人、一段情节，或者一个你拿不准的地方…"
+              }
+              rows={1}
+              disabled={streaming}
+            />
+            <div className="composer-actions">
+              {streaming ? (
+                <button className="btn btn-quiet" onClick={stop}>
+                  停止
+                </button>
+              ) : (
+                <button
+                  className="btn btn-primary"
+                  onClick={() =>
+                    void runTurn(draft, true, pendingAsk ? "ask" : "composer")
+                  }
+                  disabled={!draft.trim()}
+                >
+                  发送
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="composer-hint">
+            Enter 发送 · Shift + Enter 换行
+            {pendingAsk ? " · 先回答 agent 的问题，或者直接继续" : ""}
+          </div>
+        </div>
+      </main>
+
+      {selectedCitation && (
+        <CitationDrawer
+          bookId={book.id}
+          citation={selectedCitation}
+          onClose={() => setSelectedCitation(null)}
+        />
+      )}
+    </div>
+  );
+}

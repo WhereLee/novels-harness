@@ -28,7 +28,7 @@ BOOK_TOOL_SCHEMAS: list[dict[str, Any]] = [
         "function": {
             "name": "search_text",
             "description": (
-                "在《射雕英雄传》原文中按关键词/正则检索，返回命中章、章内行号和上下文。"
+                "在本书原文中按关键词/正则检索，返回命中章、章内行号和上下文。"
                 "中文关键词直接传；行号是章内行号。多个关键词用空格分隔，会优先返回同时命中的行。"
                 "已知章号时传 chapter，可只在该章内检索。"
             ),
@@ -84,7 +84,7 @@ BOOK_TOOL_SCHEMAS: list[dict[str, Any]] = [
             "description": (
                 "查本书的导航卡：章节一句话、人物别名/首次出场/关键章节、关键场景。"
                 "只作导航，不是证据；具体情节仍要 read_chapter 回原文。"
-                "复杂题先用它决定读哪几章。"
+                "如果本书没有卡片，工具会返回 available=false，此时直接用 search_text/read_chapter。"
             ),
             "parameters": {
                 "type": "object",
@@ -97,6 +97,50 @@ BOOK_TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "limit": {"type": "integer"},
                 },
                 "required": ["kind"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "ask_user",
+            "description": (
+                "在关键不确定处问用户一个简短问题。只有当答案会改变你的下一步时才用；"
+                "不要问原文里已有的信息，也不要每轮都问。"
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "question": {"type": "string"},
+                    "options": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "可选，2～4 个简短选项",
+                    },
+                },
+                "required": ["question"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "research",
+            "description": (
+                "派一个只读原文的研究子 Agent，做跨章证据研究并返回简报。"
+                "只在需要把多条情节/多个章节串起来时用；简单事实自己查。"
+                "子 Agent 的简报不是原文，关键引文仍要自己回读。"
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "question": {"type": "string"},
+                    "focus": {
+                        "type": "string",
+                        "description": "可选，研究重点",
+                    },
+                },
+                "required": ["question"],
             },
         },
     },
@@ -192,11 +236,13 @@ class BookTools:
         web: WebSearcher,
         usage: Usage,
         memory: BookMemory | None = None,
+        research_runner: Any | None = None,
     ):
         self.book = book
         self.web = web
         self.usage = usage
         self.memory = memory
+        self.research_runner = research_runner
 
     def execute(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         try:
@@ -230,12 +276,51 @@ class BookTools:
                 return self.book.stats(pattern)
             if name == "book_memory":
                 if self.memory is None:
-                    return {"error": "book_memory 未配置"}
-                return self.memory.query(
-                    str(args.get("kind", "all")),
+                    return {
+                        "available": False,
+                        "note": "本书没有人物/场景卡；请直接用 search_text 和 read_chapter 查原文。",
+                    }
+                kind = str(args.get("kind", "all"))
+                result = self.memory.query(
+                    kind,
                     str(args.get("query", "")),
                     int(args.get("limit", 12)),
                 )
+                if (
+                    kind in ("characters", "character", "scenes", "scene")
+                    and not result.get("results")
+                ):
+                    return {
+                        **result,
+                        "available": False,
+                        "note": (
+                            "本书没有可用的人物/场景卡；"
+                            "请直接用 search_text 和 read_chapter 查原文。"
+                        ),
+                    }
+                return result
+            if name == "ask_user":
+                question = str(args.get("question", "")).strip()
+                if not question:
+                    return {"error": "question 不能为空"}
+                options = args.get("options")
+                options = (
+                    [str(item).strip() for item in options if str(item).strip()][:4]
+                    if isinstance(options, list)
+                    else []
+                )
+                return {"ask": {"question": question, "options": options}}
+            if name == "research":
+                if self.research_runner is None:
+                    return {
+                        "available": False,
+                        "note": "当前层级不能派研究子 Agent；请自己用 search_text/read_chapter。",
+                    }
+                question = str(args.get("question", "")).strip()
+                if not question:
+                    return {"error": "question 不能为空"}
+                focus = str(args.get("focus", "")).strip()
+                return self.research_runner(question, focus)
             if name == "web_search":
                 query = str(args.get("query", "")).strip()
                 if not query:

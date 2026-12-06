@@ -1,0 +1,171 @@
+import type {
+  BookDetail,
+  BookRecord,
+  Citation,
+  DonePayload,
+  SessionMeta,
+  StatusPayload,
+} from "./types";
+
+async function readJson<T>(response: Response): Promise<T> {
+  if (!response.ok) {
+    let detail = response.statusText;
+    try {
+      const data = await response.json();
+      detail = data.detail || detail;
+    } catch {
+      // keep status text
+    }
+    throw new Error(detail);
+  }
+  return response.json() as Promise<T>;
+}
+
+export async function listBooks(): Promise<BookRecord[]> {
+  return readJson<BookRecord[]>(await fetch("/api/books"));
+}
+
+export async function getBook(bookId: string): Promise<BookDetail> {
+  return readJson<BookDetail>(await fetch(`/api/books/${bookId}`));
+}
+
+export async function uploadBook(
+  file: File,
+  title: string,
+  author: string,
+): Promise<BookRecord> {
+  const form = new FormData();
+  form.append("file", file);
+  form.append("title", title);
+  form.append("author", author);
+  return readJson<BookRecord>(
+    await fetch("/api/books", { method: "POST", body: form }),
+  );
+}
+
+export async function listSessions(bookId: string): Promise<SessionMeta[]> {
+  return readJson<SessionMeta[]>(
+    await fetch(`/api/books/${bookId}/sessions`),
+  );
+}
+
+export async function createSession(bookId: string): Promise<SessionMeta> {
+  return readJson<SessionMeta>(
+    await fetch(`/api/books/${bookId}/sessions`, { method: "POST" }),
+  );
+}
+
+export type SessionDetail = {
+  session: SessionMeta;
+  book: BookRecord;
+  messages: Array<{ role: "user" | "assistant"; content: string }>;
+  turns: Array<{
+    question: string;
+    answer: string;
+    ask: SessionMeta["pending_ask"];
+    citations: Citation[];
+  }>;
+  pending_ask: SessionMeta["pending_ask"];
+};
+
+export async function getSession(sessionId: string): Promise<SessionDetail> {
+  return readJson<SessionDetail>(
+    await fetch(`/api/sessions/${sessionId}`),
+  );
+}
+
+export async function cancelSession(sessionId: string): Promise<void> {
+  await fetch(`/api/sessions/${sessionId}/cancel`, { method: "POST" });
+}
+
+export async function readChapter(
+  bookId: string,
+  seq: number,
+  line: number,
+): Promise<{ text: string; title: string }> {
+  const start = Math.max(1, line - 8);
+  const end = line + 12;
+  return readJson<{ text: string; title: string }>(
+    await fetch(
+      `/api/books/${bookId}/chapters/${seq}?start=${start}&end=${end}`,
+    ),
+  );
+}
+
+export type StreamEvent =
+  | { kind: "status"; data: StatusPayload }
+  | { kind: "delta"; data: { text: string } }
+  | { kind: "done"; data: DonePayload }
+  | { kind: "error"; data: { message: string } };
+
+export async function streamMessage(
+  sessionId: string,
+  text: string,
+  signal: AbortSignal,
+  onEvent: (event: StreamEvent) => void,
+): Promise<void> {
+  const response = await fetch(`/api/sessions/${sessionId}/messages`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text }),
+    signal,
+  });
+  if (!response.ok) {
+    let detail = response.statusText;
+    try {
+      const data = await response.json();
+      detail = data.detail || detail;
+    } catch {
+      // keep status text
+    }
+    throw new Error(detail);
+  }
+  if (!response.body) throw new Error("浏览器不支持流式响应");
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let boundary = buffer.indexOf("\n\n");
+    while (boundary >= 0) {
+      const block = buffer.slice(0, boundary);
+      buffer = buffer.slice(boundary + 2);
+      const event = parseBlock(block);
+      if (event) onEvent(event);
+      boundary = buffer.indexOf("\n\n");
+    }
+  }
+  if (buffer.trim()) {
+    const event = parseBlock(buffer);
+    if (event) onEvent(event);
+  }
+}
+
+function parseBlock(block: string): StreamEvent | null {
+  const lines = block.split("\n");
+  let event = "";
+  const dataLines: string[] = [];
+  for (const line of lines) {
+    if (line.startsWith("event:")) event = line.slice(6).trim();
+    if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
+  }
+  if (!event || dataLines.length === 0) return null;
+  try {
+    const data = JSON.parse(dataLines.join("\n"));
+    if (event === "status") return { kind: "status", data };
+    if (event === "delta") return { kind: "delta", data };
+    if (event === "done") return { kind: "done", data };
+    if (event === "error") return { kind: "error", data };
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export function citationKey(citation: Citation): string {
+  return `${citation.chapter}:${citation.line}:${citation.text.slice(0, 24)}`;
+}

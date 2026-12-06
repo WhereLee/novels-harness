@@ -51,6 +51,7 @@
 | 13 | 事实基准与检索升级 | 16 题 factbench，12/16 → 16/16；prompt/工具下降 | `v0.15-factbench` |
 | 14 | Factbench 扩展与工具异常修复 | 22 题最终 22/22；raw tool XML 重试；场景卡补齐 | `v0.16-factbench2` |
 | 15 | Factbench 2 次稳定性 | 44/44；记录成本与护栏触发率 | `v0.17-factstable` |
+| 16 | V2 私人书房：任意小说上传 + React | 通用运行时、切章、profile、ask/research、流式、Lighthouse 100 | `v0.18-v2` |
 
 ## Git 规则
 
