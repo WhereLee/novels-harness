@@ -32,6 +32,8 @@ BOOK_TOOL_SCHEMAS: list[dict[str, Any]] = [
                 "在本书原文中按关键词/正则检索，返回命中章、章内行号和上下文。"
                 "中文关键词直接传；行号是章内行号。多个关键词用空格分隔，会优先返回同时命中的行。"
                 "已知章号时传 chapter，可只在该章内检索。"
+                "搜索片段只用于定位；如果后续要判断“他/她/它/此人/某X”指谁，"
+                "必须再用 read_chapter 读命中位置前后文。"
             ),
             "parameters": {
                 "type": "object",
@@ -57,6 +59,7 @@ BOOK_TOOL_SCHEMAS: list[dict[str, Any]] = [
             "description": (
                 "读取某一章的一段原文，返回带章内行号的文本。"
                 "先 list_chapters/search_text 定位章号，再读需要的那一段。"
+                "遇到“他/她/它/此人/该人/某X”等代称时，读命中位置前后文确认指代，不要猜。"
             ),
             "parameters": {
                 "type": "object",

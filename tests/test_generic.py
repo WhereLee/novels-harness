@@ -40,6 +40,13 @@ def test_system_prompt_keeps_rules_before_reading_preferences() -> None:
     assert "reasoning 也用中文" in prompt
 
 
+def test_prompt_requires_context_for_pronoun_attribution() -> None:
+    prompt = build_system_prompt("测试小说")
+
+    assert "他 / 她 / 它 / 此人 / 该人 / 那人 / 某 X" in prompt
+    assert "read_chapter 读命中位置前后文" in prompt
+
+
 def test_split_chapters_detects_chinese_headings() -> None:
     chapters = split_chapters(
         "第一章 开端\n张三走进房间。\n"
