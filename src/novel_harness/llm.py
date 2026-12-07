@@ -764,6 +764,11 @@ class FallbackClient:
                 raise
             self.last_fallback_reason = str(exc)[:300]
             self.last_protocol = self.fallback.protocol
+            fallback_extra = dict(extra_body or {})
+            if "reasoning" in fallback_extra:
+                fallback_extra.pop("reasoning", None)
+                fallback_extra["thinking"] = {"type": "disabled"}
+            kwargs["extra_body"] = fallback_extra or None
             return self.fallback.chat(
                 messages, **kwargs, on_reasoning=on_reasoning
             )

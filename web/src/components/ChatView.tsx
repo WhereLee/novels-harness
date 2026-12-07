@@ -119,6 +119,8 @@ function ProcessPanel({
   elapsedMs?: number;
 }) {
   const [open, setOpen] = useState(running || forceOpen);
+  const [now, setNow] = useState(Date.now());
+  const startedRef = useRef(Date.now());
 
   useEffect(() => {
     if (forceOpen) {
@@ -129,6 +131,18 @@ function ProcessPanel({
       setOpen(false);
     }
   }, [running, forceOpen]);
+
+  useEffect(() => {
+    if (!running) return;
+    startedRef.current = Date.now();
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [running]);
+
+  const liveElapsed = running
+    ? Math.max(elapsedMs || 0, now - startedRef.current)
+    : elapsedMs;
 
   if (!steps.length && !reasoning?.trim()) return null;
 
@@ -144,7 +158,7 @@ function ProcessPanel({
           {running ? "正在读" : "过程"}
         </span>
         <span className="process-summary">
-          {processSummary(steps, running, elapsedMs)}
+          {processSummary(steps, running, liveElapsed)}
         </span>
         <span className="process-toggle">{open ? "收起" : "展开"}</span>
       </button>

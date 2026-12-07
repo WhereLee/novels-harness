@@ -89,8 +89,30 @@ class DeepReader:
         self.book = book
         self.provider = provider
         self.model = model
+        self.protocol = (
+            os.environ.get("BOOKFRIEND_DEEP_READ_PROTOCOL")
+            or "chat_completions"
+        ).strip().lower()
+        self.utility_extra = (
+            {"thinking": {"type": "disabled"}}
+            if "chat" in self.protocol
+            else {"reasoning": {"effort": "none"}}
+        )
+        self.merge_max_tokens = max(
+            1024,
+            _env_int("BOOKFRIEND_MERGE_MAX_TOKENS", 4096),
+        )
+        self.brief_max_tokens = max(
+            2048,
+            _env_int("BOOKFRIEND_BRIEF_MAX_TOKENS", 8192),
+        )
         self.client_factory = client_factory or (
-            lambda: make_client(provider, model)
+            lambda: make_client(
+                provider,
+                model,
+                protocol=self.protocol,
+                fallback=False,
+            )
         )
         self.concurrency = max(
             1,
@@ -100,11 +122,12 @@ class DeepReader:
         )
         self.merge_budget = max(
             20_000,
-            _env_int("BOOKFRIEND_MERGE_INPUT_CHARS", 120_000),
+            _env_int("BOOKFRIEND_MERGE_INPUT_CHARS", 40_000),
         )
         self.started = time.monotonic()
         self._lock = threading.Lock()
         self._usage_lock = threading.Lock()
+        self._heartbeat_stop = threading.Event()
         self.usage = Usage()
         self.total_chapters = len(book.chapters())
         self.summaries_dir = record.summaries_dir
@@ -122,6 +145,20 @@ class DeepReader:
             progress.setdefault("started_at", _now())
             self.record.progress = progress
             self.record.save()
+
+    def _heartbeat_loop(self) -> None:
+        while not self._heartbeat_stop.wait(10.0):
+            with self._lock:
+                progress = dict(self.record.progress or {})
+                progress["heartbeat_at"] = _now()
+                progress["elapsed_ms"] = int(
+                    (time.monotonic() - self.started) * 1000
+                )
+                self.record.progress = progress
+                try:
+                    self.record.save()
+                except OSError:
+                    pass
 
     def _add_usage(self, response: Any) -> None:
         with self._usage_lock:
@@ -174,6 +211,8 @@ class DeepReader:
                 },
             ],
             temperature=0.2,
+            extra_body=self.utility_extra,
+            on_delta=lambda _text: None,
         )
         self._add_usage(response)
         summary = response.content.strip()
@@ -211,6 +250,41 @@ class DeepReader:
             self._write_json(self._chapter_path(seq), data)
             return data
 
+    @staticmethod
+    def _source_seqs(items: list[dict[str, Any]]) -> list[int]:
+        out: list[int] = []
+        for item in items:
+            if isinstance(item.get("source_seqs"), list):
+                out.extend(
+                    int(seq) for seq in item["source_seqs"]
+                )
+            elif item.get("seq") is not None:
+                out.append(int(item["seq"]))
+        return sorted(set(out))
+
+    def _load_block(
+        self,
+        level: int,
+        index: int,
+        items: list[dict[str, Any]],
+    ) -> dict[str, Any] | None:
+        path = self.blocks_dir / f"L{level}_{index:03d}.json"
+        if not path.is_file():
+            return None
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return None
+        if not isinstance(data, dict) or not str(
+            data.get("summary", "")
+        ).strip():
+            return None
+        expected = self._source_seqs(items)
+        actual = sorted(
+            int(seq) for seq in data.get("source_seqs", [])
+        )
+        return data if expected == actual else None
+
     def _summarize_group(
         self,
         level: int,
@@ -232,6 +306,9 @@ class DeepReader:
                 {"role": "user", "content": body},
             ],
             temperature=0.2,
+            max_tokens=self.merge_max_tokens,
+            extra_body=self.utility_extra,
+            on_delta=lambda _text: None,
         )
         self._add_usage(response)
         summary = response.content.strip()
@@ -243,7 +320,7 @@ class DeepReader:
             "title": f"第 {level} 层段落 {index}",
             "summary": summary,
             "chars": len(summary),
-            "source_seqs": [item["seq"] for item in items],
+            "source_seqs": self._source_seqs(items),
             "created_at": _now(),
         }
         path = self.blocks_dir / f"L{level}_{index:03d}.json"
@@ -271,21 +348,71 @@ class DeepReader:
     ) -> str:
         level = 1
         current = list(items)
-        while sum(len(str(item.get("summary", ""))) for item in current) > self.merge_budget and len(current) > 1:
+        while (
+            sum(len(str(item.get("summary", ""))) for item in current)
+            > self.merge_budget
+            and len(current) > 1
+        ):
             groups = self._group(current)
-            next_items: list[dict[str, Any]] = []
+            self._progress(
+                phase="merge",
+                message="正在合并章节概写",
+                detail=f"第 {level} 层，共 {len(groups)} 组",
+                completed=len(items),
+                total=self.total_chapters,
+            )
+            next_items: list[dict[str, Any] | None] = [None] * len(groups)
+            finished = 0
+            pending: list[tuple[int, list[dict[str, Any]]]] = []
             for index, group in enumerate(groups, 1):
+                existing = self._load_block(level, index, group)
+                if existing is not None:
+                    next_items[index - 1] = existing
+                    finished += 1
+                else:
+                    pending.append((index, group))
+            if finished:
                 self._progress(
                     phase="merge",
                     message="正在合并章节概写",
-                    detail=f"第 {level} 层，第 {index}/{len(groups)} 组",
+                    detail=(
+                        f"第 {level} 层，复用 {finished} 组已完成结果"
+                    ),
                     completed=len(items),
                     total=self.total_chapters,
                 )
-                next_items.append(
-                    self._summarize_group(level, index, group)
-                )
-            current = next_items
+            workers = min(self.concurrency, max(1, len(pending)))
+            if pending:
+                with ThreadPoolExecutor(max_workers=workers) as pool:
+                    futures = {
+                        pool.submit(
+                            self._summarize_group, level, index, group
+                        ): index
+                        for index, group in pending
+                    }
+                    for future in as_completed(futures):
+                        index = futures[future]
+                        try:
+                            next_items[index - 1] = future.result()
+                        except Exception as exc:  # noqa: BLE001
+                            raise RuntimeError(
+                                f"第 {level} 层第 {index} 组合并失败："
+                                f"{type(exc).__name__}: {exc}"
+                            ) from exc
+                        finished += 1
+                        self._progress(
+                            phase="merge",
+                            message="正在合并章节概写",
+                            detail=(
+                                f"第 {level} 层，"
+                                f"{finished}/{len(groups)} 组完成"
+                            ),
+                            completed=len(items),
+                            total=self.total_chapters,
+                        )
+            current = [
+                item for item in next_items if item is not None
+            ]
             level += 1
 
         self._progress(
@@ -310,6 +437,9 @@ class DeepReader:
                 {"role": "user", "content": body},
             ],
             temperature=0.2,
+            max_tokens=self.brief_max_tokens,
+            extra_body=self.utility_extra,
+            on_delta=lambda _text: None,
         )
         self._add_usage(response)
         brief = response.content.strip()
@@ -318,6 +448,19 @@ class DeepReader:
         return brief
 
     def run(self) -> dict[str, Any]:
+        heartbeat = threading.Thread(
+            target=self._heartbeat_loop,
+            name="deep-read-heartbeat",
+            daemon=True,
+        )
+        heartbeat.start()
+        try:
+            return self._run()
+        finally:
+            self._heartbeat_stop.set()
+            heartbeat.join(timeout=1.0)
+
+    def _run(self) -> dict[str, Any]:
         chapters = self.book.chapters()
         total = len(chapters)
         if not total:
@@ -329,6 +472,7 @@ class DeepReader:
             completed=0,
             total=total,
             failed=0,
+            started_at=_now(),
         )
 
         sections = {
@@ -418,6 +562,8 @@ class DeepReader:
                 author=self.record.author,
                 sample=brief,
                 usage=self.usage,
+                stream=True,
+                extra_body=self.utility_extra,
             )
         except Exception:
             profile = BookProfile(

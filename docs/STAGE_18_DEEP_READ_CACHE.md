@@ -41,8 +41,17 @@ ready，进入聊天
 
 ### 分层合并
 
-- `BOOKFRIEND_MERGE_INPUT_CHARS` 只决定“每组合并多少输入”，不是内容截断；
+- `BOOKFRIEND_MERGE_INPUT_CHARS` 只决定“每组合并多少输入”，不是内容截断；默认 40000；
 - 合并后的块保存到 `summaries/blocks/L{level}_{index}.json`；
+- 已完成块按 `source_seqs` 复用，恢复时不会重跑上一层；
+- 合并组并行执行；
+- 深度阅读默认使用 DeepSeek Chat，关闭 thinking；
+  `BOOKFRIEND_DEEP_READ_PROTOCOL=chat_completions`、
+  `BOOKFRIEND_DEEP_READ_MODEL=deepseek-flash`；
+- 章节概写不设输出上限；合并/最终小抄使用内部安全输出上限
+  （`BOOKFRIEND_MERGE_MAX_TOKENS=4096`、`BOOKFRIEND_BRIEF_MAX_TOKENS=8192`），
+  防止单次请求无限生成；
+- 后台心跳线程每 10 秒更新 `heartbeat_at`；
 - 如果全书小抄仍然超模型窗口，再继续分层；
 - 最终 `book_brief.md` 全文保存，不截断。
 
@@ -183,12 +192,55 @@ system prompt 增加：
 
 这不是强制保证，模型仍可能夹英文；但没有做伪造翻译。
 
-## 7. 验证
+## 7. 卡住复盘与恢复
+
+第一次整本阅读在合并阶段停住，进度为：
+
+```text
+phase = merge
+detail = 第 1 层，第 2/4 组
+41/41 章概写完成
+heartbeat 约 13 分钟没有更新
+```
+
+定位结果：
+
+- 41 章概写已全部写盘，没有丢失；
+- 第 1 层合并块已生成 12 个；
+- 原合并组约 11–12 万字符，单次请求过大；
+- 合并是串行的，一组慢会阻塞全部；
+- 合并调用期间没有独立心跳，只有调用前更新一次进度；
+- 输出没有上限，模型可能长时间生成，看起来像彻底卡死。
+
+修复：
+
+- 合并输入默认降到 4 万字符；
+- 合并组并行，已完成块按 `source_seqs` 复用；
+- 增加独立心跳线程；
+- 概写/合并/小抄改成流式调用；
+- 深度阅读工具调用改用 DeepSeek Chat，关闭 thinking；
+- 合并输出 4096 token、最终小抄 8192 token 的内部安全上限；
+- 章节概写本身仍不设字数上限。
+
+实测同一 3.5 万字符组：
+
+- MiMo：63 秒，且顶到 4096 输出上限；
+- DeepSeek：14.9 秒。
+
+恢复结果：
+
+- 复用 12 个第 1 层块；
+- 第 2 层 4 组约 40 秒完成；
+- 全书小抄 + 档案生成完成；
+- 恢复总耗时 63.6 秒；
+- `status = ready`，`book_brief.md` 21,891 字节。
+
+## 8. 验证
 
 ### 单测 / 构建
 
-- `97 passed`
-- 前端构建通过：JS 251.54 kB / gzip 79.04 kB
+- `98 passed`
+- 前端构建通过：JS 251.79 kB / gzip 79.11 kB
 
 ### 真实阅读
 
@@ -203,6 +255,8 @@ system prompt 增加：
 - 聊天：首个过程区 42ms，默认展开，reasoning 可见；
 - 心跳：过程标题出现 `在翻书 · 2s`；
 - 完成：折叠为 `5 步 · 14.4s`，点击可展开；
+- 恢复后的《射雕》实聊：首个过程区 45ms，`在翻书 · 1s`，
+  折叠为 `8 步 · 44.8s`，展开正常，console error 0；
 - 刷新：过程仍在，可展开；
 - 停止：过程保持展开；
 - 模拟错误：过程保持展开，错误条可重试；
@@ -210,7 +264,7 @@ system prompt 增加：
 - console error / page error：0；
 - Lighthouse：Performance / Accessibility / Best Practices / SEO 均 100。
 
-## 8. 边界
+## 9. 边界
 
 - 超长单章的分块阅读尚未做；当前按“整章一次”处理；
 - 已有旧书不会自动重读，需要重新上传才会走新流程；

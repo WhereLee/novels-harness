@@ -184,6 +184,21 @@ def _profile_task(record: BookRecord) -> None:
             record.save()
             return
         book = record.book(library.root)
+        deep_model = model
+        deep_provider = provider
+        deep_alias = os.environ.get(
+            "BOOKFRIEND_DEEP_READ_MODEL", "deepseek-flash"
+        )
+        try:
+            candidate_model = get_model(deep_alias)
+            candidate_provider = get_provider_config(
+                candidate_model.provider
+            )
+            if candidate_provider.api_key:
+                deep_model = candidate_model
+                deep_provider = candidate_provider
+        except (KeyError, ValueError):
+            pass
         record.status = "deep_reading"
         record.error = ""
         record.progress = {
@@ -198,8 +213,8 @@ def _profile_task(record: BookRecord) -> None:
         run_deep_read(
             record,
             book,
-            provider=provider,
-            model=model,
+            provider=deep_provider,
+            model=deep_model,
         )
     except Exception as exc:  # background job must not crash the server
         record.status = "ready"

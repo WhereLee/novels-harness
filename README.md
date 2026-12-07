@@ -38,7 +38,11 @@ BOOKFRIEND_MAX_TOOL_CALLS=60
 BOOKFRIEND_TIME_BUDGET_S=900
 BOOKFRIEND_COMPACT_AT_CHARS=180000
 BOOKFRIEND_DEEP_READ_CONCURRENCY=6
-BOOKFRIEND_MERGE_INPUT_CHARS=120000
+BOOKFRIEND_DEEP_READ_PROTOCOL=chat_completions
+BOOKFRIEND_DEEP_READ_MODEL=deepseek-flash
+BOOKFRIEND_MERGE_INPUT_CHARS=40000
+BOOKFRIEND_MERGE_MAX_TOKENS=4096
+BOOKFRIEND_BRIEF_MAX_TOKENS=8192
 BOOKFRIEND_SEARCH_MAX_HITS=60
 BOOKFRIEND_READ_MAX_LINES=1000
 BOOKFRIEND_READ_MAX_CHARS=200000
@@ -88,6 +92,7 @@ data/library/<book_id>/
 - 主 Agent：工具循环、上下文压缩、流式输出、错误重试。
 - 整本书阅读：上传后逐章并行概写，断点续跑，分层合并成
   `book_brief.md`；生成期间前端显示章节进度、阶段和心跳。
+  深度阅读默认用 DeepSeek Chat 做工具性概写/合并，聊天仍默认 Responses。
 - 稳定前缀缓存：固定规则 → 全书小抄 → 阅读档案 → 历史；
   usage 记录 `cached_tokens` / `cache_miss_tokens`。
 - 协议：默认 OpenAI Responses（无状态 `input` + `function_call_output`），

@@ -508,6 +508,8 @@ def build_profile(
     author: str = "",
     usage: Usage | None = None,
     sample: str | None = None,
+    stream: bool = False,
+    extra_body: dict[str, Any] | None = None,
 ) -> BookProfile:
     if sample is None:
         sample = _sample_text(book)
@@ -531,6 +533,12 @@ def build_profile(
                 {"role": "user", "content": prompt},
             ],
             temperature=0.2,
+            extra_body=extra_body,
+            **(
+                {"on_delta": lambda _text: None}
+                if stream
+                else {}
+            ),
         )
         if usage is not None:
             usage.add(response)

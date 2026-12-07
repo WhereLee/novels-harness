@@ -40,8 +40,14 @@ def response(content: str) -> LLMResponse:
 
 
 class FakeClient:
-    def __init__(self, *, fail_chapter: str | None = None):
+    def __init__(
+        self,
+        *,
+        fail_chapter: str | None = None,
+        summary_repeat: int = 300,
+    ):
         self.fail_chapter = fail_chapter
+        self.summary_repeat = summary_repeat
         self.chapter_calls = 0
         self.merge_calls = 0
         self.brief_calls = 0
@@ -54,7 +60,9 @@ class FakeClient:
             self.chapter_calls += 1
             if self.fail_chapter and self.fail_chapter in user:
                 raise RuntimeError("chapter boom")
-            return response("这一章的情节概写。" * 300)
+            return response(
+                "这一章的情节概写。" * self.summary_repeat
+            )
         if "整书阅读整理员" in system:
             self.merge_calls += 1
             return response("合并后的段落概写。")
@@ -161,6 +169,38 @@ def test_deep_read_resumes_without_repeating_chapter_calls(
     ).run()
 
     assert second.chapter_calls == 0
+    assert second.brief_calls == 1
+
+
+def test_deep_read_reuses_finished_merge_blocks(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    monkeypatch.setenv("BOOKFRIEND_MERGE_INPUT_CHARS", "20000")
+    record, book = make_book(tmp_path)
+    first = FakeClient(summary_repeat=900)
+    DeepReader(
+        record,
+        book,
+        provider=provider(),
+        model=model(),
+        client_factory=lambda: first,
+        concurrency=2,
+    ).run()
+    assert first.merge_calls > 0
+
+    second = FakeClient(summary_repeat=900)
+    DeepReader(
+        record,
+        book,
+        provider=provider(),
+        model=model(),
+        client_factory=lambda: second,
+        concurrency=2,
+    ).run()
+
+    assert second.chapter_calls == 0
+    assert second.merge_calls == 0
     assert second.brief_calls == 1
 
 
