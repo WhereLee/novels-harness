@@ -8,23 +8,12 @@ from fastapi.testclient import TestClient
 
 from bookfriend.agent import QuestionResult
 from bookfriend.library import Library
-from bookfriend.profile import BookProfile, save_profile
 from bookfriend import server
 
 
 def make_client(tmp_path: Path, monkeypatch: Any) -> TestClient:
     monkeypatch.setattr(server, "library", Library(tmp_path / "library"))
     server.LIBRARY_ROOT = tmp_path / "library"
-
-    def fake_profile(record: Any) -> None:
-        save_profile(
-            record.profile_path,
-            BookProfile(title=record.title, confidence="low"),
-        )
-        record.status = "ready"
-        record.save()
-
-    monkeypatch.setattr(server, "_profile_task", fake_profile)
     return TestClient(server.app)
 
 

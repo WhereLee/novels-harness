@@ -231,9 +231,7 @@ export default function LibraryView({
                       ? "可聊"
                       : book.status === "error"
                         ? "有问题"
-                        : book.status === "deep_reading"
-                          ? "深度阅读"
-                          : "在读"}
+                        : "在读"}
                   </span>
                 </button>
               ))}

@@ -128,7 +128,6 @@ class BookFriendAgent:
         compact_keep_chars: int = 90_000,
         client: Any | None = None,
         book_title: str | None = None,
-        book_brief: str = "",
         profile: BookProfile | None = None,
         memory_root: Path | None = None,
         profile_update: Callable[[str, str, str], dict[str, Any]] | None = None,
@@ -138,7 +137,6 @@ class BookFriendAgent:
     ):
         self.book = book
         self.book_title = book_title or getattr(book, "title", None) or book.name
-        self.book_brief = book_brief
         self.profile = profile
         self.memory_root = memory_root
         self.profile_update = profile_update
@@ -232,7 +230,6 @@ class BookFriendAgent:
             else build_system_prompt(
                 self.book_title,
                 self.profile.summary() if self.profile else "",
-                self.book_brief,
             )
         )
         messages: list[dict[str, Any]] = [

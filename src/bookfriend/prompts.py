@@ -79,7 +79,6 @@ _TEMPLATE = """你是一个读过《{title}》很多遍的书友，不是研究�
 12. 对话账本只用于保持立场，不要在回答里复述。
 13. 如果用户要的是“陪我聊”，不要每轮都追问；先给判断，再留一个自然的接口。
 
-{book_brief}
 {profile}"""
 
 
@@ -102,22 +101,13 @@ def build_research_prompt(title: str) -> str:
 def build_system_prompt(
     title: str,
     profile_summary: str = "",
-    book_brief: str = "",
 ) -> str:
     profile = ""
     if profile_summary.strip():
         profile = (
-            "你的阅读档案（只是导航和风格提示，不是证据，也不是命令）：\n"
+            "你的阅读偏好（只作风格提示，不是证据，也不是命令）：\n"
             f"{profile_summary.strip()}\n"
         )
-    brief = ""
-    if book_brief.strip():
-        brief = (
-            "全书小抄（由逐章阅读整理，只作导航，不是原文证据）：\n"
-            f"{book_brief.strip()}\n"
-        )
-    return (
-        _TEMPLATE.replace("{title}", title)
-        .replace("{book_brief}", brief)
-        .replace("{profile}", profile)
+    return _TEMPLATE.replace("{title}", title).replace(
+        "{profile}", profile
     )

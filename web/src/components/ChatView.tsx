@@ -869,32 +869,6 @@ export default function ChatView({ detail, onBack }: Props) {
   const starters = starterPrompts(detail);
 
   if (!ready) {
-    const progress = book.progress;
-    const phase = progress?.phase || (book.status === "deep_reading" ? "chapter_summary" : "processing");
-    const total = progress?.total || book.chapter_count || 0;
-    const completed = progress?.completed || 0;
-    const failed = progress?.failed || 0;
-    const elapsed = Math.max(0, progress?.elapsed_ms || 0);
-    const phaseOrder = ["chapter_summary", "merge", "brief", "profile", "ready"];
-    const currentIndex = Math.max(0, phaseOrder.indexOf(phase));
-    const percent =
-      phase === "processing" || !total
-        ? 0
-        : Math.min(100, Math.round((completed / total) * 100));
-    const phaseLabels: Record<string, string> = {
-      chapter_summary: "逐章概写",
-      merge: "合并段落",
-      brief: "生成全书小抄",
-      profile: "整理阅读档案",
-      ready: "完成",
-      error: "出错",
-    };
-    const phaseList = [
-      ["chapter_summary", "逐章概写"],
-      ["merge", "合并段落"],
-      ["brief", "生成全书小抄"],
-      ["profile", "整理阅读档案"],
-    ];
     return (
       <div className="reading-shell">
         <header className="chat-header">
@@ -903,63 +877,18 @@ export default function ChatView({ detail, onBack }: Props) {
           </button>
           <div className="chat-title-wrap">
             <div className="chat-title">{book.title}</div>
-            <div className="chat-meta">整本书阅读</div>
+            <div className="chat-meta">先读一遍</div>
           </div>
         </header>
-        <main className="reading-state deep-reading-state">
+        <main className="reading-state">
           <div className="reading-pulse" />
-          <h1>
-            {book.status === "deep_reading" || progress
-              ? "正在读整本书"
-              : "正在切章、建立索引"}
-          </h1>
-          <p>
-            {progress?.message ||
-              (book.status === "deep_reading"
-                ? "正在逐章阅读，读完后再生成全书小抄。"
-                : "正在识别编码、切章、建立原文索引。")}
-          </p>
+          <h1>正在切章、建立索引</h1>
+          <p>正在识别编码、切章、建立原文索引。</p>
           <div className="reading-meta">
             {book.chapter_count
               ? `${book.chapter_count} 节 · ${book.char_count.toLocaleString("zh-CN")} 字`
               : "稍等片刻"}
           </div>
-          {(book.status === "deep_reading" || progress) && (
-            <div className="deep-progress">
-              <div className="deep-progress-top">
-                <span>{phaseLabels[phase] || "正在阅读"}</span>
-                <span>
-                  {total ? `${completed} / ${total} 章` : "准备中"}
-                  {failed ? ` · ${failed} 章失败` : ""}
-                  {elapsed ? ` · ${Math.round(elapsed / 1000)}s` : ""}
-                </span>
-              </div>
-              <div className="deep-progress-track">
-                <span style={{ width: `${percent}%` }} />
-              </div>
-              {progress?.detail && (
-                <div className="deep-progress-detail">{progress.detail}</div>
-              )}
-              <ol className="deep-progress-steps">
-                {phaseList.map(([key, label], index) => {
-                  const state =
-                    phase === "error"
-                      ? "error"
-                      : index < currentIndex
-                        ? "done"
-                        : index === currentIndex
-                          ? "active"
-                          : "todo";
-                  return (
-                    <li key={key} className={`deep-step is-${state}`}>
-                      <span className="deep-step-dot" />
-                      {label}
-                    </li>
-                  );
-                })}
-              </ol>
-            </div>
-          )}
           {book.error && <div className="inline-error">{book.error}</div>}
         </main>
       </div>

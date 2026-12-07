@@ -35,7 +35,6 @@ class BookRecord:
     created_at: str = field(default_factory=_now)
     updated_at: str = field(default_factory=_now)
     profile_version: int = 0
-    progress: dict[str, Any] = field(default_factory=dict)
 
     @property
     def root(self) -> Path:
@@ -60,14 +59,6 @@ class BookRecord:
     @property
     def sessions_dir(self) -> Path:
         return self.root / "sessions"
-
-    @property
-    def summaries_dir(self) -> Path:
-        return self.root / "summaries"
-
-    @property
-    def book_brief_path(self) -> Path:
-        return self.root / "book_brief.md"
 
     @property
     def book_json_path(self) -> Path:
@@ -108,7 +99,6 @@ class BookRecord:
             "created_at",
             "updated_at",
             "profile_version",
-            "progress",
         }
         record = cls(
             **{key: value for key, value in data.items() if key in allowed}

@@ -29,15 +29,13 @@ def test_prompt_uses_book_title_without_legacy_names() -> None:
     assert "黄药师" not in prompt
 
 
-def test_system_prompt_keeps_stable_rules_before_book_brief() -> None:
+def test_system_prompt_keeps_rules_before_reading_preferences() -> None:
     prompt = build_system_prompt(
         "测试小说",
-        "人物：张三",
-        "全书小抄：张三离开了房间。",
+        "偏好：先给判断，再展开。",
     )
 
-    assert prompt.index("写法：") < prompt.index("全书小抄")
-    assert prompt.index("全书小抄") < prompt.index("你的阅读档案")
+    assert prompt.index("写法：") < prompt.index("你的阅读偏好")
     assert "我接受一半" in prompt
     assert "reasoning 也用中文" in prompt
 

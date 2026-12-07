@@ -194,7 +194,7 @@ def write_book(
     (memory / "characters.json").write_text("[]\n", encoding="utf-8")
     (memory / "scenes.json").write_text("[]\n", encoding="utf-8")
 
-    record.status = "profiling"
+    record.status = "ready"
     record.chapter_count = len(sections)
     record.char_count = total_chars
     record.save()

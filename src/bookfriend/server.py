@@ -7,11 +7,10 @@ import queue
 import threading
 import time
 import traceback
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -23,7 +22,6 @@ from novel_harness.config import (
     get_provider_config,
 )
 from .agent import BookFriendAgent, QuestionResult
-from .deep_read import run_deep_read
 from .ingest import ingest_bytes
 from .library import BookRecord, Library
 from .profile import (
@@ -138,12 +136,6 @@ def _make_agent(record: BookRecord) -> BookFriendAgent:
         raise RuntimeError("未配置模型 API key")
     book = record.book(library.root)
     profile = load_profile(record.profile_path)
-    brief = ""
-    if record.book_brief_path.is_file():
-        try:
-            brief = record.book_brief_path.read_text(encoding="utf-8")
-        except OSError:
-            brief = ""
     max_tokens = _env_int("BOOKFRIEND_MAX_OUTPUT_TOKENS", 0) or None
     return BookFriendAgent(
         book,
@@ -157,89 +149,10 @@ def _make_agent(record: BookRecord) -> BookFriendAgent:
         compact_at_chars=_env_int("BOOKFRIEND_COMPACT_AT_CHARS", 180_000),
         compact_keep_chars=_env_int("BOOKFRIEND_COMPACT_KEEP_CHARS", 90_000),
         book_title=record.title,
-        book_brief=brief,
         profile=profile,
         memory_root=record.memory_root,
         profile_update=_profile_updater(record),
     )
-
-
-def _profile_task(record: BookRecord) -> None:
-    try:
-        model = get_model(MODEL_ALIAS)
-        provider = get_provider_config(model.provider)
-        if not provider.api_key:
-            profile = BookProfile(title=record.title, author=record.author)
-            save_profile(record.profile_path, profile)
-            record.status = "ready"
-            record.profile_version = profile.version
-            record.error = "未配置模型 API key，使用通用阅读模式"
-            record.progress = {
-                "phase": "ready",
-                "message": "未配置模型，使用通用阅读模式",
-                "completed": 0,
-                "total": record.chapter_count,
-                "failed": 0,
-            }
-            record.save()
-            return
-        book = record.book(library.root)
-        deep_model = model
-        deep_provider = provider
-        deep_alias = os.environ.get(
-            "BOOKFRIEND_DEEP_READ_MODEL", "deepseek-flash"
-        )
-        try:
-            candidate_model = get_model(deep_alias)
-            candidate_provider = get_provider_config(
-                candidate_model.provider
-            )
-            if candidate_provider.api_key:
-                deep_model = candidate_model
-                deep_provider = candidate_provider
-        except (KeyError, ValueError):
-            pass
-        record.status = "deep_reading"
-        record.error = ""
-        record.progress = {
-            "phase": "chapter_summary",
-            "message": "准备开始全书阅读",
-            "detail": f"{record.chapter_count} 章",
-            "completed": 0,
-            "total": record.chapter_count,
-            "failed": 0,
-        }
-        record.save()
-        run_deep_read(
-            record,
-            book,
-            provider=deep_provider,
-            model=deep_model,
-        )
-    except Exception as exc:  # background job must not crash the server
-        record.status = "ready"
-        record.error = (
-            f"整本书阅读失败：{type(exc).__name__}: {exc}"
-        )[:300]
-        profile = BookProfile(
-            title=record.title,
-            author=record.author,
-            confidence="low",
-            overlay="全书阅读失败；当前先用通用阅读模式，具体事实仍需回原文。",
-        )
-        try:
-            save_profile(record.profile_path, profile)
-            record.profile_version = profile.version
-        except OSError:
-            pass
-        record.progress = {
-            **(record.progress or {}),
-            "phase": "error",
-            "message": "全书阅读失败",
-            "detail": record.error,
-            "heartbeat_at": datetime.now(timezone.utc).isoformat(),
-        }
-    record.save()
 
 
 def _last_answer(store: Any) -> str:
@@ -411,7 +324,6 @@ def list_books() -> list[dict[str, Any]]:
 
 @app.post("/api/books")
 async def create_book(
-    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     title: str = Form(""),
     author: str = Form(""),
@@ -438,7 +350,6 @@ async def create_book(
             status_code=500,
             detail="读入这本书时出错了；文件没有丢，可以重试或换一个编码。",
         ) from exc
-    background_tasks.add_task(_profile_task, record)
     return record.to_dict()
 
 
