@@ -3,6 +3,8 @@ import type {
   BookRecord,
   CancelledPayload,
   Citation,
+  CompactResult,
+  ContextInfo,
   DonePayload,
   ErrorPayload,
   Health,
@@ -91,6 +93,22 @@ export async function getSession(sessionId: string): Promise<SessionDetail> {
 
 export async function cancelSession(sessionId: string): Promise<void> {
   await fetch(`/api/sessions/${sessionId}/cancel`, { method: "POST" });
+}
+
+export async function getSessionContext(
+  sessionId: string,
+): Promise<ContextInfo> {
+  return readJson<ContextInfo>(
+    await fetch(`/api/sessions/${sessionId}/context`),
+  );
+}
+
+export async function compactSession(
+  sessionId: string,
+): Promise<CompactResult> {
+  return readJson<CompactResult>(
+    await fetch(`/api/sessions/${sessionId}/compact`, { method: "POST" }),
+  );
 }
 
 export async function readChapter(

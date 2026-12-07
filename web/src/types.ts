@@ -5,6 +5,57 @@ export type Health = {
   api_key_configured?: boolean;
   web_built?: boolean;
   library: string;
+  context?: ContextBudget;
+  max_output_tokens?: number;
+};
+
+export type ContextBudget = {
+  context_tokens: number;
+  output_reserve_tokens: number;
+  compact_at_tokens: number;
+  keep_recent_tokens: number;
+  tool_result_tokens: number;
+  compaction_summary_tokens: number;
+};
+
+export type CompactionInfo = {
+  ts?: string;
+  before_tokens?: number;
+  after_tokens?: number;
+  covered_turns?: number;
+  kept_messages?: number;
+  dropped_messages?: number;
+  summary?: string;
+  summary_chars?: number;
+  mode?: string;
+  manual?: boolean;
+};
+
+export type ContextInfo = {
+  tokens: number;
+  raw_tokens?: number;
+  calibration?: number;
+  messages: number;
+  system_chars?: number;
+  turns: number;
+  message_count: number;
+  budget: ContextBudget;
+  last_compaction: CompactionInfo | null;
+};
+
+export type CompactResult = {
+  compacted: boolean;
+  reason?: string;
+  before_tokens: number;
+  after_tokens: number;
+  covered_turns?: number;
+  kept_messages?: number;
+  dropped_messages?: number;
+  summary?: string;
+  summary_chars?: number;
+  mode?: string;
+  created_at?: string;
+  budget?: ContextBudget;
 };
 
 export type BookRecord = {

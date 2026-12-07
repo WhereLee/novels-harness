@@ -22,6 +22,7 @@ from novel_harness.config import (
     get_provider_config,
 )
 from .agent import BookFriendAgent, QuestionResult
+from .context import ContextBudget
 from .ingest import ingest_bytes
 from .library import BookRecord, Library
 from .profile import (
@@ -74,6 +75,21 @@ app.add_middleware(
 )
 library = Library(LIBRARY_ROOT)
 _cancel_events: dict[str, threading.Event] = {}
+_active_sessions: set[str] = set()
+_active_lock = threading.Lock()
+
+
+def _begin_session_work(session_id: str) -> bool:
+    with _active_lock:
+        if session_id in _active_sessions:
+            return False
+        _active_sessions.add(session_id)
+        return True
+
+
+def _end_session_work(session_id: str) -> None:
+    with _active_lock:
+        _active_sessions.discard(session_id)
 
 
 class ChatIn(BaseModel):
@@ -129,7 +145,11 @@ def _profile_updater(
     return update
 
 
-def _make_agent(record: BookRecord) -> BookFriendAgent:
+def _make_agent(
+    record: BookRecord,
+    *,
+    token_calibration: float = 1.0,
+) -> BookFriendAgent:
     model = get_model(MODEL_ALIAS)
     provider = get_provider_config(model.provider)
     if not provider.api_key:
@@ -146,8 +166,8 @@ def _make_agent(record: BookRecord) -> BookFriendAgent:
         time_budget_s=_env_float("BOOKFRIEND_TIME_BUDGET_S", 900.0),
         max_tokens=max_tokens,
         temperature=float(os.environ.get("BOOKFRIEND_TEMPERATURE", "0.5")),
-        compact_at_chars=_env_int("BOOKFRIEND_COMPACT_AT_CHARS", 180_000),
-        compact_keep_chars=_env_int("BOOKFRIEND_COMPACT_KEEP_CHARS", 90_000),
+        budget=ContextBudget.from_env(),
+        token_calibration=token_calibration,
         book_title=record.title,
         profile=profile,
         memory_root=record.memory_root,
@@ -295,6 +315,8 @@ def health() -> dict[str, Any]:
         "api_key_configured": bool(provider.api_key),
         "web_built": _WEB_DIST.is_dir(),
         "library": str(LIBRARY_ROOT),
+        "context": ContextBudget.from_env().to_dict(),
+        "max_output_tokens": provider.max_output_tokens,
     }
 
 
@@ -425,6 +447,129 @@ def get_session(session_id: str) -> dict[str, Any]:
     }
 
 
+@app.get("/api/sessions/{session_id}/context")
+def get_session_context(session_id: str) -> dict[str, Any]:
+    record, meta, manager = _session_or_404(session_id)
+    store = manager.store(meta)
+    history = store.messages()
+    agent = _make_agent(
+        record,
+        token_calibration=store.token_calibration(),
+    )
+    snapshot = agent.context_snapshot(history)
+    last = store.last_compaction()
+    compaction = (
+        {
+            key: last.get(key)
+            for key in (
+                "ts",
+                "before_tokens",
+                "after_tokens",
+                "covered_turns",
+                "kept_messages",
+                "dropped_messages",
+                "summary",
+                "summary_chars",
+                "mode",
+                "manual",
+            )
+        }
+        if last
+        else None
+    )
+    return {
+        **snapshot,
+        "turns": len(store.turns()),
+        "message_count": len(history),
+        "last_compaction": compaction,
+    }
+
+
+@app.post("/api/sessions/{session_id}/compact")
+def compact_session(session_id: str) -> dict[str, Any]:
+    record, meta, manager = _session_or_404(session_id)
+    if not _begin_session_work(session_id):
+        raise HTTPException(status_code=409, detail="这个会话正在处理中")
+    try:
+        store = manager.store(meta)
+        history = store.messages()
+        if not history:
+            return {
+                "compacted": False,
+                "reason": "这个会话还没有可压缩的对话",
+                "before_tokens": 0,
+                "after_tokens": 0,
+            }
+        agent = _make_agent(
+            record,
+            token_calibration=store.token_calibration(),
+        )
+        before = agent.context_snapshot(history)
+        compacted, compaction, usage = agent.compact_history(
+            history,
+            force=True,
+        )
+        if not compaction:
+            after = agent.context_snapshot(compacted)
+            return {
+                "compacted": False,
+                "reason": "最近对话还在保留预算内，没有更早内容可压",
+                "before_tokens": before["tokens"],
+                "after_tokens": after["tokens"],
+                "budget": before["budget"],
+            }
+        if compaction["after_tokens"] >= compaction["before_tokens"]:
+            return {
+                "compacted": False,
+                "reason": "这段对话压不出更短的摘要，保留原样",
+                "before_tokens": compaction["before_tokens"],
+                "after_tokens": compaction["after_tokens"],
+                "budget": before["budget"],
+            }
+        saved = store.append_compaction(
+            {
+                "manual": True,
+                "history": compacted,
+                "before_tokens": compaction["before_tokens"],
+                "after_tokens": compaction["after_tokens"],
+                "covered_turns": compaction.get("covered_turns", 0),
+                "kept_messages": compaction.get("kept_messages", 0),
+                "dropped_messages": compaction.get("dropped_messages", 0),
+                "summary": compaction["summary"],
+                "summary_chars": compaction.get("summary_chars", 0),
+                "mode": compaction.get("mode", ""),
+                "model": MODEL_ALIAS,
+                "usage": usage,
+                "error": compaction.get("error", ""),
+            }
+        )
+        manager.save(meta)
+        return {
+            "compacted": True,
+            "before_tokens": compaction["before_tokens"],
+            "after_tokens": compaction["after_tokens"],
+            "covered_turns": compaction.get("covered_turns", 0),
+            "kept_messages": compaction.get("kept_messages", 0),
+            "dropped_messages": compaction.get("dropped_messages", 0),
+            "summary": compaction["summary"],
+            "summary_chars": compaction.get("summary_chars", 0),
+            "mode": compaction.get("mode", ""),
+            "created_at": saved.get("ts", ""),
+            "usage": usage,
+            "budget": before["budget"],
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001 - return a readable UI error
+        traceback.print_exc()
+        raise HTTPException(
+            status_code=500,
+            detail=f"压缩失败：{type(exc).__name__}: {exc}"[:300],
+        ) from exc
+    finally:
+        _end_session_work(session_id)
+
+
 @app.delete("/api/sessions/{session_id}")
 def delete_session(session_id: str) -> dict[str, Any]:
     record, meta, manager = _session_or_404(session_id)
@@ -444,6 +589,8 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
     text = payload.text.strip()
     if not text:
         raise HTTPException(status_code=400, detail="消息不能为空")
+    if not _begin_session_work(session_id):
+        raise HTTPException(status_code=409, detail="这个会话正在处理中")
     store = manager.store(meta)
     cancel_event = _cancel_events.setdefault(
         session_id,
@@ -489,7 +636,10 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
             )
             if meta.pending_ask:
                 state["pending_ask"] = meta.pending_ask
-            agent = _make_agent(record)
+            agent = _make_agent(
+                record,
+                token_calibration=store.token_calibration(),
+            )
             agent_meta["protocol"] = getattr(agent, "protocol", "")
             result = agent.run_question(
                 text,
@@ -564,6 +714,7 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
                 )
             )
         finally:
+            _end_session_work(session_id)
             events.put(("end", None))
 
     threading.Thread(target=worker, daemon=True).start()

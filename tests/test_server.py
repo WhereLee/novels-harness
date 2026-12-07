@@ -7,6 +7,7 @@ from typing import Any
 from fastapi.testclient import TestClient
 
 from bookfriend.agent import QuestionResult
+from bookfriend.context import ContextBudget
 from bookfriend.library import Library
 from bookfriend import server
 
@@ -125,7 +126,9 @@ def test_session_and_chat_stream(
                 ],
             )
 
-    monkeypatch.setattr(server, "_make_agent", lambda record: FakeAgent())
+    monkeypatch.setattr(
+        server, "_make_agent", lambda record, **kwargs: FakeAgent()
+    )
 
     response = client.post(
         f"/api/sessions/{session['id']}/messages",
@@ -204,7 +207,9 @@ def test_chat_stream_emits_reasoning_and_process_and_persists(
             )
 
     monkeypatch.setattr(
-        server, "_make_agent", lambda record: ProcessAgent()
+        server,
+        "_make_agent",
+        lambda record, **kwargs: ProcessAgent(),
     )
 
     response = client.post(
@@ -261,7 +266,9 @@ def test_failed_turn_persists_process_for_refresh(
             raise RuntimeError("断流")
 
     monkeypatch.setattr(
-        server, "_make_agent", lambda record: ExplodingAgent()
+        server,
+        "_make_agent",
+        lambda record, **kwargs: ExplodingAgent(),
     )
 
     response = client.post(
@@ -310,7 +317,9 @@ def test_ask_result_is_exposed(
                 },
             )
 
-    monkeypatch.setattr(server, "_make_agent", lambda record: AskAgent())
+    monkeypatch.setattr(
+        server, "_make_agent", lambda record, **kwargs: AskAgent()
+    )
 
     response = client.post(
         f"/api/sessions/{session['id']}/messages",
@@ -323,3 +332,106 @@ def test_ask_result_is_exposed(
     assert session_data["pending_ask"]["question"] == "你读到哪了？"
     assert session_data["messages"][-1]["role"] == "assistant"
     assert session_data["messages"][-1]["content"] == "你读到哪了？"
+
+
+def test_manual_compaction_persists_history(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    book = upload_book(client)
+    session = client.post(
+        f"/api/books/{book['id']}/sessions"
+    ).json()
+    record = server.library.get(book["id"])
+    assert record is not None
+    manager = server.SessionManager(record)
+    meta = manager.get(session["id"])
+    assert meta is not None
+    store = manager.store(meta)
+    store.append(
+        QuestionResult(
+            question="旧问题",
+            answer="旧回答",
+            status="ok",
+            elapsed_ms=1,
+            usage={},
+            history=[
+                {"role": "user", "content": "旧问题"},
+                {"role": "assistant", "content": "旧回答"},
+            ],
+        )
+    )
+
+    class CompactAgent:
+        def context_snapshot(
+            self,
+            history: list[dict[str, Any]],
+        ) -> dict[str, Any]:
+            return {
+                "tokens": 1000,
+                "raw_tokens": 900.0,
+                "calibration": 1.0,
+                "messages": len(history),
+                "system_chars": 10,
+                "budget": ContextBudget().to_dict(),
+            }
+
+        def compact_history(
+            self,
+            history: list[dict[str, Any]],
+            *,
+            force: bool = True,
+        ) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, int]]:
+            compacted = [
+                {
+                    "role": "system",
+                    "content": (
+                        "[早期对话摘要，手动压缩；具体原文可用工具重查]\n"
+                        "旧对话摘要"
+                    ),
+                },
+                {"role": "user", "content": "最近问题"},
+            ]
+            return (
+                compacted,
+                {
+                    "before_tokens": 1000,
+                    "after_tokens": 100,
+                    "covered_turns": 1,
+                    "kept_messages": 1,
+                    "dropped_messages": 2,
+                    "summary": "旧对话摘要",
+                    "summary_chars": 5,
+                    "mode": "model",
+                    "error": "",
+                },
+                {
+                    "prompt_tokens": 500,
+                    "completion_tokens": 50,
+                    "llm_calls": 1,
+                },
+            )
+
+    monkeypatch.setattr(
+        server,
+        "_make_agent",
+        lambda record, **kwargs: CompactAgent(),
+    )
+
+    response = client.post(f"/api/sessions/{session['id']}/compact")
+
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["compacted"] is True
+    assert data["before_tokens"] == 1000
+    assert data["after_tokens"] == 100
+    assert data["summary"] == "旧对话摘要"
+    assert store.last_compaction() is not None
+
+    session_data = client.get(f"/api/sessions/{session['id']}").json()
+    assert session_data["messages"][0]["content"].startswith("[早期对话摘要")
+    assert session_data["messages"][-1] == {
+        "role": "user",
+        "content": "最近问题",
+    }

@@ -1,8 +1,10 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import {
   cancelSession,
+  compactSession,
   createSession,
   getSession,
+  getSessionContext,
   listSessions,
   readChapter,
   streamMessage,
@@ -12,6 +14,7 @@ import type {
   BookDetail,
   ChatMessage,
   Citation,
+  ContextInfo,
   ProcessStep,
   SessionMeta,
 } from "../types";
@@ -34,6 +37,13 @@ function uniqueCitations(citations: Citation[] | undefined): Citation[] {
     seen.add(key);
     return true;
   });
+}
+
+function formatTokens(value?: number): string {
+  if (typeof value !== "number" || Number.isNaN(value)) return "—";
+  if (value >= 100_000) return `${Math.round(value / 1000)}K`;
+  if (value >= 10_000) return `${(value / 1000).toFixed(1)}K`;
+  return value.toLocaleString("zh-CN");
 }
 
 function confidenceLabel(value?: string): string {
@@ -448,6 +458,13 @@ export default function ChatView({ detail, onBack }: Props) {
     null,
   );
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [contextInfo, setContextInfo] = useState<ContextInfo | null>(null);
+  const [contextOpen, setContextOpen] = useState(false);
+  const [compacting, setCompacting] = useState(false);
+  const [confirmCompact, setConfirmCompact] = useState(false);
+  const [compactNotice, setCompactNotice] = useState("");
+  const [contextError, setContextError] = useState("");
+  const [followScroll, setFollowScroll] = useState(true);
   const abortRef = useRef<AbortController | null>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -465,9 +482,22 @@ export default function ChatView({ detail, onBack }: Props) {
     askBefore: Ask | null;
   } | null>(null);
 
+  const refreshContext = useCallback(async (sessionId: string) => {
+    try {
+      setContextInfo(await getSessionContext(sessionId));
+    } catch {
+      setContextInfo(null);
+    }
+  }, []);
+
   const loadSession = useCallback(async (sessionId: string) => {
     const data = await getSession(sessionId);
     setActiveSession(data.session);
+    setFollowScroll(true);
+    setContextOpen(false);
+    setConfirmCompact(false);
+    setCompactNotice("");
+    setContextError("");
     const turns = data.turns ?? [];
     if (turns.length > 0) {
       const mapped: ChatMessage[] = [];
@@ -530,7 +560,8 @@ export default function ChatView({ detail, onBack }: Props) {
     setPendingAsk(data.pending_ask);
     setError("");
     setStatus("");
-  }, []);
+    void refreshContext(sessionId);
+  }, [refreshContext]);
 
   useEffect(() => {
     if (book.status !== "ready") return;
@@ -561,13 +592,8 @@ export default function ChatView({ detail, onBack }: Props) {
 
   useEffect(() => {
     const container = messagesRef.current;
-    if (!container) return;
-    const nearBottom =
-      container.scrollHeight - container.scrollTop - container.clientHeight <
-      180;
-    if (nearBottom) {
-      container.scrollTop = container.scrollHeight;
-    }
+    if (!container || !followScroll) return;
+    container.scrollTop = container.scrollHeight;
   }, [
     messages,
     status,
@@ -576,6 +602,7 @@ export default function ChatView({ detail, onBack }: Props) {
     streamingProcess,
     streamingElapsed,
     pendingAsk,
+    followScroll,
   ]);
 
   useEffect(() => {
@@ -708,6 +735,7 @@ export default function ChatView({ detail, onBack }: Props) {
     source: "composer" | "ask" | "retry" = "composer",
   ) => {
     if (!activeSession || streaming || !text.trim()) return;
+    setFollowScroll(true);
     const clean = text.trim();
     const askBefore = pendingAsk;
     const orphanId = appendUser ? unansweredUserRef.current : null;
@@ -809,6 +837,7 @@ export default function ChatView({ detail, onBack }: Props) {
                 : session,
             ),
           );
+          void refreshContext(activeSession.id);
         } else if (event.kind === "cancelled") {
           freezeLiveTurn("cancelled");
           setPendingAsk(askBefore);
@@ -864,9 +893,46 @@ export default function ChatView({ detail, onBack }: Props) {
     setStatus("");
   };
 
+  const compactNow = async () => {
+    if (!activeSession || streaming || compacting) return;
+    setCompacting(true);
+    setContextError("");
+    setCompactNotice("");
+    try {
+      const result = await compactSession(activeSession.id);
+      if (result.compacted) {
+        const notice = `已压缩：${formatTokens(
+          result.before_tokens,
+        )} → ${formatTokens(result.after_tokens)} token`;
+        await loadSession(activeSession.id);
+        setCompactNotice(notice);
+        setContextOpen(true);
+      } else {
+        setCompactNotice(result.reason || "没有可压缩的内容");
+      }
+      setConfirmCompact(false);
+    } catch (exc) {
+      setContextError(
+        exc instanceof Error ? exc.message : "压缩失败，请稍后再试。",
+      );
+    } finally {
+      setCompacting(false);
+    }
+  };
+
   const ready = book.status === "ready";
   const profile = detail.profile;
   const starters = starterPrompts(detail);
+  const contextPercent = contextInfo
+    ? Math.min(
+        100,
+        Math.max(
+          0,
+          (contextInfo.tokens / Math.max(1, contextInfo.budget.context_tokens)) *
+            100,
+        ),
+      )
+    : 0;
 
   if (!ready) {
     return (
@@ -970,15 +1036,179 @@ export default function ChatView({ detail, onBack }: Props) {
           </div>
           <div className="chat-header-right">
             <span className="ready-dot" />
-            {profile?.confidence
-              ? `阅读档案 ${confidenceLabel(profile.confidence)}`
-              : "通用阅读模式"}
+            <span className="header-mode">
+              {profile?.confidence
+                ? `阅读档案 ${confidenceLabel(profile.confidence)}`
+                : "通用阅读模式"}
+            </span>
+            <button
+              type="button"
+              className={`context-chip ${contextOpen ? "is-open" : ""}`}
+              aria-expanded={contextOpen}
+              title="查看上下文预算和压缩"
+              onClick={() => {
+                setContextOpen((value) => !value);
+                setConfirmCompact(false);
+                setCompactNotice("");
+                setContextError("");
+              }}
+            >
+              <span className="context-chip-label">上下文</span>
+              <strong>
+                {contextInfo ? `${Math.round(contextPercent)}%` : "…"}
+              </strong>
+              <span className="context-track">
+                <span style={{ width: `${contextPercent}%` }} />
+              </span>
+            </button>
           </div>
+          {contextOpen && (
+            <section className="context-panel" aria-label="上下文预算">
+              <div className="context-panel-head">
+                <div>
+                  <div className="context-kicker">上下文</div>
+                  <div className="context-title">
+                    {contextInfo
+                      ? `${formatTokens(
+                          contextInfo.tokens,
+                        )} / ${formatTokens(
+                          contextInfo.budget.context_tokens,
+                        )} token`
+                      : "正在读取用量"}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label="关闭上下文面板"
+                  onClick={() => setContextOpen(false)}
+                >
+                  ×
+                </button>
+              </div>
+              {contextInfo ? (
+                <>
+                  <div className="context-meter">
+                    <span style={{ width: `${contextPercent}%` }} />
+                  </div>
+                  <div className="context-grid">
+                    <div>
+                      <span>压缩线</span>
+                      <strong>
+                        {formatTokens(contextInfo.budget.compact_at_tokens)}
+                      </strong>
+                    </div>
+                    <div>
+                      <span>最近保留</span>
+                      <strong>
+                        {formatTokens(contextInfo.budget.keep_recent_tokens)}
+                      </strong>
+                    </div>
+                    <div>
+                      <span>工具结果</span>
+                      <strong>
+                        {formatTokens(contextInfo.budget.tool_result_tokens)}
+                      </strong>
+                    </div>
+                    <div>
+                      <span>输出预留</span>
+                      <strong>
+                        {formatTokens(contextInfo.budget.output_reserve_tokens)}
+                      </strong>
+                    </div>
+                  </div>
+                  {contextInfo.last_compaction && (
+                    <div className="context-last">
+                      <span>上次压缩</span>
+                      <strong>
+                        {formatTokens(
+                          contextInfo.last_compaction.before_tokens,
+                        )}{" "}
+                        →{" "}
+                        {formatTokens(
+                          contextInfo.last_compaction.after_tokens,
+                        )}{" "}
+                        token
+                      </strong>
+                      {contextInfo.last_compaction.manual === false && (
+                        <em>自动</em>
+                      )}
+                    </div>
+                  )}
+                  <div className="context-actions">
+                    {!confirmCompact ? (
+                      <button
+                        type="button"
+                        className="btn btn-quiet"
+                        disabled={
+                          streaming ||
+                          compacting ||
+                          !contextInfo.turns ||
+                          !activeSession
+                        }
+                        onClick={() => setConfirmCompact(true)}
+                      >
+                        压缩到现在
+                      </button>
+                    ) : (
+                      <>
+                        <div className="context-confirm">
+                          会保留最近{" "}
+                          {formatTokens(
+                            contextInfo.budget.keep_recent_tokens,
+                          )}{" "}
+                          token 的对话，原始消息不删除。
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          disabled={compacting}
+                          onClick={() => void compactNow()}
+                        >
+                          {compacting ? "压缩中…" : "确认压缩"}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-quiet"
+                          disabled={compacting}
+                          onClick={() => setConfirmCompact(false)}
+                        >
+                          取消
+                        </button>
+                      </>
+                    )}
+                  </div>
+                  {compactNotice && (
+                    <div className="context-notice">{compactNotice}</div>
+                  )}
+                  {contextError && (
+                    <div className="inline-error">{contextError}</div>
+                  )}
+                </>
+              ) : (
+                <div className="context-empty">
+                  还拿不到用量；确认模型配置后刷新试试。
+                </div>
+              )}
+            </section>
+          )}
         </header>
 
         {book.error && <div className="chat-setup-error">{book.error}</div>}
 
-        <div className="messages" ref={messagesRef}>
+        <div
+          className="messages"
+          ref={messagesRef}
+          onScroll={(event) => {
+            const container = event.currentTarget;
+            const nearBottom =
+              container.scrollHeight -
+                container.scrollTop -
+                container.clientHeight <
+              80;
+            setFollowScroll(nearBottom);
+          }}
+        >
           {messages.length === 0 && (
             <div className="empty-chat">
               <div className="empty-kicker">从这里开始</div>

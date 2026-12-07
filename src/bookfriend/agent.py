@@ -13,6 +13,7 @@ from novel_harness.config import ModelSpec, ProviderConfig
 from novel_harness.llm import make_client
 
 from .claims import ClaimChecker
+from .context import ContextBudget, TokenEstimator
 from .memory import BookMemory
 from .profile import BookProfile
 from .prompts import build_research_prompt, build_system_prompt
@@ -123,9 +124,8 @@ class BookFriendAgent:
         time_budget_s: float = 900.0,
         max_tokens: int | None = None,
         temperature: float = 0.5,
-        compact_at_chars: int = 180_000,
-        compact_keep_last: int | None = None,
-        compact_keep_chars: int = 90_000,
+        budget: ContextBudget | None = None,
+        token_calibration: float = 1.0,
         client: Any | None = None,
         book_title: str | None = None,
         profile: BookProfile | None = None,
@@ -171,15 +171,56 @@ class BookFriendAgent:
         self.time_budget_s = time_budget_s
         self.max_tokens = max_tokens
         self.temperature = temperature
-        self.compact_at_chars = compact_at_chars
-        self.compact_keep_last = compact_keep_last
-        self.compact_keep_chars = compact_keep_chars
+        self.budget = budget or ContextBudget.from_env()
+        self.estimator = TokenEstimator(calibration=token_calibration)
         self._quote_corpus: str | None = None
 
     @property
     def protocol(self) -> str:
         client = self.client
         return str(getattr(client, "last_protocol", None) or getattr(client, "protocol", ""))
+
+    def _system_prompt(self) -> str:
+        if self.mode == "research":
+            return build_research_prompt(self.book_title)
+        return build_system_prompt(
+            self.book_title,
+            self.profile.summary() if self.profile else "",
+        )
+
+    def context_snapshot(
+        self,
+        history: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        system_prompt = self._system_prompt()
+        messages = [
+            {"role": "system", "content": system_prompt},
+            *history,
+        ]
+        raw = self.estimator.raw_request(messages, tools=self.tool_schemas)
+        return {
+            "tokens": self.estimator.adjust(raw),
+            "raw_tokens": round(raw, 2),
+            "calibration": round(self.estimator.calibration, 4),
+            "messages": len(history),
+            "system_chars": len(system_prompt),
+            "budget": self.budget.to_dict(),
+        }
+
+    def compact_history(
+        self,
+        history: list[dict[str, Any]],
+        *,
+        force: bool = True,
+    ) -> tuple[list[dict[str, Any]], dict[str, Any] | None, dict[str, int]]:
+        usage = Usage()
+        compacted, meta = self._maybe_compact(
+            history,
+            usage,
+            system_prompt=self._system_prompt(),
+            force=force,
+        )
+        return compacted, meta, usage.as_dict()
 
     def run_question(
         self,
@@ -224,17 +265,11 @@ class BookFriendAgent:
                 "\n\n[内部对话账本，只用于保持立场，不要复述]\n"
                 + json.dumps(state, ensure_ascii=False, indent=2)
             )
-        system_prompt = (
-            build_research_prompt(self.book_title)
-            if self.mode == "research"
-            else build_system_prompt(
-                self.book_title,
-                self.profile.summary() if self.profile else "",
-            )
-        )
+        system_prompt = self._system_prompt()
+        history_messages: list[dict[str, Any]] = list(history or [])
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": system_prompt},
-            *(history or []),
+            *history_messages,
             {"role": "user", "content": user_content},
         ]
         trace: list[dict[str, Any]] = []
@@ -331,9 +366,16 @@ class BookFriendAgent:
                 reasoning_parts.append(text)
 
         start_process("question", "thinking", "在理解问题", "先接住你问的点")
-        messages, compaction, history_prefix = self._maybe_compact(
-            messages, usage, history=history
+        history_prefix, compaction = self._maybe_compact(
+            history_messages,
+            usage,
+            system_prompt=system_prompt,
         )
+        messages = [
+            {"role": "system", "content": system_prompt},
+            *history_prefix,
+            {"role": "user", "content": user_content},
+        ]
         if compaction:
             log(event="compaction", **compaction)
             start_process(
@@ -349,6 +391,7 @@ class BookFriendAgent:
         end_process("question", "知道该往哪查了")
         log(
             event="question_start",
+            context_tokens=self._request_tokens(messages),
             context_chars=self._context_chars(messages),
             system_chars=len(system_prompt),
             prefix_hash=hashlib.sha256(
@@ -409,10 +452,13 @@ class BookFriendAgent:
                         "refused" if refused else "ok",
                         "模型触发内容过滤" if refused else "",
                     )
+                prompt_raw = self.estimator.raw_request(messages)
+                prompt_estimate = self.estimator.adjust(prompt_raw)
                 log(
                     event="llm_start",
                     step=step,
                     forced=True,
+                    context_tokens=prompt_estimate,
                     context_chars=self._context_chars(messages),
                 )
                 start_process(
@@ -432,12 +478,16 @@ class BookFriendAgent:
                     on_reasoning=reasoning_cb,
                 )
                 capture_reasoning(response)
+                calibration = self._observe_usage(prompt_raw, response)
                 log(
                     event="llm_end",
                     step=step,
                     forced=True,
                     elapsed_ms=int((time.monotonic() - llm_started) * 1000),
                     prompt_tokens=response.prompt_tokens,
+                    prompt_estimate_raw=round(prompt_raw, 2),
+                    prompt_estimate_tokens=prompt_estimate,
+                    calibration=calibration,
                     completion_tokens=response.completion_tokens,
                     reasoning_tokens=response.reasoning_tokens,
                     cached_tokens=response.cached_tokens,
@@ -461,10 +511,15 @@ class BookFriendAgent:
                     else ("" if answer else "模型没有给出最终回答"),
                 )
 
+            prompt_raw = self.estimator.raw_request(
+                messages, tools=self.tool_schemas
+            )
+            prompt_estimate = self.estimator.adjust(prompt_raw)
             log(
                 event="llm_start",
                 step=step,
                 forced=False,
+                context_tokens=prompt_estimate,
                 context_chars=self._context_chars(messages),
             )
             start_process(
@@ -485,12 +540,16 @@ class BookFriendAgent:
                 on_reasoning=reasoning_cb,
             )
             capture_reasoning(response)
+            calibration = self._observe_usage(prompt_raw, response)
             log(
                 event="llm_end",
                 step=step,
                 forced=False,
                 elapsed_ms=int((time.monotonic() - llm_started) * 1000),
                 prompt_tokens=response.prompt_tokens,
+                prompt_estimate_raw=round(prompt_raw, 2),
+                prompt_estimate_tokens=prompt_estimate,
+                calibration=calibration,
                 completion_tokens=response.completion_tokens,
                 reasoning_tokens=response.reasoning_tokens,
                 cached_tokens=response.cached_tokens,
@@ -757,7 +816,9 @@ class BookFriendAgent:
                 result.ask = step_ask
                 return result
 
-            self._compact_tool_messages(messages)
+            tool_compaction = self._compact_tool_messages(messages)
+            if tool_compaction:
+                log(event="tool_result_compacted", **tool_compaction)
 
             reads = sum(
                 1 for call in response.tool_calls if call.name == "read_chapter"
@@ -931,6 +992,8 @@ class BookFriendAgent:
             time_budget_s=300.0,
             max_tokens=self.max_tokens,
             temperature=self.temperature,
+            budget=self.budget,
+            token_calibration=self.estimator.calibration,
             client=self.client,
             book_title=self.book_title,
             profile=self.profile,
@@ -985,59 +1048,75 @@ class BookFriendAgent:
             out["brief"] = brief[:4000] + ("..." if len(brief) > 4000 else "")
         return out
 
-    @staticmethod
     def _compact_tool_messages(
+        self,
         messages: list[dict[str, Any]],
-        *,
-        keep_chars: int = 80_000,
-    ) -> None:
+    ) -> dict[str, Any] | None:
         indices = [
             index
             for index, message in enumerate(messages)
             if message.get("role") == "tool"
         ]
+        if not indices:
+            return None
         sizes = {
-            index: len(str(messages[index].get("content") or ""))
+            index: self.estimator.estimate_message(messages[index])
             for index in indices
         }
-        total = sum(sizes.values())
-        if total <= keep_chars:
-            return
+        total_before = sum(sizes.values())
+        budget = self.budget.tool_result_tokens
+        if total_before <= budget:
+            return None
+        total = total_before
+        compacted = 0
         for index in indices:
-            if total <= keep_chars:
+            if total <= budget:
                 break
             content = messages[index].get("content")
             if not isinstance(content, str) or len(content) <= 1200:
                 continue
-            before = len(content)
             try:
                 observation = json.loads(content)
             except json.JSONDecodeError:
                 messages[index]["content"] = content[:1200] + "...[旧观察已压缩]"
-                total -= before - len(messages[index]["content"])
-                continue
-            if not isinstance(observation, dict):
-                continue
-            name = messages[index].get("name")
-            if name == "read_chapter" and isinstance(observation.get("text"), str):
-                observation["text"] = (
-                    observation["text"][:1200] + "...[旧观察已压缩]"
-                )
-                observation["compacted"] = True
-            elif name == "search_text" and isinstance(observation.get("hits"), list):
-                observation["hits"] = observation["hits"][:20]
-                observation["compacted"] = True
-            elif name == "web_search" and isinstance(observation.get("brief"), str):
-                observation["brief"] = (
-                    observation["brief"][:1200] + "...[旧观察已压缩]"
-                )
-                observation["compacted"] = True
             else:
-                continue
-            messages[index]["content"] = json.dumps(
-                observation, ensure_ascii=False
-            )
-            total -= before - len(messages[index]["content"])
+                if not isinstance(observation, dict):
+                    continue
+                name = messages[index].get("name")
+                if name == "read_chapter" and isinstance(
+                    observation.get("text"), str
+                ):
+                    observation["text"] = (
+                        observation["text"][:1200] + "...[旧观察已压缩]"
+                    )
+                    observation["compacted"] = True
+                elif name == "search_text" and isinstance(
+                    observation.get("hits"), list
+                ):
+                    observation["hits"] = observation["hits"][:20]
+                    observation["compacted"] = True
+                elif name == "web_search" and isinstance(
+                    observation.get("brief"), str
+                ):
+                    observation["brief"] = (
+                        observation["brief"][:1200] + "...[旧观察已压缩]"
+                    )
+                    observation["compacted"] = True
+                else:
+                    continue
+                messages[index]["content"] = json.dumps(
+                    observation, ensure_ascii=False
+                )
+            after = self.estimator.estimate_message(messages[index])
+            total -= max(0, sizes[index] - after)
+            sizes[index] = after
+            compacted += 1
+        return {
+            "before_tokens": total_before,
+            "after_tokens": total,
+            "budget_tokens": budget,
+            "compacted_messages": compacted,
+        }
 
     def _finalize(
         self,
@@ -1137,89 +1216,102 @@ class BookFriendAgent:
 
     def _maybe_compact(
         self,
-        messages: list[dict[str, Any]],
+        history: list[dict[str, Any]],
         usage: Usage,
         *,
-        history: list[dict[str, Any]] | None,
-    ) -> tuple[
-        list[dict[str, Any]],
-        dict[str, Any] | None,
-        list[dict[str, Any]],
-    ]:
-        before_chars = self._context_chars(messages)
-        if before_chars <= self.compact_at_chars:
-            return messages, None, list(history or [])
-        systems = [
-            message
-            for message in messages
-            if message.get("role") == "system"
-            and not self._is_summary_message(message)
+        system_prompt: str,
+        force: bool = False,
+    ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+        request_messages = [
+            {"role": "system", "content": system_prompt},
+            *history,
         ]
+        before_raw = self.estimator.raw_request(
+            request_messages, tools=self.tool_schemas
+        )
+        before_tokens = self.estimator.adjust(before_raw)
+        if not force and before_tokens <= self.budget.compact_at_tokens:
+            return list(history), None
         summaries = [
-            message
-            for message in messages
-            if self._is_summary_message(message)
+            message for message in history if self._is_summary_message(message)
         ]
         rest = [
-            message
-            for message in messages
-            if message.get("role") != "system"
+            message for message in history if not self._is_summary_message(message)
         ]
-        keep_last = getattr(self, "compact_keep_last", None)
-        if keep_last is not None:
-            if len(rest) <= keep_last:
-                return messages, None, list(history or [])
-            keep_start = len(rest) - keep_last
-        else:
-            keep_budget = int(
-                getattr(self, "compact_keep_chars", 90_000) or 90_000
-            )
-            keep_start = len(rest)
-            used = 0
-            while keep_start > 0:
-                candidate = rest[keep_start - 1]
-                size = self._context_chars([candidate])
-                if used + size > keep_budget and keep_start < len(rest):
-                    break
-                used += size
-                keep_start -= 1
-            if keep_start == 0:
-                return messages, None, list(history or [])
+        if not rest:
+            return list(history), None
+        keep_budget = self.budget.keep_recent_tokens
+        keep_start = len(rest)
+        used = 0
+        while keep_start > 0:
+            candidate = rest[keep_start - 1]
+            size = self.estimator.estimate_message(candidate)
+            if used + size > keep_budget and keep_start < len(rest):
+                break
+            used += size
+            keep_start -= 1
+        if keep_start == 0:
+            return list(history), None
         while keep_start > 0 and rest[keep_start].get("role") != "user":
             keep_start -= 1
         old_messages = rest[:keep_start]
         if not old_messages and not summaries:
-            return messages, None, list(history or [])
+            return list(history), None
         keep = rest[keep_start:]
         old = [*summaries, *old_messages]
         summary, mode, error, summary_meta = self._summarize(old, usage)
+        label = "手动压缩" if force else "自动压缩"
         summary_message = {
             "role": "system",
-            "content": "[早期对话摘要，自动压缩；具体原文可用工具重查]\n" + summary,
+            "content": (
+                f"[早期对话摘要，{label}；具体原文可用工具重查]\n" + summary
+            ),
         }
-        compacted = [*systems, summary_message, *keep]
+        compacted_history = [summary_message, *keep]
+        after_raw = self.estimator.raw_request(
+            [
+                {"role": "system", "content": system_prompt},
+                *compacted_history,
+            ],
+            tools=self.tool_schemas,
+        )
+        after_tokens = self.estimator.adjust(after_raw)
         return (
-            compacted,
+            compacted_history,
             {
-                "before_chars": before_chars,
-                "after_chars": self._context_chars(compacted),
+                "before_tokens": before_tokens,
+                "after_tokens": after_tokens,
+                "before_chars": self._context_chars(request_messages),
+                "after_chars": self._context_chars(
+                    [
+                        {"role": "system", "content": system_prompt},
+                        *compacted_history,
+                    ]
+                ),
                 "dropped_messages": len(old_messages),
                 "folded_summaries": len(summaries),
                 "kept_messages": len(keep),
+                "covered_turns": sum(
+                    1
+                    for message in old_messages
+                    if message.get("role") == "user"
+                ),
+                "manual": force,
+                "over_budget": after_tokens > self.budget.compact_at_tokens,
                 "mode": mode,
                 "summary_chars": len(summary),
+                "summary_tokens": self.estimator.estimate_text(summary),
                 "summary": summary,
                 "error": error,
                 **summary_meta,
             },
-            [summary_message, *keep[:-1]],
         )
 
     def _summarize(
         self,
         messages: list[dict[str, Any]],
         usage: Usage,
-    ) -> tuple[str, str, str, dict[str, int]]:
+    ) -> tuple[str, str, str, dict[str, Any]]:
         started = time.monotonic()
         transcript = self._transcript(messages)
         if not transcript.strip():
@@ -1229,23 +1321,31 @@ class BookFriendAgent:
                 "没有可压缩内容",
                 {"summary_elapsed_ms": 0},
             )
+        summary_messages = [
+            {"role": "system", "content": _SUMMARY_PROMPT},
+            {"role": "user", "content": transcript},
+        ]
+        summary_raw = self.estimator.raw_request(summary_messages)
         try:
             response = self.client.chat(
-                [
-                    {"role": "system", "content": _SUMMARY_PROMPT},
-                    {"role": "user", "content": transcript},
-                ],
+                summary_messages,
                 temperature=0.2,
+                max_tokens=self.budget.compaction_summary_tokens,
             )
             usage.add(response)
+            self.estimator.observe(summary_raw, response.prompt_tokens)
             summary = response.content.strip()
             meta = {
                 "summary_elapsed_ms": int((time.monotonic() - started) * 1000),
                 "summary_prompt_tokens": response.prompt_tokens,
                 "summary_completion_tokens": response.completion_tokens,
+                "summary_prompt_estimate_tokens": self.estimator.adjust(
+                    summary_raw
+                ),
+                "summary_input_chars": len(transcript),
             }
             if summary and not _is_refusal(summary):
-                return summary, "model", "", meta
+                return self._trim_summary(summary), "model", "", meta
             return (
                 self._fallback_summary(messages),
                 "fallback",
@@ -1289,15 +1389,20 @@ class BookFriendAgent:
             )
         return transcript
 
-    @staticmethod
-    def _fallback_summary(messages: list[dict[str, Any]]) -> str:
+    def _trim_summary(self, summary: str) -> str:
+        limit = max(1000, self.budget.compaction_summary_tokens)
+        if len(summary) <= limit:
+            return summary
+        return summary[:limit] + "\n...[摘要已截断]"
+
+    def _fallback_summary(self, messages: list[dict[str, Any]]) -> str:
         lines = ["[规则压缩]"]
         for message in messages:
             role = str(message.get("role") or "unknown")
             text = BookFriendAgent._message_text(message, limit=2000)
             if text:
                 lines.append(f"{role}: {text}")
-        return "\n".join(lines)
+        return self._trim_summary("\n".join(lines))
 
     @staticmethod
     def _looks_like_raw_tool_call(answer: str) -> bool:
@@ -1478,6 +1583,20 @@ class BookFriendAgent:
             and isinstance(message.get("content"), str)
             and message["content"].startswith("[早期对话摘要")
         )
+
+    def _request_tokens(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        tools: list[dict[str, Any]] | None = None,
+    ) -> int:
+        return self.estimator.estimate_request(messages, tools=tools)
+
+    def _observe_usage(self, raw_estimate: float, response: Any) -> float:
+        actual = int(getattr(response, "prompt_tokens", 0) or 0)
+        if actual > 0 and raw_estimate > 0:
+            self.estimator.observe(raw_estimate, actual)
+        return round(self.estimator.calibration, 4)
 
     @staticmethod
     def _context_chars(messages: list[dict[str, Any]]) -> int:

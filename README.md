@@ -36,11 +36,18 @@ BOOKFRIEND_PROTOCOL_FALLBACK=chat_completions
 BOOKFRIEND_MAX_STEPS=80
 BOOKFRIEND_MAX_TOOL_CALLS=60
 BOOKFRIEND_TIME_BUDGET_S=900
-BOOKFRIEND_COMPACT_AT_CHARS=180000
+BOOKFRIEND_CONTEXT_TOKENS=650000
+BOOKFRIEND_OUTPUT_RESERVE_TOKENS=65536
+BOOKFRIEND_COMPACT_AT_TOKENS=520000
+BOOKFRIEND_KEEP_RECENT_TOKENS=120000
+BOOKFRIEND_TOOL_RESULT_TOKENS=120000
+BOOKFRIEND_COMPACTION_SUMMARY_TOKENS=12000
 BOOKFRIEND_SEARCH_MAX_HITS=60
 BOOKFRIEND_READ_MAX_LINES=1000
 BOOKFRIEND_READ_MAX_CHARS=200000
 ```
+
+上下文预算按 token，不按字符。聊天头部的“上下文”可以查看当前估算用量，并手动“压缩到现在”；压缩只改模型上下文，原始会话仍保留。
 
 开发模式：
 
@@ -58,11 +65,11 @@ npm run dev
 ## 使用流程
 
 1. 拖入 `.txt` / `.md`，填书名、作者（可选）；
-2. 系统读取、检测编码、切章，agent 抽样阅读、生成阅读档案；
+2. 系统读取、检测编码、切章；上传完成后直接可用，不预生成全书档案；
 3. 进入书房，问一个人、一段情节，或者一个你拿不准的地方；
-4. agent 查原文、读章节、必要时问你一个问题，或派研究子 Agent 查证据；
+4. agent 查目录、搜原文、读章节，必要时问你一个问题，或派研究子 Agent 查证据；
 5. 回答流式出现，引文可点开原文；
-6. 刷新/重启后，会话和阅读档案都在。
+6. 刷新/重启后，会话和阅读偏好都在。
 
 ## 数据
 

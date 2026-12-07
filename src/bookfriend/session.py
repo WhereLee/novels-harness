@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import json
+import statistics
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from .agent import QuestionResult
+from .context import clamp_calibration
 
 
 class SessionStore:
@@ -14,6 +16,11 @@ class SessionStore:
     def __init__(self, path: Path):
         self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)
+
+    def _append_record(self, record: dict[str, Any]) -> None:
+        with self.path.open("a", encoding="utf-8", newline="") as fh:
+            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+            fh.flush()
 
     def append(
         self,
@@ -47,9 +54,17 @@ class SessionStore:
             )
         ):
             record["history"] = result.history
-        with self.path.open("a", encoding="utf-8", newline="") as fh:
-            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
-            fh.flush()
+        self._append_record(record)
+
+    def append_compaction(self, payload: dict[str, Any]) -> dict[str, Any]:
+        record = {
+            "ts": datetime.now(timezone.utc).isoformat(),
+            "type": "compaction",
+            "manual": bool(payload.get("manual", True)),
+            **payload,
+        }
+        self._append_record(record)
+        return record
 
     def records(self) -> list[dict[str, Any]]:
         if not self.path.is_file():
@@ -72,18 +87,19 @@ class SessionStore:
         ]
 
     def messages(self, limit: int | None = None) -> list[dict[str, Any]]:
-        turns = self.turns()
+        records = self.records()
         out: list[dict[str, Any]] = []
         start = 0
-        for index in range(len(turns) - 1, -1, -1):
-            if turns[index].get("status") in ("cancelled", "error"):
+        for index, record in enumerate(records):
+            if record.get("type") not in ("turn", "compaction"):
                 continue
-            history = turns[index].get("history")
+            history = record.get("history")
             if isinstance(history, list) and history:
                 out = [item for item in history if isinstance(item, dict)]
                 start = index + 1
-                break
-        for record in turns[start:]:
+        for record in records[start:]:
+            if record.get("type") != "turn":
+                continue
             if record.get("status") in ("cancelled", "error"):
                 continue
             question = str(record.get("question", "")).strip()
@@ -116,6 +132,60 @@ class SessionStore:
             if isinstance(state, dict) and state:
                 return state
         return {}
+
+    def last_compaction(self) -> dict[str, Any] | None:
+        for record in reversed(self.records()):
+            if record.get("type") == "compaction":
+                return record
+            if record.get("type") != "turn":
+                continue
+            trace = record.get("trace")
+            if not isinstance(trace, list):
+                continue
+            for event in reversed(trace):
+                if not isinstance(event, dict):
+                    continue
+                if event.get("event") != "compaction":
+                    continue
+                return {
+                    "ts": record.get("ts"),
+                    "type": "compaction",
+                    "manual": False,
+                    "before_tokens": event.get("before_tokens"),
+                    "after_tokens": event.get("after_tokens"),
+                    "covered_turns": event.get("covered_turns"),
+                    "kept_messages": event.get("kept_messages"),
+                    "dropped_messages": event.get("dropped_messages"),
+                    "summary": event.get("summary"),
+                    "summary_chars": event.get("summary_chars"),
+                    "mode": event.get("mode"),
+                }
+        return None
+
+    def token_calibration(self, limit: int = 8) -> float:
+        """从最近几轮真实 prompt_tokens 反推估算倍率。"""
+        ratios: list[float] = []
+        for turn in reversed(self.turns()):
+            trace = turn.get("trace")
+            if not isinstance(trace, list):
+                continue
+            for event in reversed(trace):
+                if not isinstance(event, dict):
+                    continue
+                if event.get("event") != "llm_end":
+                    continue
+                actual = int(event.get("prompt_tokens", 0) or 0)
+                raw = float(event.get("prompt_estimate_raw", 0) or 0)
+                if actual <= 0 or raw <= 0:
+                    continue
+                ratios.append(clamp_calibration(actual / raw))
+                if len(ratios) >= limit:
+                    break
+            if len(ratios) >= limit:
+                break
+        if not ratios:
+            return 1.0
+        return round(clamp_calibration(statistics.median(ratios)), 4)
 
     def context(self, limit: int | None = None) -> dict[str, Any]:
         return {
