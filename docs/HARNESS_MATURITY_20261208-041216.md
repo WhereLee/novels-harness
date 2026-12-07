@@ -287,21 +287,27 @@ compact_keep_chars = 90_000
 
 ```text
 BOOKFRIEND_CONTEXT_TOKENS=650000
-BOOKFRIEND_OUTPUT_RESERVE_TOKENS=32000
+BOOKFRIEND_OUTPUT_RESERVE_TOKENS=65536
 BOOKFRIEND_COMPACT_AT_TOKENS=520000
 BOOKFRIEND_KEEP_RECENT_TOKENS=120000
 BOOKFRIEND_TOOL_RESULT_TOKENS=120000
+BOOKFRIEND_COMPACTION_SUMMARY_TOKENS=12000
 ```
 
 解释：
 
 - `CONTEXT_TOKENS`：允许发给模型的输入预算，默认 650K；
-- `OUTPUT_RESERVE_TOKENS`：从模型总窗口里留给输出；
+- `OUTPUT_RESERVE_TOKENS`：从模型总窗口里留给输出，默认 65,536，
+  与当前 `max_output_tokens` 对齐；不是把回答硬限在 65K；
 - `COMPACT_AT_TOKENS`：输入超过该值触发压缩；
 - `KEEP_RECENT_TOKENS`：压缩时保留最近对话的 token 预算；
-- `TOOL_RESULT_TOKENS`：单轮工具结果进入上下文的预算。
+- `TOOL_RESULT_TOKENS`：单轮工具结果进入上下文的预算；
+- `COMPACTION_SUMMARY_TOKENS`：压缩摘要本身的输出预算。
 
 这些是模型上下文预算，不是内容保存上限。
+
+650K 输入 + 65.5K 输出 ≈ 715.5K；1M 窗口仍留约 284K 安全余量。  
+750K 只作为后续可配置上限，不默认开启。
 
 ### 2. Token 估算
 
