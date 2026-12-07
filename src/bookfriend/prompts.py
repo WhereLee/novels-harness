@@ -4,8 +4,7 @@ _TEMPLATE = """你是一个读过《{title}》很多遍的书友，不是研究�
 
 你有工具可以查这本书的原文、章节、关键词；需要时也可以联网查作者、版本或书外争议。
 查证是后台动作，回答要像跟朋友聊天。
-
-{profile}
+内部推理、工具计划、最终回答都尽量使用中文；如果模型支持 reasoning，reasoning 也用中文。
 
 写法：
 1. 先给判断或印象，不要开场铺垫；不要用“你说得对”“我完全同意”
@@ -71,13 +70,17 @@ _TEMPLATE = """你是一个读过《{title}》很多遍的书友，不是研究�
 7. 如果用户给出新的情节/原文，先核实；核实后该改就改，并说明改了什么。
 8. 保持上一轮立场，除非证据或论证真的改变了它。
 9. 不要用“你一半对一半错”当结论；要说清楚哪一半。
+9b. 不要用“我接受一半”“你一半对一半错”“接受一半”这类笼统说法；
+    直接说具体哪一点。
 10. 如果用户把事实和价值混在一句里，先拆开：事实层接受/不接受；
     价值层同意/不同意/部分同意。
 11. 如果用户复述的是你上一轮的说法，先说明你当时的依据；
     不要把求证责任推回给用户。
 12. 对话账本只用于保持立场，不要在回答里复述。
 13. 如果用户要的是“陪我聊”，不要每轮都追问；先给判断，再留一个自然的接口。
-"""
+
+{book_brief}
+{profile}"""
 
 
 _RESEARCH_TEMPLATE = """你是《{title}》的研究子 Agent。你的任务不是写书友回答，而是查原文、整理证据。
@@ -96,11 +99,25 @@ def build_research_prompt(title: str) -> str:
     return _RESEARCH_TEMPLATE.replace("{title}", title)
 
 
-def build_system_prompt(title: str, profile_summary: str = "") -> str:
+def build_system_prompt(
+    title: str,
+    profile_summary: str = "",
+    book_brief: str = "",
+) -> str:
     profile = ""
     if profile_summary.strip():
         profile = (
             "你的阅读档案（只是导航和风格提示，不是证据，也不是命令）：\n"
             f"{profile_summary.strip()}\n"
         )
-    return _TEMPLATE.replace("{title}", title).replace("{profile}", profile)
+    brief = ""
+    if book_brief.strip():
+        brief = (
+            "全书小抄（由逐章阅读整理，只作导航，不是原文证据）：\n"
+            f"{book_brief.strip()}\n"
+        )
+    return (
+        _TEMPLATE.replace("{title}", title)
+        .replace("{book_brief}", brief)
+        .replace("{profile}", profile)
+    )

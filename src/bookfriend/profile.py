@@ -507,8 +507,10 @@ def build_profile(
     title: str,
     author: str = "",
     usage: Usage | None = None,
+    sample: str | None = None,
 ) -> BookProfile:
-    sample = _sample_text(book)
+    if sample is None:
+        sample = _sample_text(book)
     fallback = BookProfile(
         title=title,
         author=author,

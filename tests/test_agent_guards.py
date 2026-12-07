@@ -60,6 +60,31 @@ class RawToolThenAnswerClient:
         )
 
 
+class HalfThenAnswerClient:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def chat(
+        self,
+        messages: list[dict[str, Any]],
+        **kwargs: Any,
+    ) -> LLMResponse:
+        self.calls += 1
+        content = (
+            "你这个反驳我接受一半：杨康死在铁枪庙。"
+            if self.calls == 1
+            else "杨康确实死在铁枪庙，这一点原文写得很清楚。"
+        )
+        return LLMResponse(
+            content=content,
+            tool_calls=[],
+            annotations=[],
+            prompt_tokens=10,
+            completion_tokens=5,
+            finish_reason="stop",
+        )
+
+
 class AskClient:
     def chat(
         self,
@@ -144,3 +169,32 @@ def test_agent_retries_raw_tool_call_text(tmp_path: Path) -> None:
     assert any(
         event.get("event") == "raw_tool_retry" for event in result.trace
     )
+
+
+def test_agent_rewrites_generic_half_phrase(tmp_path: Path) -> None:
+    provider = ProviderConfig(
+        name="fake",
+        api_key="",
+        base_url="http://127.0.0.1",
+        timeout=1,
+        max_retries=1,
+        max_output_tokens=1024,
+    )
+    model = ModelSpec(alias="fake", provider="fake", model="fake")
+    agent = BookFriendAgent(
+        make_temp_book(tmp_path),
+        provider,
+        model,
+        max_steps=5,
+        max_tool_calls=1,
+        time_budget_s=10,
+    )
+    client = HalfThenAnswerClient()
+    agent.client = client  # type: ignore[assignment]
+
+    result = agent.run_question("杨康怎么死的？")
+
+    assert result.status == "ok"
+    assert "一半" not in result.answer
+    assert client.calls == 2
+    assert any(event.get("event") == "half_retry" for event in result.trace)

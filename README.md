@@ -37,7 +37,8 @@ BOOKFRIEND_MAX_STEPS=80
 BOOKFRIEND_MAX_TOOL_CALLS=60
 BOOKFRIEND_TIME_BUDGET_S=900
 BOOKFRIEND_COMPACT_AT_CHARS=180000
-BOOKFRIEND_PROFILE_SAMPLE_CHARS=80000
+BOOKFRIEND_DEEP_READ_CONCURRENCY=6
+BOOKFRIEND_MERGE_INPUT_CHARS=120000
 BOOKFRIEND_SEARCH_MAX_HITS=60
 BOOKFRIEND_READ_MAX_LINES=1000
 BOOKFRIEND_READ_MAX_CHARS=200000
@@ -73,6 +74,8 @@ data/library/<book_id>/
   raw/manifest.json      # 章节清单
   raw/001_....txt        # 原始章节
   profile.json           # agent 生成的阅读档案
+  book_brief.md          # 逐章阅读后生成的全书小抄
+  summaries/             # 每章概写；blocks/ 分层合并结果
   memory/                # 章节卡；人物/场景卡可选
   sessions/<id>.jsonl    # 会话日志
   sessions/<id>.json     # 会话元数据
@@ -83,6 +86,10 @@ data/library/<book_id>/
 ## 当前实现
 
 - 主 Agent：工具循环、上下文压缩、流式输出、错误重试。
+- 整本书阅读：上传后逐章并行概写，断点续跑，分层合并成
+  `book_brief.md`；生成期间前端显示章节进度、阶段和心跳。
+- 稳定前缀缓存：固定规则 → 全书小抄 → 阅读档案 → 历史；
+  usage 记录 `cached_tokens` / `cache_miss_tokens`。
 - 协议：默认 OpenAI Responses（无状态 `input` + `function_call_output`），
   流式 reasoning 和工具事件驱动过程面板；Chat Completions 只作应急回退：
   `BOOKFRIEND_PROTOCOL=chat_completions`。

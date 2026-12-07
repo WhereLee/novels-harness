@@ -78,6 +78,7 @@ export type SessionDetail = {
     process?: ProcessStep[];
     timings?: Record<string, number>;
     protocol?: string;
+    usage?: Record<string, number>;
   }>;
   pending_ask: SessionMeta["pending_ask"];
 };
@@ -111,6 +112,7 @@ export type StreamEvent =
   | { kind: "delta"; data: { text: string } }
   | { kind: "reasoning"; data: { text: string } }
   | { kind: "process"; data: { step: ProcessStep } }
+  | { kind: "heartbeat"; data: { elapsed_ms: number } }
   | { kind: "done"; data: DonePayload }
   | { kind: "cancelled"; data: CancelledPayload }
   | { kind: "error"; data: ErrorPayload };
@@ -177,6 +179,7 @@ function parseBlock(block: string): StreamEvent | null {
     if (event === "delta") return { kind: "delta", data };
     if (event === "reasoning") return { kind: "reasoning", data };
     if (event === "process") return { kind: "process", data };
+    if (event === "heartbeat") return { kind: "heartbeat", data };
     if (event === "done") return { kind: "done", data };
     if (event === "cancelled") return { kind: "cancelled", data };
     if (event === "error") return { kind: "error", data };

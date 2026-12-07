@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import time
@@ -37,6 +38,10 @@ _QUOTE_MARKS = str.maketrans("", "", "“”‘’\"'「」『』")
 _SYCOPHANTIC_OPENER_RE = re.compile(
     r"^\s*(?:\*\*)?(?:你说得对|你说得没错|我上一轮说得不够)"
     r"(?:\*\*)?\s*(?:[，,：:。.\-—]+\s*|\s+)"
+)
+
+_HALF_PHRASE_RE = re.compile(
+    r"(?:我(?:只)?接受一半|接受一半|你一半对一半错|一半对一半错)"
 )
 
 _BOOK_CUES = (
@@ -123,6 +128,7 @@ class BookFriendAgent:
         compact_keep_chars: int = 90_000,
         client: Any | None = None,
         book_title: str | None = None,
+        book_brief: str = "",
         profile: BookProfile | None = None,
         memory_root: Path | None = None,
         profile_update: Callable[[str, str, str], dict[str, Any]] | None = None,
@@ -132,6 +138,7 @@ class BookFriendAgent:
     ):
         self.book = book
         self.book_title = book_title or getattr(book, "title", None) or book.name
+        self.book_brief = book_brief
         self.profile = profile
         self.memory_root = memory_root
         self.profile_update = profile_update
@@ -225,6 +232,7 @@ class BookFriendAgent:
             else build_system_prompt(
                 self.book_title,
                 self.profile.summary() if self.profile else "",
+                self.book_brief,
             )
         )
         messages: list[dict[str, Any]] = [
@@ -345,6 +353,10 @@ class BookFriendAgent:
         log(
             event="question_start",
             context_chars=self._context_chars(messages),
+            system_chars=len(system_prompt),
+            prefix_hash=hashlib.sha256(
+                system_prompt.encode("utf-8")
+            ).hexdigest()[:12],
             tool_limit=tool_limit,
             thinking=thinking or "default",
         )
@@ -354,6 +366,7 @@ class BookFriendAgent:
         quote_retry = False
         source_retry = False
         raw_tool_retry = False
+        half_retry = False
         searches_since_read = 0
         search_nudged = False
 
@@ -430,6 +443,7 @@ class BookFriendAgent:
                     prompt_tokens=response.prompt_tokens,
                     completion_tokens=response.completion_tokens,
                     reasoning_tokens=response.reasoning_tokens,
+                    cached_tokens=response.cached_tokens,
                     finish_reason=response.finish_reason,
                 )
                 end_process(
@@ -482,6 +496,7 @@ class BookFriendAgent:
                 prompt_tokens=response.prompt_tokens,
                 completion_tokens=response.completion_tokens,
                 reasoning_tokens=response.reasoning_tokens,
+                cached_tokens=response.cached_tokens,
                 finish_reason=response.finish_reason,
                 tool_calls=[call.name for call in response.tool_calls],
             )
@@ -535,6 +550,31 @@ class BookFriendAgent:
                             "failed",
                             "模型输出了原始工具调用文本",
                         )
+                    if (
+                        not half_retry
+                        and self._has_half_phrase(answer)
+                    ):
+                        half_retry = True
+                        last_content = ""
+                        log(
+                            event="half_retry",
+                            reason="generic_half_phrase",
+                        )
+                        messages.append(
+                            {"role": "assistant", "content": answer}
+                        )
+                        messages.append(
+                            {
+                                "role": "user",
+                                "content": (
+                                    "不要用“我接受一半”“你一半对一半错”"
+                                    "“接受一半”这类笼统说法。直接说"
+                                    "具体哪一点你接受、哪一点不接受，"
+                                    "再重写回答。"
+                                ),
+                            }
+                        )
+                        continue
                     refused = _is_refusal(answer)
                     if refused and refusal_retries < 1:
                         refusal_retries += 1
@@ -1268,6 +1308,10 @@ class BookFriendAgent:
             marker in answer
             for marker in ("<tool_call>", "<function=", "<parameter=")
         )
+
+    @staticmethod
+    def _has_half_phrase(answer: str) -> bool:
+        return bool(_HALF_PHRASE_RE.search(answer))
 
     @staticmethod
     def _has_citation(answer: str) -> bool:

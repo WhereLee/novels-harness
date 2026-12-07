@@ -37,6 +37,7 @@ class LLMResponse:
     usage: dict[str, Any] = field(default_factory=dict)
     latency_ms: int = 0
     reasoning_tokens: int = 0
+    cached_tokens: int = 0
     reasoning: str = ""
 
 
@@ -67,6 +68,32 @@ def _reasoning_tokens(usage: dict[str, Any]) -> int:
             if value:
                 return value
     return _as_int(usage.get("reasoning_tokens"))
+
+
+def _cached_tokens(usage: dict[str, Any]) -> int:
+    """Read the provider-specific cached-prefix counters.
+
+    DeepSeek Chat returns ``prompt_cache_hit_tokens``; OpenAI-compatible
+    Responses endpoints (including MiMo and DeepSeek) report
+    ``input_tokens_details.cached_tokens``. Some gateways use the
+    ``prompt_tokens_details`` name instead.
+    """
+
+    for key in ("input_tokens_details", "prompt_tokens_details"):
+        details = usage.get(key)
+        if isinstance(details, dict):
+            value = _as_int(details.get("cached_tokens"))
+            if value:
+                return value
+    for key in (
+        "prompt_cache_hit_tokens",
+        "cached_tokens",
+        "cache_read_input_tokens",
+    ):
+        value = _as_int(usage.get(key))
+        if value:
+            return value
+    return 0
 
 
 def _responses_tools(tools: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
@@ -351,6 +378,7 @@ class ResponsesClient:
                     usage=usage,
                     latency_ms=int((time.monotonic() - started) * 1000),
                     reasoning_tokens=_reasoning_tokens(usage),
+                    cached_tokens=_cached_tokens(usage),
                     reasoning=reasoning,
                 )
             except urllib.error.HTTPError as exc:
@@ -654,6 +682,7 @@ class ResponsesClient:
                     usage=usage,
                     latency_ms=int((time.monotonic() - started) * 1000),
                     reasoning_tokens=_reasoning_tokens(usage),
+                    cached_tokens=_cached_tokens(usage),
                     reasoning="".join(reasoning_parts),
                 )
             except urllib.error.HTTPError as exc:
@@ -909,6 +938,7 @@ class ChatClient:
                     usage=usage,
                     latency_ms=int((time.monotonic() - started) * 1000),
                     reasoning_tokens=reasoning_tokens,
+                    cached_tokens=_cached_tokens(usage),
                     reasoning=reasoning,
                 )
             except urllib.error.HTTPError as exc:
@@ -1064,6 +1094,7 @@ class ChatClient:
                     usage=usage,
                     latency_ms=int((time.monotonic() - started) * 1000),
                     reasoning_tokens=reasoning_tokens,
+                    cached_tokens=_cached_tokens(usage),
                     reasoning="".join(reasoning_parts),
                 )
             except urllib.error.HTTPError as exc:

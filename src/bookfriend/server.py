@@ -7,6 +7,7 @@ import queue
 import threading
 import time
 import traceback
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -21,16 +22,13 @@ from novel_harness.config import (
     get_model,
     get_provider_config,
 )
-from novel_harness.llm import ChatClient
-
 from .agent import BookFriendAgent, QuestionResult
+from .deep_read import run_deep_read
 from .ingest import ingest_bytes
 from .library import BookRecord, Library
 from .profile import (
     BookProfile,
     apply_profile_note,
-    build_profile,
-    evolve_profile_from_feedback,
     load_profile,
     save_profile,
 )
@@ -140,6 +138,12 @@ def _make_agent(record: BookRecord) -> BookFriendAgent:
         raise RuntimeError("未配置模型 API key")
     book = record.book(library.root)
     profile = load_profile(record.profile_path)
+    brief = ""
+    if record.book_brief_path.is_file():
+        try:
+            brief = record.book_brief_path.read_text(encoding="utf-8")
+        except OSError:
+            brief = ""
     max_tokens = _env_int("BOOKFRIEND_MAX_OUTPUT_TOKENS", 0) or None
     return BookFriendAgent(
         book,
@@ -153,6 +157,7 @@ def _make_agent(record: BookRecord) -> BookFriendAgent:
         compact_at_chars=_env_int("BOOKFRIEND_COMPACT_AT_CHARS", 180_000),
         compact_keep_chars=_env_int("BOOKFRIEND_COMPACT_KEEP_CHARS", 90_000),
         book_title=record.title,
+        book_brief=brief,
         profile=profile,
         memory_root=record.memory_root,
         profile_update=_profile_updater(record),
@@ -169,27 +174,56 @@ def _profile_task(record: BookRecord) -> None:
             record.status = "ready"
             record.profile_version = profile.version
             record.error = "未配置模型 API key，使用通用阅读模式"
+            record.progress = {
+                "phase": "ready",
+                "message": "未配置模型，使用通用阅读模式",
+                "completed": 0,
+                "total": record.chapter_count,
+                "failed": 0,
+            }
             record.save()
             return
         book = record.book(library.root)
-        profile = build_profile(
-            ChatClient(provider, model),
-            book,
-            title=record.title,
-            author=record.author,
-        )
-        save_profile(record.profile_path, profile)
-        record.status = "ready"
-        record.profile_version = profile.version
+        record.status = "deep_reading"
         record.error = ""
+        record.progress = {
+            "phase": "chapter_summary",
+            "message": "准备开始全书阅读",
+            "detail": f"{record.chapter_count} 章",
+            "completed": 0,
+            "total": record.chapter_count,
+            "failed": 0,
+        }
+        record.save()
+        run_deep_read(
+            record,
+            book,
+            provider=provider,
+            model=model,
+        )
     except Exception as exc:  # background job must not crash the server
         record.status = "ready"
-        record.error = f"阅读档案生成失败：{type(exc).__name__}: {exc}"[:240]
-        profile = BookProfile(title=record.title, author=record.author)
+        record.error = (
+            f"整本书阅读失败：{type(exc).__name__}: {exc}"
+        )[:300]
+        profile = BookProfile(
+            title=record.title,
+            author=record.author,
+            confidence="low",
+            overlay="全书阅读失败；当前先用通用阅读模式，具体事实仍需回原文。",
+        )
         try:
             save_profile(record.profile_path, profile)
+            record.profile_version = profile.version
         except OSError:
             pass
+        record.progress = {
+            **(record.progress or {}),
+            "phase": "error",
+            "message": "全书阅读失败",
+            "detail": record.error,
+            "heartbeat_at": datetime.now(timezone.utc).isoformat(),
+        }
     record.save()
 
 
@@ -453,6 +487,7 @@ def get_session(session_id: str) -> dict[str, Any]:
                 "process": turn.get("process", []),
                 "timings": turn.get("timings", {}),
                 "protocol": turn.get("protocol", ""),
+                "usage": turn.get("usage", {}),
                 "citations": _citations_from_trace(
                     record,
                     turn.get("tool_trace", []),
@@ -528,7 +563,6 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
             )
             if meta.pending_ask:
                 state["pending_ask"] = meta.pending_ask
-            profile_version_before = record.profile_version
             agent = _make_agent(record)
             agent_meta["protocol"] = getattr(agent, "protocol", "")
             result = agent.run_question(
@@ -562,17 +596,6 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
                 )
                 return
             store.append(result, state=state)
-            if record.profile_version == profile_version_before:
-                current_profile = load_profile(record.profile_path)
-                if current_profile is not None:
-                    evolved = evolve_profile_from_feedback(
-                        current_profile,
-                        text,
-                    )
-                    if evolved is not None:
-                        save_profile(record.profile_path, evolved)
-                        record.profile_version = evolved.version
-                        record.save()
             meta.message_count = len(store.turns())
             meta.pending_ask = result.ask
             if meta.title == "新对话" and text:
@@ -618,10 +641,27 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
             events.put(("end", None))
 
     threading.Thread(target=worker, daemon=True).start()
+    stream_started = time.monotonic()
+
+    def next_event() -> tuple[str | None, Any]:
+        try:
+            return events.get(timeout=2.0)
+        except queue.Empty:
+            return None, None
 
     async def stream():
         while True:
-            kind, data = await asyncio.to_thread(events.get)
+            kind, data = await asyncio.to_thread(next_event)
+            if kind is None:
+                yield _sse(
+                    "heartbeat",
+                    {
+                        "elapsed_ms": int(
+                            (time.monotonic() - stream_started) * 1000
+                        )
+                    },
+                )
+                continue
             if kind == "status":
                 message = _status_message(data)
                 if message:

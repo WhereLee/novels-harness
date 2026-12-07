@@ -1059,6 +1059,100 @@ button:focus-visible,
   font-size: 11px;
 }
 
+.deep-reading-state {
+  justify-content: center;
+}
+
+.deep-progress {
+  width: min(560px, 100%);
+  margin-top: 28px;
+  text-align: left;
+}
+
+.deep-progress-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.deep-progress-top span:first-child {
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 15px;
+}
+
+.deep-progress-track {
+  height: 2px;
+  margin-top: 9px;
+  background: var(--line);
+}
+
+.deep-progress-track span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 300ms ease;
+}
+
+.deep-progress-detail {
+  margin-top: 9px;
+  color: var(--faint);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.deep-progress-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  margin: 20px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.deep-step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.deep-step-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--line-strong);
+}
+
+.deep-step.is-done {
+  color: var(--muted);
+}
+
+.deep-step.is-done .deep-step-dot {
+  background: #6e8b62;
+}
+
+.deep-step.is-active {
+  color: var(--ink);
+}
+
+.deep-step.is-active .deep-step-dot {
+  background: var(--accent);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.deep-step.is-error {
+  color: var(--accent);
+}
+
+.deep-step.is-error .deep-step-dot {
+  background: var(--accent);
+}
+
 /* Citation drawer */
 
 .drawer-layer {

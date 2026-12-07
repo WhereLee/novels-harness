@@ -7,11 +7,23 @@ export type Health = {
   library: string;
 };
 
+export type BookProgress = {
+  phase?: string;
+  message?: string;
+  detail?: string;
+  completed?: number;
+  total?: number;
+  failed?: number;
+  elapsed_ms?: number;
+  started_at?: string;
+  heartbeat_at?: string;
+};
+
 export type BookRecord = {
   id: string;
   title: string;
   author: string;
-  status: "processing" | "profiling" | "ready" | "error";
+  status: "processing" | "deep_reading" | "profiling" | "ready" | "error";
   error: string;
   source_file: string;
   encoding: string;
@@ -20,6 +32,7 @@ export type BookRecord = {
   created_at: string;
   updated_at: string;
   profile_version: number;
+  progress?: BookProgress;
 };
 
 export type CastMember = {

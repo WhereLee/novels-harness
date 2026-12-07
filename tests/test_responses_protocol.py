@@ -10,6 +10,7 @@ from novel_harness.llm import (
     FallbackClient,
     LLMError,
     ResponsesClient,
+    _cached_tokens,
     _responses_input,
     _responses_tools,
 )
@@ -161,6 +162,35 @@ def test_responses_stream_maps_reasoning_text_and_tool_calls(
     assert response.prompt_tokens == 20
     assert response.completion_tokens == 12
     assert response.reasoning_tokens == 7
+    assert response.cached_tokens == 7
+
+
+def test_cached_tokens_reads_both_provider_usage_shapes() -> None:
+    assert (
+        _cached_tokens(
+            {"input_tokens": 100, "input_tokens_details": {"cached_tokens": 64}}
+        )
+        == 64
+    )
+    assert (
+        _cached_tokens(
+            {
+                "prompt_tokens": 100,
+                "prompt_tokens_details": {"cached_tokens": 64},
+            }
+        )
+        == 64
+    )
+    assert (
+        _cached_tokens(
+            {
+                "prompt_tokens": 100,
+                "prompt_cache_hit_tokens": 64,
+            }
+        )
+        == 64
+    )
+    assert _cached_tokens({"prompt_tokens": 100}) == 0
 
 
 def test_fallback_is_not_used_after_reasoning_was_emitted() -> None:
