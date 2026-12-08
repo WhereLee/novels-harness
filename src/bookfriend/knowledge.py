@@ -83,7 +83,7 @@ def _as_str_list(value: Any, limit: int) -> list[str]:
     return out
 
 
-def _write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
+def write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temp_name = tempfile.mkstemp(
         dir=str(path.parent),
@@ -470,6 +470,7 @@ class PriorVersion:
     book_id: str
     content: str
     status: str = "candidate"
+    confidence: str = "medium"
     parent_id: str | None = None
     evidence_ids: list[str] = field(default_factory=list)
     fitness: dict[str, float] = field(default_factory=dict)
@@ -488,6 +489,7 @@ class PriorVersion:
             )
         self.content = content
         self.status = _as_str(self.status) or "candidate"
+        self.confidence = _as_str(self.confidence) or "medium"
         self.parent_id = _as_str(self.parent_id) or None
         self.evidence_ids = _as_str_list(self.evidence_ids, MAX_EVIDENCE_IDS)
         self.version = max(1, _as_int(self.version, 1))
@@ -506,6 +508,8 @@ class PriorVersion:
             raise ValueError("PriorVersion.content 不能为空")
         if self.status not in PRIOR_STATUSES:
             raise ValueError(f"未知 Prior 状态：{self.status}")
+        if self.confidence not in CONFIDENCE_LEVELS:
+            raise ValueError(f"未知先验置信度：{self.confidence}")
         if not self.created_at:
             self.created_at = _now()
         if not self.updated_at:
@@ -521,6 +525,7 @@ class PriorVersion:
             book_id=str(data.get("book_id", "")),
             content=str(data.get("content", "")),
             status=str(data.get("status", "candidate")),
+            confidence=str(data.get("confidence", "medium")),
             parent_id=str(data.get("parent_id") or ""),
             evidence_ids=data.get("evidence_ids")
             if isinstance(data.get("evidence_ids"), list)
@@ -647,7 +652,7 @@ class PriorStore:
             for other in others:
                 self._append_status(other, "superseded")
             updated = self._append_status(current, "active")
-            _write_json_atomic(
+            write_json_atomic(
                 self.pointer_path,
                 {
                     "book_id": current.book_id,
@@ -667,7 +672,7 @@ class PriorStore:
             updated = self._append_status(current, "archived", reason=reason)
             pointer = self._read_pointer()
             if pointer and pointer.get("prior_id") == prior_id:
-                _write_json_atomic(
+                write_json_atomic(
                     self.pointer_path,
                     {
                         "book_id": current.book_id,

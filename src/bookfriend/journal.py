@@ -220,6 +220,16 @@ class JournalStore:
             return items
         return [item for item in items if item.session_id == session_id]
 
+    def since(self, cursor_id: str | None) -> list[JournalEntry]:
+        """Return entries after a cursor id, in journal append order."""
+        entries = self.entries()
+        if not cursor_id:
+            return entries
+        for index, entry in enumerate(entries):
+            if entry.id == cursor_id:
+                return entries[index + 1 :]
+        return entries
+
     def delete_session(self, session_id: str) -> int:
         """Remove one session's journal entries and atomically rewrite the file."""
         with self._lock:

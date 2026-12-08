@@ -112,6 +112,16 @@ def test_anchors_by_question_groups_citations(tmp_path: Path) -> None:
     assert anchors["问题 1"][0].startswith("- 第 34 章 第 115 行")
 
 
+def test_since_returns_entries_after_cursor(tmp_path: Path) -> None:
+    store = JournalStore(tmp_path / "journal.jsonl")
+    for turn in range(1, 5):
+        store.append(make_entry(turn))
+
+    assert [entry.turn for entry in store.since(None)] == [1, 2, 3, 4]
+    assert [entry.turn for entry in store.since("session-1:2")] == [3, 4]
+    assert [entry.turn for entry in store.since("missing")] == [1, 2, 3, 4]
+
+
 def test_delete_session_removes_only_its_entries(tmp_path: Path) -> None:
     store = JournalStore(tmp_path / "journal.jsonl")
     store.append(make_entry(1, session_id="session-1"))

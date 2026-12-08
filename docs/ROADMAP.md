@@ -61,7 +61,7 @@
 | 23 | 知识层逻辑设计：Journal/Wiki/阅读先验 schema、状态机、选择算法 | 设计文档；接口伪代码；不改运行时 | 已完成 |
 | 24 | Journal + 压缩交接：每轮记账、摘要锚点、压缩后 digest | 117 tests；真实会话落盘；旧 session 回填；删除会话同步清理；无 LLM | `v0.24-journal` |
 | 25 | 知识层 substrate：Wiki/先验/探针的 JSONL 存储、状态流转、检索接口 | 128 tests；无 LLM；状态机/检索/digest；可从文件重建 | `v0.25-knowledge-substrate` |
-| 26 | Librarian：手动触发，从 Journal + 原文抽取候选 Wiki/先验 | 候选有来源、状态、冲突；不自动 active | 待定 |
+| 26 | Librarian：手动触发，从 Journal + 原文抽取候选 Wiki/先验 | 138 tests；双 LLM（抽取+核对）；游标幂等；只写 candidate | `v0.26-librarian` |
 | 27 | 阅读先验进化选择：3 候选、探针、适应度、晋升/归档、无先验基线 | 每本书可选/拒绝先验；长度硬上限；成本可见 | 待定 |
 | 28 | 评测飞轮：失败样本 → 回归集 → 发布门禁 | 改 prompt/tool/Wiki 前后回归；holdout | 待定 |
 | 29 | SQLite：知识层索引与查询 | 文件仍为原文；可重建；迁移测试 | 待定 |

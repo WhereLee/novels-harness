@@ -1,0 +1,385 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from bookfriend.journal import JournalEntry, JournalStore
+from bookfriend.librarian import LibrarianRunner
+from bookfriend.library import BookRecord
+from novel_harness.book import Book
+from novel_harness.llm import LLMResponse
+
+
+def make_record(tmp_path: Path) -> BookRecord:
+    root = tmp_path / "book-1"
+    raw = root / "raw"
+    raw.mkdir(parents=True)
+    text = (
+        "第一章 开端\n"
+        "一灯大师用一阳指替黄蓉疗伤。\n"
+        "第二章 其他\n"
+        "郭靖离开了桃花岛。\n"
+    )
+    (raw / "001_第一章.txt").write_text(text, encoding="utf-8")
+    manifest = {
+        "sections": [
+            {
+                "seq": 1,
+                "kind": "chapter",
+                "title": "第一章",
+                "file": "001_第一章.txt",
+                "chars": len(text),
+            }
+        ]
+    }
+    (raw / "manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    return BookRecord(
+        id="book-1",
+        title="测试书",
+        status="ready",
+    ).bind(root)
+
+
+def make_journal(record: BookRecord, turn: int = 1) -> JournalStore:
+    store = JournalStore(record.knowledge_root / "journal.jsonl")
+    store.append(
+        JournalEntry(
+            id=f"session-1:{turn}",
+            book_id=record.id,
+            session_id="session-1",
+            turn=turn,
+            status="ok",
+            question=f"一灯用什么功夫？第 {turn} 问",
+            answer_excerpt="一阳指。",
+            tool_names=["read_chapter"],
+            citations=[
+                {
+                    "chapter": 1,
+                    "line": 2,
+                    "title": "第一章",
+                    "text": "一灯大师用一阳指替黄蓉疗伤。",
+                }
+            ],
+        )
+    )
+    return store
+
+
+def valid_payload() -> str:
+    return json.dumps(
+        {
+            "wiki": [
+                {
+                    "page": "一灯",
+                    "claim": "用一阳指替黄蓉疗伤",
+                    "confidence": "high",
+                    "source_ids": ["S1"],
+                }
+            ],
+            "priors": [
+                {
+                    "content": (
+                        "这是一本以江湖规矩和师承关系为骨架的武侠小说，"
+                        "不是历史考据。读武功归属时注意代称，先读前后文。"
+                    ),
+                    "confidence": "medium",
+                    "evidence_source_ids": ["S1"],
+                }
+            ],
+            "notes": "测试整理",
+        },
+        ensure_ascii=False,
+    )
+
+
+def valid_verification() -> str:
+    return json.dumps(
+        {
+            "results": [
+                {
+                    "index": 0,
+                    "supported": True,
+                    "reason": "",
+                    "corrected_claim": "",
+                }
+            ]
+        },
+        ensure_ascii=False,
+    )
+
+
+class FakeClient:
+    def __init__(self, contents: list[str]):
+        self.contents = list(contents)
+        self.calls: list[dict[str, Any]] = []
+
+    def chat(
+        self,
+        messages: list[dict[str, Any]],
+        **kwargs: Any,
+    ) -> LLMResponse:
+        self.calls.append({"messages": messages, **kwargs})
+        content = self.contents.pop(0)
+        return LLMResponse(
+            content=content,
+            tool_calls=[],
+            annotations=[],
+            prompt_tokens=100,
+            completion_tokens=50,
+            finish_reason="stop",
+        )
+
+
+def make_runner(
+    tmp_path: Path,
+    client: FakeClient,
+    *,
+    max_entries: int = 12,
+) -> tuple[LibrarianRunner, BookRecord]:
+    record = make_record(tmp_path)
+    book = Book(tmp_path, "book-1", title="测试书")
+    runner = LibrarianRunner(
+        book,
+        record,
+        client,
+        max_entries=max_entries,
+    )
+    return runner, record
+
+
+def test_librarian_creates_candidates_and_advances_cursor(
+    tmp_path: Path,
+) -> None:
+    runner, record = make_runner(
+        tmp_path,
+        FakeClient([valid_payload(), valid_verification()]),
+    )
+    make_journal(record)
+
+    result = runner.run()
+
+    assert result.status == "ok"
+    assert result.processed_entries == 1
+    assert result.wiki_created == 1
+    assert result.priors_created == 1
+    assert result.usage["prompt_tokens"] == 200
+    assert result.usage["llm_calls"] == 2
+    wiki = runner.knowledge.wiki.entries()
+    prior = runner.knowledge.priors.entries()
+    assert wiki[0].status == "candidate"
+    assert prior[0].status == "candidate"
+    assert runner.knowledge.wiki.entries(status="active") == []
+    state = json.loads(
+        (record.knowledge_root / "librarian.json").read_text(encoding="utf-8")
+    )
+    assert state["last_journal_id"] == "session-1:1"
+
+
+def test_librarian_is_noop_without_new_journal(tmp_path: Path) -> None:
+    runner, record = make_runner(
+        tmp_path,
+        FakeClient([valid_payload(), valid_verification()]),
+    )
+    make_journal(record)
+
+    assert runner.run().status == "ok"
+    second = runner.run()
+
+    assert second.status == "noop"
+    assert len(runner.client.calls) == 2
+
+
+def test_librarian_retries_invalid_json(tmp_path: Path) -> None:
+    client = FakeClient(
+        ["这不是 JSON", valid_payload(), valid_verification()]
+    )
+    runner, record = make_runner(tmp_path, client)
+    make_journal(record)
+
+    result = runner.run()
+
+    assert result.status == "ok"
+    assert result.wiki_created == 1
+    assert len(client.calls) == 3
+
+
+def test_librarian_skips_unknown_sources(tmp_path: Path) -> None:
+    payload = json.dumps(
+        {
+            "wiki": [
+                {
+                    "page": "一灯",
+                    "claim": "使用一阳指",
+                    "confidence": "high",
+                    "source_ids": ["S99"],
+                }
+            ],
+            "priors": [
+                {
+                    "content": "这是一本以江湖规矩为骨架的武侠小说。",
+                    "confidence": "medium",
+                    "evidence_source_ids": ["S99"],
+                }
+            ],
+            "notes": "",
+        },
+        ensure_ascii=False,
+    )
+    runner, record = make_runner(tmp_path, FakeClient([payload]))
+    make_journal(record)
+
+    result = runner.run()
+
+    assert result.status == "ok"
+    assert result.wiki_created == 0
+    assert result.priors_created == 0
+    assert result.wiki_skipped == 1
+    assert result.priors_skipped == 1
+    assert result.warnings
+    assert runner.knowledge.wiki.entries() == []
+    assert runner.knowledge.priors.entries() == []
+
+
+def test_librarian_dry_run_does_not_call_or_write(tmp_path: Path) -> None:
+    client = FakeClient([])
+    runner, record = make_runner(tmp_path, client)
+    make_journal(record)
+
+    result = runner.run(dry_run=True)
+
+    assert result.status == "dry_run"
+    assert result.prompt
+    assert "[原文片段]" in result.prompt
+    assert client.calls == []
+    assert runner.knowledge.wiki.entries() == []
+    assert not (record.knowledge_root / "librarian.json").is_file()
+
+
+def test_librarian_rejects_overlong_prior(tmp_path: Path) -> None:
+    payload = json.dumps(
+        {
+            "wiki": [],
+            "priors": [
+                {
+                    "content": "字" * 801,
+                    "confidence": "medium",
+                    "evidence_source_ids": ["S1"],
+                }
+            ],
+            "notes": "",
+        },
+        ensure_ascii=False,
+    )
+    runner, record = make_runner(tmp_path, FakeClient([payload]))
+    make_journal(record)
+
+    result = runner.run()
+
+    assert result.status == "ok"
+    assert result.priors_created == 0
+    assert result.priors_skipped == 1
+    assert result.warnings
+
+
+def test_librarian_verifier_drops_unsupported_claim(tmp_path: Path) -> None:
+    payload = json.loads(valid_payload())
+    payload["wiki"][0]["claim"] = "王重阳用一阳指"
+    verification = json.dumps(
+        {
+            "results": [
+                {
+                    "index": 0,
+                    "supported": False,
+                    "reason": "原文只支持一灯使用一阳指",
+                    "corrected_claim": "",
+                }
+            ]
+        },
+        ensure_ascii=False,
+    )
+    runner, record = make_runner(
+        tmp_path,
+        FakeClient([json.dumps(payload, ensure_ascii=False), verification]),
+    )
+    make_journal(record)
+
+    result = runner.run()
+
+    assert result.status == "ok"
+    assert result.wiki_created == 0
+    assert result.wiki_skipped == 1
+    assert result.warnings
+    assert runner.knowledge.wiki.entries() == []
+
+
+def test_librarian_verifier_can_correct_claim(tmp_path: Path) -> None:
+    payload = json.loads(valid_payload())
+    payload["wiki"][0]["claim"] = "段皇爷得王重阳传授先天功与一阳指"
+    verification = json.dumps(
+        {
+            "results": [
+                {
+                    "index": 0,
+                    "supported": True,
+                    "reason": "",
+                    "corrected_claim": "段皇爷得王重阳传授先天功",
+                }
+            ]
+        },
+        ensure_ascii=False,
+    )
+    runner, record = make_runner(
+        tmp_path,
+        FakeClient([json.dumps(payload, ensure_ascii=False), verification]),
+    )
+    make_journal(record)
+
+    result = runner.run()
+
+    assert result.status == "ok"
+    assert result.wiki_created == 1
+    assert runner.knowledge.wiki.entries()[0].claim == "段皇爷得王重阳传授先天功"
+
+
+def test_librarian_processes_batches_and_keeps_remaining(tmp_path: Path) -> None:
+    client = FakeClient(
+        [
+            valid_payload(),
+            valid_verification(),
+            valid_payload(),
+            valid_verification(),
+        ]
+    )
+    runner, record = make_runner(tmp_path, client, max_entries=2)
+    journal = JournalStore(record.knowledge_root / "journal.jsonl")
+    for turn in range(1, 5):
+        journal.append(
+            JournalEntry(
+                id=f"session-1:{turn}",
+                book_id=record.id,
+                session_id="session-1",
+                turn=turn,
+                status="ok",
+                question=f"问题 {turn}",
+                citations=[
+                    {
+                        "chapter": 1,
+                        "line": 2,
+                        "title": "第一章",
+                        "text": "一灯大师用一阳指替黄蓉疗伤。",
+                    }
+                ],
+            )
+        )
+
+    first = runner.run(max_entries=2)
+    second = runner.run(max_entries=2)
+
+    assert first.processed_entries == 2
+    assert first.remaining_entries == 2
+    assert second.processed_entries == 2
+    assert second.remaining_entries == 0

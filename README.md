@@ -49,6 +49,15 @@ BOOKFRIEND_READ_MAX_CHARS=200000
 
 上下文预算按 token，不按字符。聊天头部的“上下文”可以查看当前估算用量，并手动“压缩到现在”；压缩只改模型上下文，原始会话仍保留。
 
+知识整理目前是手动 CLI，不随聊天自动运行：
+
+```bash
+PYTHONPATH=src python -m bookfriend.librarian --book <book_id>
+PYTHONPATH=src python -m bookfriend.librarian --book <book_id> --dry-run
+```
+
+它读取 Journal 和原文，生成候选 Wiki / 阅读先验；只写 candidate，不自动 active。
+
 开发模式：
 
 ```bash
