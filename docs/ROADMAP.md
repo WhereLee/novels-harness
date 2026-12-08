@@ -100,6 +100,10 @@ Journal / Wiki / 先验 / 探针       已完成
 SQLite 读模型 / 知识 API / 面板    已完成
 ```
 
+下一周期计划：
+
+`docs/NEXT_PLAN_20261209.md`
+
 顺序：
 
 ```text
