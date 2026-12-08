@@ -14,6 +14,7 @@ from novel_harness.llm import make_client
 
 from .claims import ClaimChecker
 from .context import ContextBudget, TokenEstimator
+from .knowledge import KnowledgeStore
 from .memory import BookMemory
 from .profile import BookProfile
 from .prompts import build_research_prompt, build_system_prompt
@@ -132,6 +133,7 @@ class BookFriendAgent:
         book_title: str | None = None,
         profile: BookProfile | None = None,
         memory_root: Path | None = None,
+        knowledge: KnowledgeStore | None = None,
         profile_update: Callable[[str, str, str], dict[str, Any]] | None = None,
         mode: str = "chat",
         depth: int = 0,
@@ -141,6 +143,7 @@ class BookFriendAgent:
         self.book_title = book_title or getattr(book, "title", None) or book.name
         self.profile = profile
         self.memory_root = memory_root
+        self.knowledge = knowledge
         self.profile_update = profile_update
         self.memory = BookMemory(memory_root) if memory_root else None
         self.mode = mode
@@ -159,6 +162,8 @@ class BookFriendAgent:
                 "read_chapter",
                 "stats",
                 "book_memory",
+                "wiki_search",
+                "wiki_get",
             }
             self.tool_schemas = [
                 schema
@@ -197,6 +202,23 @@ class BookFriendAgent:
                 "\n\n[阅读先验，仅用于选择注意点；与原文冲突时以原文为准]\n"
                 + self.reading_prior[:800]
             )
+        if self.knowledge is not None:
+            try:
+                pages = []
+                for entry in self.knowledge.wiki.entries(status="active"):
+                    if entry.page not in pages:
+                        pages.append(entry.page)
+                    if len(pages) >= 12:
+                        break
+            except Exception:  # noqa: BLE001 - wiki is optional context
+                pages = []
+            if pages:
+                prompt += (
+                    "\n\n[本书 Wiki]\n已有页面："
+                    + "、".join(pages)
+                    + "\n涉及这些页面时先 wiki_search 找线索；"
+                    "Wiki 只作导航，关键事实仍要 read_chapter 回原文。"
+                )
         return prompt
 
     def context_snapshot(
@@ -266,6 +288,7 @@ class BookFriendAgent:
             web,
             usage,
             memory=self.memory,
+            knowledge=self.knowledge,
             research_runner=(
                 (lambda q, f: self._run_research(q, f, usage))
                 if self.depth < self.max_depth
@@ -901,6 +924,11 @@ class BookFriendAgent:
             return "在数一数"
         if name == "book_memory":
             return "在翻人物卡"
+        if name == "wiki_search":
+            query = str(args.get("query", "")).strip()
+            return f"在翻知识库“{query}”" if query else "在翻知识库"
+        if name == "wiki_get":
+            return "在展开知识条目"
         if name == "web_search":
             return "在查书外资料"
         if name == "research":
@@ -974,6 +1002,19 @@ class BookFriendAgent:
         if name == "research":
             status = str(observation.get("status", ""))
             return f"子 Agent 回来了（{status or '完成'}）", "done"
+        if name == "wiki_search":
+            if observation.get("available") is False:
+                return "知识库没有这条线索，改查原文", "done"
+            results = observation.get("results")
+            return (
+                f"找到 {len(results)} 条知识"
+                if isinstance(results, list)
+                else "知识库查完了"
+            ), "done"
+        if name == "wiki_get":
+            if observation.get("available") is False:
+                return "条目没展开，改查原文", "done"
+            return "展开了一条知识", "done"
         if name == "update_reading_profile":
             if observation.get("updated"):
                 return (
@@ -1017,6 +1058,7 @@ class BookFriendAgent:
             book_title=self.book_title,
             profile=self.profile,
             memory_root=self.memory_root,
+            knowledge=self.knowledge,
             mode="research",
             depth=self.depth + 1,
             max_depth=self.max_depth,

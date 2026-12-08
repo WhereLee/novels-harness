@@ -10,6 +10,7 @@ from novel_harness.book import Book
 from novel_harness.config import ModelSpec, ProviderConfig
 from novel_harness.llm import ChatClient, web_search_tools
 
+from .knowledge import KnowledgeStore
 from .memory import BookMemory
 from .usage import Usage
 
@@ -104,6 +105,40 @@ BOOK_TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "limit": {"type": "integer"},
                 },
                 "required": ["kind"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "wiki_search",
+            "description": (
+                "查本书的长期 Wiki：人物、术语、场景、已核对事实。"
+                "只作导航，不是证据；关键事实仍要 read_chapter 回原文。"
+                "如果本书没有 Wiki，工具会返回 available=false。"
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string"},
+                    "limit": {"type": "integer"},
+                },
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "wiki_get",
+            "description": (
+                "按 Wiki 条目 id 读取一条完整条目。"
+                "只用于展开 wiki_search 的结果；事实仍以原文为准。"
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {"id": {"type": "string"}},
+                "required": ["id"],
             },
         },
     },
@@ -279,6 +314,7 @@ class BookTools:
         web: WebSearcher,
         usage: Usage,
         memory: BookMemory | None = None,
+        knowledge: KnowledgeStore | None = None,
         research_runner: Any | None = None,
         profile_update: Callable[[str, str, str], dict[str, Any]] | None = None,
     ):
@@ -286,6 +322,7 @@ class BookTools:
         self.web = web
         self.usage = usage
         self.memory = memory
+        self.knowledge = knowledge
         self.research_runner = research_runner
         self.profile_update = profile_update
         self.search_max_hits = int(
@@ -361,6 +398,49 @@ class BookTools:
                         ),
                     }
                 return result
+            if name == "wiki_search":
+                if self.knowledge is None:
+                    return {
+                        "available": False,
+                        "note": "本书还没有 Wiki；请直接用 search_text/read_chapter。",
+                    }
+                query = str(args.get("query", "")).strip()
+                if not query:
+                    return {"error": "query 不能为空"}
+                limit = max(1, min(50, int(args.get("limit", 10))))
+                entries = self.knowledge.wiki.search(
+                    query,
+                    status="active",
+                    limit=limit,
+                )
+                return {
+                    "available": bool(entries),
+                    "query": query,
+                    "results": [entry.to_dict() for entry in entries],
+                    "note": (
+                        "Wiki 只作导航，不是证据；关键事实仍要 read_chapter 回原文。"
+                    ),
+                }
+            if name == "wiki_get":
+                if self.knowledge is None:
+                    return {
+                        "available": False,
+                        "note": "本书还没有 Wiki。",
+                    }
+                entry_id = str(args.get("id", "")).strip()
+                if not entry_id:
+                    return {"error": "id 不能为空"}
+                entry = self.knowledge.wiki.current(entry_id)
+                if entry is None or entry.status != "active":
+                    return {
+                        "available": False,
+                        "note": "这条 Wiki 不存在或不是 active。",
+                    }
+                return {
+                    "available": True,
+                    "entry": entry.to_dict(),
+                    "note": "Wiki 只作导航，不是证据；关键事实仍要 read_chapter。",
+                }
             if name == "update_reading_profile":
                 if self.profile_update is None:
                     return {

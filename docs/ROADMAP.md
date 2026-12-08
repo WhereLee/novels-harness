@@ -63,8 +63,8 @@
 | 25 | 知识层 substrate：Wiki/先验/探针的 JSONL 存储、状态流转、检索接口 | 128 tests；无 LLM；状态机/检索/digest；可从文件重建 | `v0.25-knowledge-substrate` |
 | 26 | Librarian：手动触发，从 Journal + 原文抽取候选 Wiki/先验 | 138 tests；双 LLM（抽取+核对）；游标幂等；只写 candidate | `v0.26-librarian` |
 | 27 | 阅读先验进化选择：3 候选、探针、适应度、晋升/归档、无先验基线 | 144 tests；真实 pilot 拒绝变慢候选；session 固定先验 | `v0.27-prior-selection` |
-| 28 | 评测飞轮：失败样本 → 回归集 → 发布门禁 | 改 prompt/tool/Wiki 前后回归；holdout | 待定 |
-| 29 | SQLite：知识层索引与查询 | 文件仍为原文；可重建；迁移测试 | 待定 |
+| 28 | 评测飞轮：探针回归、确定性检查 + 语义 judge、发布门禁 | 154 tests；真实 3/3；回退门禁 | `v0.29-harness` |
+| 29 | SQLite 读模型 + FTS5 + 知识 API + 知识面板 + Wiki 启用 | 154 tests；中文检索；浏览器面板；Wiki 进入问答工具链 | `v0.29-harness` |
 
 ## 第二阶段：知识层与进化选择
 
@@ -85,6 +85,20 @@
 `docs/STAGE_26_LIBRARIAN.md`
 
 `docs/STAGE_27_PRIOR_SELECTION.md`
+
+阶段 28 / 29 的实现记录见：
+
+`docs/STAGE_28_EVAL_FLYWHEEL.md`
+
+`docs/STAGE_29_SQLITE_KNOWLEDGE_UI.md`
+
+当前状态（2026-12-09）：
+
+```text
+Journal / Wiki / 先验 / 探针       已完成
+手动 Librarian / 选择 / 评测       已完成
+SQLite 读模型 / 知识 API / 面板    已完成
+```
 
 顺序：
 

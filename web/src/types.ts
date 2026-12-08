@@ -43,6 +43,81 @@ export type ContextInfo = {
   last_compaction: CompactionInfo | null;
 };
 
+export type KnowledgeOverview = {
+  book_id: string;
+  wiki: Record<string, number>;
+  priors: Record<string, number>;
+  probes: Record<string, number>;
+  journal: number;
+  active_prior: {
+    id: string;
+    content: string;
+    confidence: string;
+    updated_at: string;
+  } | null;
+  last_selection: {
+    status?: string;
+    approved?: boolean;
+    winner_id?: string;
+    reason?: string;
+    selection_probes?: number;
+    holdout_probes?: number;
+    created_at?: string;
+  } | null;
+  last_eval: {
+    status?: string;
+    passed?: boolean;
+    passed_count?: number;
+    total?: number;
+    pass_rate?: number;
+    min_pass_rate?: number;
+    previous_pass_rate?: number;
+    delta?: number;
+    created_at?: string;
+  } | null;
+};
+
+export type KnowledgeWikiItem = {
+  id: string;
+  page: string;
+  claim: string;
+  status: string;
+  confidence: string;
+  version: number;
+  sources: Array<{
+    chapter: number;
+    start: number;
+    end: number;
+    quote?: string;
+  }>;
+  updated_at: string;
+};
+
+export type KnowledgePriorItem = {
+  id: string;
+  content: string;
+  status: string;
+  confidence: string;
+  version: number;
+  evidence_ids: string[];
+  updated_at: string;
+};
+
+export type KnowledgeProbeItem = {
+  id: string;
+  question: string;
+  kind: string;
+  expect: Record<string, unknown>;
+  holdout: boolean;
+  status: string;
+  updated_at: string;
+};
+
+export type KnowledgeReports = {
+  selection: Record<string, unknown> | null;
+  eval: Record<string, unknown> | null;
+};
+
 export type CompactResult = {
   compacted: boolean;
   reason?: string;

@@ -741,12 +741,15 @@ class ProbeCase:
             0,
             _as_int(raw_expect.get("min_citations"), 0),
         )
+        judge = _clip(raw_expect.get("judge"), 2_000)
         if includes:
             expect["must_include"] = includes
         if excludes:
             expect["must_exclude"] = excludes
         if min_citations:
             expect["min_citations"] = min_citations
+        if judge:
+            expect["judge"] = judge
         self.expect = expect
         self.status = _as_str(self.status) or "active"
         if self.kind == "holdout":
@@ -832,6 +835,21 @@ class ProbeStore:
 
     def restore(self, probe_id: str) -> ProbeCase:
         return self._transition(probe_id, "active")
+
+    def entries(
+        self,
+        book_id: str | None = None,
+        *,
+        status: str | None = None,
+    ) -> list[ProbeCase]:
+        with self.log.lock:
+            items = list(self._fold_unlocked().values())
+        if book_id is not None:
+            items = [item for item in items if item.book_id == book_id]
+        if status is not None:
+            items = [item for item in items if item.status == status]
+        items.sort(key=lambda item: (item.updated_at, item.id), reverse=True)
+        return items
 
     def cases(
         self,

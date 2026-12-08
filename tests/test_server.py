@@ -8,7 +8,12 @@ from fastapi.testclient import TestClient
 
 from bookfriend.agent import QuestionResult
 from bookfriend.context import ContextBudget
-from bookfriend.knowledge import KnowledgeStore, PriorVersion
+from bookfriend.knowledge import (
+    KnowledgeStore,
+    PriorVersion,
+    ProbeCase,
+    WikiEntry,
+)
 from bookfriend.library import Library
 from bookfriend import server
 
@@ -391,6 +396,153 @@ def test_ask_result_is_exposed(
     assert session_data["pending_ask"]["question"] == "你读到哪了？"
     assert session_data["messages"][-1]["role"] == "assistant"
     assert session_data["messages"][-1]["content"] == "你读到哪了？"
+
+
+def test_knowledge_action_endpoints_are_wired(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    book = upload_book(client)
+
+    class FakeProvider:
+        name = "fake"
+        api_key = "test-key"
+        max_output_tokens = 65536
+
+    class FakeResult:
+        def to_dict(self) -> dict[str, Any]:
+            return {"status": "ok"}
+
+    class FakeLibrarian:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        def run(self, **kwargs: Any) -> FakeResult:
+            return FakeResult()
+
+    class FakeSelection:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        def run(self, **kwargs: Any) -> FakeResult:
+            return FakeResult()
+
+    class FakeEval:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        def run(self, **kwargs: Any) -> FakeResult:
+            return FakeResult()
+
+    monkeypatch.setattr(server, "get_provider_config", lambda provider: FakeProvider())
+    monkeypatch.setattr(server, "make_client", lambda *args, **kwargs: object())
+    monkeypatch.setattr(server, "LibrarianRunner", FakeLibrarian)
+    monkeypatch.setattr(server, "PriorSelectionRunner", FakeSelection)
+    monkeypatch.setattr(server, "EvalRunner", FakeEval)
+
+    assert client.post(
+        f"/api/books/{book['id']}/knowledge/consolidate",
+        json={"max_entries": 1},
+    ).json() == {"status": "ok"}
+    assert client.post(
+        f"/api/books/{book['id']}/knowledge/select-prior",
+        json={"max_candidates": 1},
+    ).json() == {"status": "ok"}
+    assert client.post(
+        f"/api/books/{book['id']}/knowledge/eval",
+        json={"min_pass_rate": 0.8},
+    ).json() == {"status": "ok"}
+
+
+def test_knowledge_endpoints_read_wiki_priors_and_probes(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    book = upload_book(client)
+    record = server.library.get(book["id"])
+    assert record is not None
+    knowledge = KnowledgeStore(record.knowledge_root)
+    knowledge.wiki.create(
+        WikiEntry(
+            id="wiki-1",
+            book_id=record.id,
+            page="一灯",
+            claim="使用一阳指",
+            sources=[
+                {
+                    "chapter": 1,
+                    "start": 1,
+                    "end": 2,
+                    "quote": "张三走进房间。",
+                }
+            ],
+        )
+    )
+    knowledge.wiki.promote("wiki-1")
+    knowledge.wiki.create(
+        WikiEntry(
+            id="wiki-2",
+            book_id=record.id,
+            page="黄药师",
+            claim="会弹指神通",
+            sources=[
+                {
+                    "chapter": 1,
+                    "start": 1,
+                    "end": 2,
+                    "quote": "张三走进房间。",
+                }
+            ],
+        )
+    )
+    knowledge.priors.create(
+        PriorVersion(
+            id="prior-1",
+            book_id=record.id,
+            content="这是一段阅读先验。",
+        )
+    )
+    knowledge.priors.promote("prior-1")
+    knowledge.probes.create(
+        ProbeCase(
+            id="probe-1",
+            book_id=record.id,
+            question="张三做了什么？",
+            expect={"must_include": ["张三"]},
+        )
+    )
+
+    overview = client.get(
+        f"/api/books/{book['id']}/knowledge/overview"
+    ).json()
+    assert overview["wiki"]["active"] == 1
+    assert overview["priors"]["active"] == 1
+    assert overview["active_prior"]["id"] == "prior-1"
+
+    wiki = client.get(
+        f"/api/books/{book['id']}/knowledge/wiki",
+        params={"q": "一阳指"},
+    ).json()
+    assert wiki[0]["id"] == "wiki-1"
+    promoted = client.post(
+        f"/api/books/{book['id']}/knowledge/wiki/wiki-2/promote"
+    )
+    assert promoted.status_code == 200
+    assert promoted.json()["status"] == "active"
+    priors = client.get(
+        f"/api/books/{book['id']}/knowledge/priors"
+    ).json()
+    assert priors[0]["id"] == "prior-1"
+    probes = client.get(
+        f"/api/books/{book['id']}/knowledge/probes"
+    ).json()
+    assert probes[0]["id"] == "probe-1"
+    reports = client.get(
+        f"/api/books/{book['id']}/knowledge/reports"
+    ).json()
+    assert reports == {"selection": None, "eval": None}
 
 
 def test_session_pins_active_prior_and_agent_receives_it(

@@ -27,6 +27,7 @@ from .knowledge import (
     write_json_atomic,
 )
 from .library import BookRecord, Library
+from .probe_judge import ProbeJudge
 from .profile import load_profile
 
 MAX_CANDIDATES = 3
@@ -137,6 +138,8 @@ def _expect_configured(probe: ProbeCase) -> bool:
     expect = probe.expect if isinstance(probe.expect, dict) else {}
     if expect.get("must_include") or expect.get("must_exclude"):
         return True
+    if expect.get("judge"):
+        return True
     return int(expect.get("min_citations", 0) or 0) > 0
 
 
@@ -223,9 +226,12 @@ class PriorSelectionRunner:
         self,
         record: BookRecord,
         agent_factory: Callable[[str, str], Any],
+        *,
+        judge: Any | None = None,
     ):
         self.record = record
         self.agent_factory = agent_factory
+        self.judge = judge
         self.knowledge = KnowledgeStore(record.knowledge_root)
         self.report_path = record.knowledge_root / "prior_selection.json"
 
@@ -244,7 +250,22 @@ class PriorSelectionRunner:
             try:
                 result = agent.run_question(probe.question)
                 passed, reason = _check_probe(probe, result)
-                run_usage = getattr(result, "usage", {}) or {}
+                run_usage = dict(getattr(result, "usage", {}) or {})
+                if (
+                    passed
+                    and self.judge is not None
+                    and isinstance(probe.expect, dict)
+                    and probe.expect.get("judge")
+                ):
+                    judge_passed, judge_reason, judge_usage = self.judge.judge(
+                        probe,
+                        str(getattr(result, "answer", "") or ""),
+                    )
+                    for key, value in judge_usage.items():
+                        run_usage[key] = int(run_usage.get(key, 0)) + int(value)
+                    if not judge_passed:
+                        passed = False
+                        reason = f"judge: {judge_reason}"
                 _usage_add(usage, run_usage)
                 runs.append(
                     ProbeRun(
@@ -630,11 +651,13 @@ def main(argv: list[str] | None = None) -> int:
             book_title=record.title,
             profile=profile,
             memory_root=record.memory_root,
+            knowledge=KnowledgeStore(record.knowledge_root),
             profile_update=None,
             client=client,
         )
 
-    runner = PriorSelectionRunner(record, factory)
+    judge = None if args.dry_run else ProbeJudge(client)
+    runner = PriorSelectionRunner(record, factory, judge=judge)
     report = runner.run(
         max_candidates=args.max_candidates,
         dry_run=args.dry_run,

@@ -8,6 +8,11 @@ import type {
   DonePayload,
   ErrorPayload,
   Health,
+  KnowledgeOverview,
+  KnowledgePriorItem,
+  KnowledgeProbeItem,
+  KnowledgeReports,
+  KnowledgeWikiItem,
   ProcessStep,
   SessionMeta,
   StatusPayload,
@@ -108,6 +113,121 @@ export async function compactSession(
 ): Promise<CompactResult> {
   return readJson<CompactResult>(
     await fetch(`/api/sessions/${sessionId}/compact`, { method: "POST" }),
+  );
+}
+
+export async function getKnowledgeOverview(
+  bookId: string,
+): Promise<KnowledgeOverview> {
+  return readJson<KnowledgeOverview>(
+    await fetch(`/api/books/${bookId}/knowledge/overview`),
+  );
+}
+
+export async function getKnowledgeWiki(
+  bookId: string,
+  query = "",
+  status?: string,
+): Promise<KnowledgeWikiItem[]> {
+  const params = new URLSearchParams();
+  if (query) params.set("q", query);
+  if (status) params.set("status", status);
+  const suffix = params.toString() ? `?${params.toString()}` : "";
+  return readJson<KnowledgeWikiItem[]>(
+    await fetch(`/api/books/${bookId}/knowledge/wiki${suffix}`),
+  );
+}
+
+export async function getKnowledgePriors(
+  bookId: string,
+  status?: string,
+): Promise<KnowledgePriorItem[]> {
+  const suffix = status ? `?status=${encodeURIComponent(status)}` : "";
+  return readJson<KnowledgePriorItem[]>(
+    await fetch(`/api/books/${bookId}/knowledge/priors${suffix}`),
+  );
+}
+
+export async function getKnowledgeProbes(
+  bookId: string,
+): Promise<KnowledgeProbeItem[]> {
+  return readJson<KnowledgeProbeItem[]>(
+    await fetch(`/api/books/${bookId}/knowledge/probes`),
+  );
+}
+
+export async function getKnowledgeReports(
+  bookId: string,
+): Promise<KnowledgeReports> {
+  return readJson<KnowledgeReports>(
+    await fetch(`/api/books/${bookId}/knowledge/reports`),
+  );
+}
+
+export async function promoteWiki(
+  bookId: string,
+  entryId: string,
+): Promise<KnowledgeWikiItem> {
+  return readJson<KnowledgeWikiItem>(
+    await fetch(
+      `/api/books/${bookId}/knowledge/wiki/${encodeURIComponent(entryId)}/promote`,
+      { method: "POST" },
+    ),
+  );
+}
+
+export async function archiveWiki(
+  bookId: string,
+  entryId: string,
+): Promise<KnowledgeWikiItem> {
+  return readJson<KnowledgeWikiItem>(
+    await fetch(
+      `/api/books/${bookId}/knowledge/wiki/${encodeURIComponent(entryId)}/archive`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: "手动归档" }),
+      },
+    ),
+  );
+}
+
+export async function consolidateKnowledge(
+  bookId: string,
+  maxEntries = 12,
+): Promise<Record<string, unknown>> {
+  return readJson<Record<string, unknown>>(
+    await fetch(`/api/books/${bookId}/knowledge/consolidate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ max_entries: maxEntries }),
+    }),
+  );
+}
+
+export async function selectPrior(
+  bookId: string,
+  maxCandidates = 3,
+): Promise<Record<string, unknown>> {
+  return readJson<Record<string, unknown>>(
+    await fetch(`/api/books/${bookId}/knowledge/select-prior`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ max_candidates: maxCandidates }),
+    }),
+  );
+}
+
+export async function runKnowledgeEval(
+  bookId: string,
+  minPassRate = 0.8,
+): Promise<Record<string, unknown>> {
+  return readJson<Record<string, unknown>>(
+    await fetch(`/api/books/${bookId}/knowledge/eval`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ min_pass_rate: minPassRate }),
+    }),
   );
 }
 

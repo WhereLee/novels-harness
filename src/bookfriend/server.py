@@ -21,12 +21,18 @@ from novel_harness.config import (
     get_model,
     get_provider_config,
 )
+from novel_harness.llm import make_client
 from .agent import BookFriendAgent, QuestionResult
 from .context import ContextBudget
+from .evaluation import EvalRunner
 from .ingest import ingest_bytes
 from .journal import JournalEntry, JournalStore
 from .knowledge import KnowledgeStore
+from .knowledge_db import KnowledgeDB
+from .librarian import LibrarianRunner
 from .library import BookRecord, Library
+from .prior_selection import PriorSelectionRunner
+from .probe_judge import ProbeJudge
 from .profile import (
     BookProfile,
     apply_profile_note,
@@ -79,6 +85,8 @@ library = Library(LIBRARY_ROOT)
 _cancel_events: dict[str, threading.Event] = {}
 _active_sessions: set[str] = set()
 _active_lock = threading.Lock()
+_active_knowledge: set[str] = set()
+_knowledge_lock = threading.Lock()
 
 
 def _begin_session_work(session_id: str) -> bool:
@@ -94,8 +102,106 @@ def _end_session_work(session_id: str) -> None:
         _active_sessions.discard(session_id)
 
 
+def _begin_knowledge_run(book_id: str) -> bool:
+    with _knowledge_lock:
+        if book_id in _active_knowledge:
+            return False
+        _active_knowledge.add(book_id)
+        return True
+
+
+def _end_knowledge_run(book_id: str) -> None:
+    with _knowledge_lock:
+        _active_knowledge.discard(book_id)
+
+
+def _read_json_file(path: Path) -> dict[str, Any] | None:
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _knowledge_reports(record: BookRecord) -> dict[str, Any]:
+    selection = _read_json_file(
+        record.knowledge_root / "prior_selection.json"
+    )
+    evaluation = _read_json_file(record.knowledge_root / "eval_report.json")
+    return {"selection": selection, "eval": evaluation}
+
+
+def _make_probe_judge() -> ProbeJudge:
+    model = get_model(MODEL_ALIAS)
+    provider = get_provider_config(model.provider)
+    if not provider.api_key:
+        raise HTTPException(status_code=400, detail="未配置模型 API key")
+    return ProbeJudge(make_client(provider, model))
+
+
+def _knowledge_overview(record: BookRecord) -> dict[str, Any]:
+    db = KnowledgeDB(record.knowledge_root)
+    data = db.overview(record.id)
+    reports = _knowledge_reports(record)
+    selection = reports.get("selection") or {}
+    evaluation = reports.get("eval") or {}
+    data["last_selection"] = (
+        {
+            key: selection.get(key)
+            for key in (
+                "status",
+                "approved",
+                "winner_id",
+                "reason",
+                "selection_probes",
+                "holdout_probes",
+                "created_at",
+            )
+        }
+        if selection
+        else None
+    )
+    data["last_eval"] = (
+        {
+            key: evaluation.get(key)
+            for key in (
+                "status",
+                "passed",
+                "passed_count",
+                "total",
+                "pass_rate",
+                "min_pass_rate",
+                "previous_pass_rate",
+                "delta",
+                "created_at",
+            )
+        }
+        if evaluation
+        else None
+    )
+    return data
+
+
 class ChatIn(BaseModel):
     text: str
+
+
+class KnowledgeRunIn(BaseModel):
+    max_entries: int = 12
+
+
+class SelectionRunIn(BaseModel):
+    max_candidates: int = 3
+
+
+class EvalRunIn(BaseModel):
+    min_pass_rate: float = 0.8
+
+
+class WikiActionIn(BaseModel):
+    reason: str = ""
 
 
 def _record_or_404(book_id: str) -> BookRecord:
@@ -194,6 +300,7 @@ def _make_agent(
         book_title=record.title,
         profile=profile,
         memory_root=record.memory_root,
+        knowledge=KnowledgeStore(record.knowledge_root),
         profile_update=_profile_updater(record),
     )
 
@@ -497,6 +604,225 @@ def get_book(book_id: str) -> dict[str, Any]:
         "profile": profile.to_dict() if profile else None,
         "chapters": book.describe().get("chapters", []),
     }
+
+
+@app.get("/api/books/{book_id}/knowledge/overview")
+def knowledge_overview(book_id: str) -> dict[str, Any]:
+    record = _record_or_404(book_id)
+    return _knowledge_overview(record)
+
+
+@app.get("/api/books/{book_id}/knowledge/wiki")
+def knowledge_wiki(
+    book_id: str,
+    q: str = "",
+    status: str | None = None,
+    limit: int = 100,
+) -> list[dict[str, Any]]:
+    record = _record_or_404(book_id)
+    db = KnowledgeDB(record.knowledge_root)
+    if q.strip():
+        return db.search_wiki(
+            record.id,
+            q,
+            status=status or "",
+            limit=limit,
+        )
+    return db.list_wiki(record.id, status=status, limit=limit)
+
+
+@app.get("/api/books/{book_id}/knowledge/priors")
+def knowledge_priors(
+    book_id: str,
+    status: str | None = None,
+    limit: int = 100,
+) -> list[dict[str, Any]]:
+    record = _record_or_404(book_id)
+    return KnowledgeDB(record.knowledge_root).list_priors(
+        record.id,
+        status=status,
+        limit=limit,
+    )
+
+
+@app.get("/api/books/{book_id}/knowledge/probes")
+def knowledge_probes(
+    book_id: str,
+    status: str | None = None,
+    limit: int = 100,
+) -> list[dict[str, Any]]:
+    record = _record_or_404(book_id)
+    return KnowledgeDB(record.knowledge_root).list_probes(
+        record.id,
+        status=status,
+        limit=limit,
+    )
+
+
+@app.get("/api/books/{book_id}/knowledge/reports")
+def knowledge_reports(book_id: str) -> dict[str, Any]:
+    record = _record_or_404(book_id)
+    return _knowledge_reports(record)
+
+
+@app.post("/api/books/{book_id}/knowledge/wiki/{entry_id}/promote")
+def knowledge_wiki_promote(
+    book_id: str,
+    entry_id: str,
+) -> dict[str, Any]:
+    record = _record_or_404(book_id)
+    try:
+        entry = KnowledgeStore(record.knowledge_root).wiki.promote(entry_id)
+        KnowledgeDB(record.knowledge_root).sync()
+        return entry.to_dict()
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="找不到这条 Wiki") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/books/{book_id}/knowledge/wiki/{entry_id}/quarantine")
+def knowledge_wiki_quarantine(
+    book_id: str,
+    entry_id: str,
+    payload: WikiActionIn,
+) -> dict[str, Any]:
+    record = _record_or_404(book_id)
+    try:
+        entry = KnowledgeStore(record.knowledge_root).wiki.quarantine(
+            entry_id,
+            payload.reason or "手动隔离",
+        )
+        KnowledgeDB(record.knowledge_root).sync()
+        return entry.to_dict()
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="找不到这条 Wiki") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/books/{book_id}/knowledge/wiki/{entry_id}/archive")
+def knowledge_wiki_archive(
+    book_id: str,
+    entry_id: str,
+    payload: WikiActionIn,
+) -> dict[str, Any]:
+    record = _record_or_404(book_id)
+    try:
+        entry = KnowledgeStore(record.knowledge_root).wiki.archive(
+            entry_id,
+            payload.reason or "手动归档",
+        )
+        KnowledgeDB(record.knowledge_root).sync()
+        return entry.to_dict()
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="找不到这条 Wiki") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/books/{book_id}/knowledge/consolidate")
+def knowledge_consolidate(
+    book_id: str,
+    payload: KnowledgeRunIn,
+) -> dict[str, Any]:
+    record = _record_or_404(book_id)
+    if not _begin_knowledge_run(book_id):
+        raise HTTPException(status_code=409, detail="这本书正在整理中")
+    try:
+        model = get_model(MODEL_ALIAS)
+        provider = get_provider_config(model.provider)
+        if not provider.api_key:
+            raise HTTPException(status_code=400, detail="未配置模型 API key")
+        client = make_client(provider, model)
+        book = record.book(library.root)
+        runner = LibrarianRunner(
+            book,
+            record,
+            client,
+            model_alias=MODEL_ALIAS,
+            max_entries=payload.max_entries,
+        )
+        result = runner.run(max_entries=payload.max_entries)
+        KnowledgeDB(record.knowledge_root).sync()
+        return result.to_dict()
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001 - return a readable UI error
+        traceback.print_exc()
+        raise HTTPException(
+            status_code=500,
+            detail=f"整理失败：{type(exc).__name__}: {exc}"[:300],
+        ) from exc
+    finally:
+        _end_knowledge_run(book_id)
+
+
+@app.post("/api/books/{book_id}/knowledge/select-prior")
+def knowledge_select_prior(
+    book_id: str,
+    payload: SelectionRunIn,
+) -> dict[str, Any]:
+    record = _record_or_404(book_id)
+    if not _begin_knowledge_run(book_id):
+        raise HTTPException(status_code=409, detail="这本书正在评估中")
+    try:
+        runner = PriorSelectionRunner(
+            record,
+            lambda prior_text, prior_id: _make_agent(
+                record,
+                reading_prior=prior_text,
+                reading_prior_id=prior_id,
+            ),
+            judge=_make_probe_judge(),
+        )
+        report = runner.run(max_candidates=payload.max_candidates)
+        KnowledgeDB(record.knowledge_root).sync()
+        return report.to_dict()
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001 - return a readable UI error
+        traceback.print_exc()
+        raise HTTPException(
+            status_code=500,
+            detail=f"先验评估失败：{type(exc).__name__}: {exc}"[:300],
+        ) from exc
+    finally:
+        _end_knowledge_run(book_id)
+
+
+@app.post("/api/books/{book_id}/knowledge/eval")
+def knowledge_eval(
+    book_id: str,
+    payload: EvalRunIn,
+) -> dict[str, Any]:
+    record = _record_or_404(book_id)
+    if not _begin_knowledge_run(book_id):
+        raise HTTPException(status_code=409, detail="这本书正在评测中")
+    try:
+        runner = EvalRunner(
+            record,
+            lambda prior_text, prior_id: _make_agent(
+                record,
+                reading_prior=prior_text,
+                reading_prior_id=prior_id,
+            ),
+            min_pass_rate=payload.min_pass_rate,
+            judge=_make_probe_judge(),
+        )
+        report = runner.run()
+        KnowledgeDB(record.knowledge_root).sync()
+        return report.to_dict()
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001 - return a readable UI error
+        traceback.print_exc()
+        raise HTTPException(
+            status_code=500,
+            detail=f"评测失败：{type(exc).__name__}: {exc}"[:300],
+        ) from exc
+    finally:
+        _end_knowledge_run(book_id)
 
 
 @app.get("/api/books/{book_id}/chapters/{seq}")

@@ -64,6 +64,14 @@ PYTHONPATH=src python -m bookfriend.librarian --book <book_id> --dry-run
 PYTHONPATH=src python -m bookfriend.prior_selection --book <book_id>
 ```
 
+回归评测：
+
+```bash
+PYTHONPATH=src python -m bookfriend.evaluation --book <book_id>
+```
+
+聊天头部的“知识”可以打开知识库面板：查看/启用 Wiki、候选先验、探针和报告，也可以手动触发整理、先验评估和回归。Wiki 是导航，不是证据；关键事实仍回原文。
+
 开发模式：
 
 ```bash

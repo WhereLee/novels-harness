@@ -9,6 +9,7 @@ import {
   readChapter,
   streamMessage,
 } from "../api";
+import KnowledgePanel from "./KnowledgePanel";
 import type {
   Ask,
   BookDetail,
@@ -460,6 +461,7 @@ export default function ChatView({ detail, onBack }: Props) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [contextInfo, setContextInfo] = useState<ContextInfo | null>(null);
   const [contextOpen, setContextOpen] = useState(false);
+  const [knowledgeOpen, setKnowledgeOpen] = useState(false);
   const [compacting, setCompacting] = useState(false);
   const [confirmCompact, setConfirmCompact] = useState(false);
   const [compactNotice, setCompactNotice] = useState("");
@@ -1043,6 +1045,18 @@ export default function ChatView({ detail, onBack }: Props) {
             </span>
             <button
               type="button"
+              className="context-chip knowledge-chip"
+              title="查看 Wiki、先验、探针和评测"
+              onClick={() => {
+                setKnowledgeOpen(true);
+                setContextOpen(false);
+              }}
+            >
+              <span className="context-chip-label">知识</span>
+              <strong>库</strong>
+            </button>
+            <button
+              type="button"
               className={`context-chip ${contextOpen ? "is-open" : ""}`}
               aria-expanded={contextOpen}
               title="查看上下文预算和压缩"
@@ -1351,6 +1365,13 @@ export default function ChatView({ detail, onBack }: Props) {
           bookId={book.id}
           citations={selectedCitations}
           onClose={() => setSelectedCitations(null)}
+        />
+      )}
+
+      {knowledgeOpen && (
+        <KnowledgePanel
+          bookId={book.id}
+          onClose={() => setKnowledgeOpen(false)}
         />
       )}
     </div>

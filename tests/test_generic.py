@@ -10,6 +10,7 @@ from bookfriend.library import Library
 from bookfriend.memory import BookMemory
 from bookfriend.profile import BookProfile
 from bookfriend.prompts import build_system_prompt
+from bookfriend.knowledge import KnowledgeStore, WikiEntry
 from bookfriend.tools import BookTools
 from bookfriend.usage import Usage
 from novel_harness.book import Book
@@ -132,6 +133,48 @@ def test_book_memory_unavailable_is_friendly(tmp_path: Path) -> None:
 
     assert result["available"] is False
     assert "search_text" in result["note"]
+
+
+def test_wiki_tools_search_and_get_active_entries(tmp_path: Path) -> None:
+    library = Library(tmp_path / "library")
+    record = ingest_bytes(
+        library,
+        data="第一章 开端\n张三走进房间。\n".encode("utf-8"),
+        title="知识库",
+    )
+    book = Book(library.root, record.id, title=record.title)
+    knowledge = KnowledgeStore(record.knowledge_root)
+    knowledge.wiki.create(
+        WikiEntry(
+            id="wiki-1",
+            book_id=record.id,
+            page="张三",
+            claim="走进房间",
+            sources=[
+                {
+                    "chapter": 1,
+                    "start": 1,
+                    "end": 1,
+                    "quote": "张三走进房间。",
+                }
+            ],
+        )
+    )
+    knowledge.wiki.promote("wiki-1")
+    tools = BookTools(
+        book,
+        None,  # type: ignore[arg-type]
+        Usage(),
+        knowledge=knowledge,
+    )
+
+    search = tools.execute("wiki_search", {"query": "张三"})
+    fetched = tools.execute("wiki_get", {"id": "wiki-1"})
+
+    assert search["available"] is True
+    assert search["results"][0]["page"] == "张三"
+    assert fetched["available"] is True
+    assert fetched["entry"]["claim"] == "走进房间"
 
 
 class PromptClient:
