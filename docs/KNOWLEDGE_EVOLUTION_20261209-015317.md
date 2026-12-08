@@ -690,7 +690,7 @@ else:
 | --- | --- | --- | --- |
 | 23 | 本文档：数据模型、状态机、接口、选择算法 | 设计文档 | 逻辑闭环，可据此写代码（已完成） |
 | 24 | Journal + 压缩交接：每轮记账、摘要锚点、压缩后 digest | Journal 存储 + Agent 接线 + 测试 | 压缩后仍能通过锚点恢复事实；无 LLM |
-| 25 | 知识层 substrate：Wiki/Prior/Probe 的 JSONL 存储 | `knowledge.py` + 测试 | 增删查、状态流转、版本回滚；无 LLM |
+| 25 | 知识层 substrate：Wiki/Prior/Probe 的 JSONL 存储 | `knowledge.py` + 测试 | 已完成：状态流转、检索、digest、版本/指针；无 LLM |
 | 26 | Librarian：手动触发抽取 | 候选 Wiki/先验入库，带来源和状态 | 不自动进 active；冲突可见 |
 | 27 | 阅读先验进化选择（含 pilot） | 3 候选、探针、适应度、晋升/归档 | 每本书可选/拒绝先验；长度硬上限 |
 | 28 | 评测飞轮 | 失败样本入库、回归集、发布门禁 | 改 prompt/tool/Wiki 前后回归 |
