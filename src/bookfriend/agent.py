@@ -212,6 +212,7 @@ class BookFriendAgent:
         history: list[dict[str, Any]],
         *,
         force: bool = True,
+        memory_anchors: dict[str, list[str]] | None = None,
     ) -> tuple[list[dict[str, Any]], dict[str, Any] | None, dict[str, int]]:
         usage = Usage()
         compacted, meta = self._maybe_compact(
@@ -219,6 +220,7 @@ class BookFriendAgent:
             usage,
             system_prompt=self._system_prompt(),
             force=force,
+            memory_anchors=memory_anchors,
         )
         return compacted, meta, usage.as_dict()
 
@@ -237,6 +239,7 @@ class BookFriendAgent:
         on_reasoning: Any | None = None,
         on_process: Any | None = None,
         cancel_check: Callable[[], bool] | None = None,
+        memory_anchors: dict[str, list[str]] | None = None,
     ) -> QuestionResult:
         started = time.monotonic()
         usage = Usage()
@@ -370,6 +373,7 @@ class BookFriendAgent:
             history_messages,
             usage,
             system_prompt=system_prompt,
+            memory_anchors=memory_anchors,
         )
         messages = [
             {"role": "system", "content": system_prompt},
@@ -1221,6 +1225,7 @@ class BookFriendAgent:
         *,
         system_prompt: str,
         force: bool = False,
+        memory_anchors: dict[str, list[str]] | None = None,
     ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
         request_messages = [
             {"role": "system", "content": system_prompt},
@@ -1261,11 +1266,19 @@ class BookFriendAgent:
         old = [*summaries, *old_messages]
         summary, mode, error, summary_meta = self._summarize(old, usage)
         label = "手动压缩" if force else "自动压缩"
+        selected_anchors = self._select_memory_anchors(
+            old_messages,
+            memory_anchors,
+        )
+        anchor_block = self._format_memory_anchors(selected_anchors)
+        summary_content = (
+            f"[早期对话摘要，{label}；具体原文可用工具重查]\n" + summary
+        )
+        if anchor_block:
+            summary_content += "\n\n" + anchor_block
         summary_message = {
             "role": "system",
-            "content": (
-                f"[早期对话摘要，{label}；具体原文可用工具重查]\n" + summary
-            ),
+            "content": summary_content,
         }
         compacted_history = [summary_message, *keep]
         after_raw = self.estimator.raw_request(
@@ -1302,6 +1315,13 @@ class BookFriendAgent:
                 "summary_chars": len(summary),
                 "summary_tokens": self.estimator.estimate_text(summary),
                 "summary": summary,
+                "memory_anchor_lines": (
+                    anchor_block.count("\n") if anchor_block else 0
+                ),
+                "memory_anchor_chars": len(anchor_block),
+                "anchor_estimated_tokens": self.estimator.estimate_text(
+                    anchor_block
+                ),
                 "error": error,
                 **summary_meta,
             },
@@ -1388,6 +1408,56 @@ class BookFriendAgent:
                 + transcript[-tail_chars:]
             )
         return transcript
+
+    @staticmethod
+    def _select_memory_anchors(
+        old_messages: list[dict[str, Any]],
+        anchors_by_question: dict[str, list[str]] | None,
+    ) -> list[str]:
+        if not anchors_by_question:
+            return []
+        selected: list[str] = []
+        matched = False
+        for message in old_messages:
+            if message.get("role") != "user":
+                continue
+            question = " ".join(
+                str(message.get("content") or "").split()
+            )
+            lines = anchors_by_question.get(question)
+            if not lines:
+                continue
+            matched = True
+            selected.extend(lines)
+        if matched:
+            return selected
+        for lines in anchors_by_question.values():
+            selected.extend(lines)
+        return selected
+
+    @staticmethod
+    def _format_memory_anchors(anchors: list[str] | None) -> str:
+        if not anchors:
+            return ""
+        lines: list[str] = []
+        total = 0
+        for raw in anchors:
+            line = " ".join(str(raw or "").split())
+            if not line:
+                continue
+            if not line.startswith("- "):
+                line = "- " + line
+            if len(line) > 120:
+                line = line[:119] + "…"
+            if lines and total + len(line) + 1 > 800:
+                break
+            lines.append(line)
+            total += len(line) + 1
+            if len(lines) >= 8:
+                break
+        if not lines:
+            return ""
+        return "[记忆锚点]\n" + "\n".join(lines)
 
     def _trim_summary(self, summary: str) -> str:
         limit = max(1000, self.budget.compaction_summary_tokens)

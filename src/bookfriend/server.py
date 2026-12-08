@@ -24,6 +24,7 @@ from novel_harness.config import (
 from .agent import BookFriendAgent, QuestionResult
 from .context import ContextBudget
 from .ingest import ingest_bytes
+from .journal import JournalEntry, JournalStore
 from .library import BookRecord, Library
 from .profile import (
     BookProfile,
@@ -254,6 +255,95 @@ def _citations(record: BookRecord, result: Any) -> list[dict[str, Any]]:
     return _citations_from_trace(record, result.tool_trace)
 
 
+def _journal_store(record: BookRecord) -> JournalStore:
+    return JournalStore(record.knowledge_root / "journal.jsonl")
+
+
+def _append_journal(
+    record: BookRecord,
+    meta: SessionMeta,
+    store: Any,
+    result: QuestionResult,
+) -> None:
+    try:
+        turn = len(store.turns())
+        tool_names = [
+            str(item.get("tool"))
+            for item in result.tool_trace
+            if isinstance(item, dict) and item.get("tool")
+        ]
+        entry = JournalEntry(
+            id=f"{meta.id}:{turn}",
+            book_id=record.id,
+            session_id=meta.id,
+            turn=turn,
+            status=result.status,
+            question=result.question,
+            answer_excerpt=result.answer,
+            error=result.error,
+            tool_names=tool_names,
+            citations=_citations_from_trace(record, result.tool_trace),
+        )
+        _journal_store(record).append(entry)
+    except Exception:  # noqa: BLE001 - journal must not fail a completed turn
+        traceback.print_exc()
+
+
+def _backfill_journal(
+    record: BookRecord,
+    meta: SessionMeta,
+    store: Any,
+) -> None:
+    try:
+        journal = _journal_store(record)
+        existing = {
+            entry.id for entry in journal.entries(session_id=meta.id)
+        }
+        for index, turn in enumerate(store.turns(), 1):
+            if not isinstance(turn, dict):
+                continue
+            question = str(turn.get("question", "")).strip()
+            if not question:
+                continue
+            entry_id = f"{meta.id}:{index}"
+            if entry_id in existing:
+                continue
+            entry = JournalEntry(
+                id=entry_id,
+                book_id=record.id,
+                session_id=meta.id,
+                turn=index,
+                status=str(turn.get("status", "ok")),
+                question=question,
+                answer_excerpt=str(turn.get("answer", "")),
+                error=str(turn.get("error", "")),
+                tool_names=[
+                    str(item.get("tool"))
+                    for item in turn.get("tool_trace", [])
+                    if isinstance(item, dict) and item.get("tool")
+                ],
+                citations=_citations_from_trace(
+                    record,
+                    turn.get("tool_trace", []),
+                ),
+                created_at=str(turn.get("ts", "")),
+            )
+            journal.append(entry)
+    except Exception:  # noqa: BLE001 - backfill is best-effort
+        traceback.print_exc()
+
+
+def _journal_anchors(
+    record: BookRecord,
+    session_id: str,
+) -> dict[str, list[str]]:
+    try:
+        return _journal_store(record).anchors_by_question(session_id)
+    except Exception:  # noqa: BLE001 - anchors are best-effort
+        traceback.print_exc()
+        return {}
+
+
 def _status_message(event: dict[str, Any]) -> str:
     kind = event.get("event")
     if kind == "llm_start":
@@ -447,6 +537,19 @@ def get_session(session_id: str) -> dict[str, Any]:
     }
 
 
+@app.get("/api/sessions/{session_id}/journal")
+def get_session_journal(session_id: str) -> dict[str, Any]:
+    record, meta, manager = _session_or_404(session_id)
+    _backfill_journal(record, meta, manager.store(meta))
+    store = _journal_store(record)
+    entries = store.entries(session_id=session_id)
+    return {
+        "entries": [entry.to_dict() for entry in entries],
+        "digest": store.digest(session_id, limit=8),
+        "count": len(entries),
+    }
+
+
 @app.get("/api/sessions/{session_id}/context")
 def get_session_context(session_id: str) -> dict[str, Any]:
     record, meta, manager = _session_or_404(session_id)
@@ -492,6 +595,7 @@ def compact_session(session_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail="这个会话正在处理中")
     try:
         store = manager.store(meta)
+        _backfill_journal(record, meta, store)
         history = store.messages()
         if not history:
             return {
@@ -508,6 +612,7 @@ def compact_session(session_id: str) -> dict[str, Any]:
         compacted, compaction, usage = agent.compact_history(
             history,
             force=True,
+            memory_anchors=_journal_anchors(record, session_id),
         )
         if not compaction:
             after = agent.context_snapshot(compacted)
@@ -573,7 +678,9 @@ def compact_session(session_id: str) -> dict[str, Any]:
 @app.delete("/api/sessions/{session_id}")
 def delete_session(session_id: str) -> dict[str, Any]:
     record, meta, manager = _session_or_404(session_id)
-    return {"deleted": manager.delete(meta.id)}
+    removed = _journal_store(record).delete_session(session_id)
+    deleted = manager.delete(meta.id)
+    return {"deleted": deleted, "journal_entries_removed": removed}
 
 
 @app.post("/api/sessions/{session_id}/cancel")
@@ -624,6 +731,7 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
         turn_started = time.monotonic()
         state: dict[str, Any] | None = None
         try:
+            _backfill_journal(record, meta, store)
             history = store.messages()
             state = chat_state(
                 topic=record.title,
@@ -650,6 +758,7 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
                 on_reasoning=on_reasoning,
                 on_process=on_process,
                 cancel_check=cancel_event.is_set,
+                memory_anchors=_journal_anchors(record, session_id),
             )
             agent_meta["fallback_reason"] = str(
                 getattr(getattr(agent, "client", None), "last_fallback_reason", "")
@@ -659,6 +768,7 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
                 result.error = result.error or "用户停止"
                 if result.process or result.reasoning:
                     store.append(result, state=state)
+                    _append_journal(record, meta, store, result)
                     meta.message_count = len(store.turns())
                     manager.save(meta)
                 events.put(
@@ -672,6 +782,7 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
                 )
                 return
             store.append(result, state=state)
+            _append_journal(record, meta, store, result)
             meta.message_count = len(store.turns())
             meta.pending_ask = result.ask
             if meta.title == "新对话" and text:
@@ -696,6 +807,7 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
                 )
                 try:
                     store.append(failed, state=state or {})
+                    _append_journal(record, meta, store, failed)
                     meta.message_count = len(store.turns())
                     manager.save(meta)
                 except Exception:  # noqa: BLE001 - keep original error visible

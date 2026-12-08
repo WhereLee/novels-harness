@@ -89,6 +89,43 @@ def test_compaction_uses_model_summary_and_keeps_recent() -> None:
     assert usage.completion_tokens == 20
 
 
+def test_compaction_includes_memory_anchors() -> None:
+    client = FakeClient(content="MODEL SUMMARY")
+    agent = make_agent(client)
+    messages = long_messages()
+    anchors = {
+        messages[0]["content"]: ["- 第 34 章 115 行：一阳指"],
+        messages[2]["content"]: ["- 第 17 章 331 行：华山论剑"],
+        messages[6]["content"]: ["- 第 99 章 1 行：这段还在保留窗口里"],
+    }
+
+    compacted, meta = agent._maybe_compact(
+        messages,
+        Usage(),
+        system_prompt="SYS",
+        memory_anchors=anchors,
+    )
+
+    assert meta is not None
+    assert meta["memory_anchor_lines"] == 2
+    assert meta["memory_anchor_chars"] > 0
+    assert "MODEL SUMMARY" in compacted[0]["content"]
+    assert "[记忆锚点]" in compacted[0]["content"]
+    assert "第 34 章 115 行" in compacted[0]["content"]
+    assert "第 17 章 331 行" in compacted[0]["content"]
+    assert "第 99 章" not in compacted[0]["content"]
+
+
+def test_memory_anchor_block_is_capped() -> None:
+    anchors = [f"- 第 {index} 章 第 {index} 行：锚点" for index in range(20)]
+
+    block = BookFriendAgent._format_memory_anchors(anchors)
+
+    assert block
+    assert block.count("\n") <= 8
+    assert len(block) <= 900
+
+
 def test_compaction_falls_back_when_summary_call_fails() -> None:
     client = FakeClient(error=RuntimeError("boom"))
     agent = make_agent(client)

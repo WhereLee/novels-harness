@@ -149,6 +149,64 @@ def test_session_and_chat_stream(
     ]
     assert session_data["session"]["message_count"] == 1
 
+    journal = client.get(f"/api/sessions/{session['id']}/journal").json()
+    assert journal["count"] == 1
+    entry = journal["entries"][0]
+    assert entry["question"] == "张三什么时候出场？"
+    assert entry["status"] == "ok"
+    assert entry["tool_names"] == ["search_text"]
+    assert entry["citations"][0]["chapter"] == 1
+    assert entry["citations"][0]["line"] == 1
+    assert journal["digest"]
+
+    deleted = client.delete(f"/api/sessions/{session['id']}").json()
+    assert deleted["deleted"] is True
+    assert deleted["journal_entries_removed"] == 1
+
+
+def test_journal_backfills_existing_turns(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    book = upload_book(client)
+    session = client.post(
+        f"/api/books/{book['id']}/sessions"
+    ).json()
+    record = server.library.get(book["id"])
+    assert record is not None
+    manager = server.SessionManager(record)
+    meta = manager.get(session["id"])
+    assert meta is not None
+    manager.store(meta).append(
+        QuestionResult(
+            question="旧问题",
+            answer="旧回答",
+            status="ok",
+            elapsed_ms=1,
+            usage={},
+            tool_trace=[
+                {
+                    "tool": "read_chapter",
+                    "args": {"chapter": 1, "start": 1, "end": 2},
+                    "observation": {
+                        "chapter": 1,
+                        "start": 1,
+                        "end": 2,
+                        "text": "张三走进房间。",
+                    },
+                }
+            ],
+        )
+    )
+
+    journal = client.get(f"/api/sessions/{session['id']}/journal").json()
+
+    assert journal["count"] == 1
+    assert journal["entries"][0]["question"] == "旧问题"
+    assert journal["entries"][0]["tool_names"] == ["read_chapter"]
+    assert journal["entries"][0]["citations"][0]["chapter"] == 1
+
 
 def test_chat_stream_emits_reasoning_and_process_and_persists(
     tmp_path: Path,
@@ -382,6 +440,7 @@ def test_manual_compaction_persists_history(
             history: list[dict[str, Any]],
             *,
             force: bool = True,
+            memory_anchors: list[str] | None = None,
         ) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, int]]:
             compacted = [
                 {

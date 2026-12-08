@@ -301,12 +301,11 @@ cached_tokens：5,696
 
 当前计划：
 
-1. 知识层 substrate：Journal / Wiki / 阅读先验；
-2. Journal 写入与压缩交接；
+1. Journal + 压缩交接；
+2. 知识层 substrate：Wiki / 阅读先验；
 3. Librarian 候选抽取；
 4. 阅读先验进化选择；
 5. 评测飞轮；
-6. SQLite 迁移；
-7. 多用户/共享知识/业务反哺（未来）。
+6. SQLite 迁移。
 
 SQLite 延后到知识层稳定之后；Redis 仍不引入，等出现多实例、队列、锁、限流、跨实例 SSE 时再考虑。

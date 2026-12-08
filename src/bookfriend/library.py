@@ -53,6 +53,10 @@ class BookRecord:
         return self.root / "memory"
 
     @property
+    def knowledge_root(self) -> Path:
+        return self.root / "knowledge"
+
+    @property
     def profile_path(self) -> Path:
         return self.root / "profile.json"
 

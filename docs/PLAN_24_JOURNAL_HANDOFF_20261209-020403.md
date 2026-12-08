@@ -3,7 +3,7 @@
 - 时间：2026-12-09 02:04:03 +08:00
 - 分支：`feat/book-map-redesign`
 - 前置：`v0.23-context`（token 预算、自动/手动压缩）
-- 状态：具体实施计划；尚未改代码
+- 状态：已实现；待最终提交与验证
 - 关联：
   - `docs/ROADMAP.md`
   - `docs/KNOWLEDGE_EVOLUTION_20261209-015317.md`
@@ -92,7 +92,6 @@ data/library/<book_id>/knowledge/
 class JournalEntry:
     id: str
     book_id: str
-    user_id: str
     session_id: str
     turn: int
     status: str
@@ -130,7 +129,6 @@ class JournalStore:
 字段来源：
 
 - `book_id`：`record.id`
-- `user_id`：当前 `"local"`
 - `session_id`：`meta.id`
 - `turn`：`len(store.turns())`
 - `status`：`result.status`
@@ -306,12 +304,46 @@ agent.compact_history(history, force=True, memory_anchors=anchors)
 | 锚点太长 | 最多 8 条，每条 ≤ 80 字 |
 | 锚点错误 | 锚点只是定位，不替代 `read_chapter` |
 | 压缩摘要变得更长 | 锚点总长度硬上限；超了就截断 |
-| 多用户隔离 | 现在写 `user_id="local"`，字段预留 |
 | 损坏文件 | 解析失败跳过该行，不阻塞 |
 
 ---
 
-## 八、阶段 25 以后
+## 八、实施结果
+
+已落代码：
+
+- `src/bookfriend/journal.py`
+  - 单进程线程安全；
+  - append-only JSONL；
+  - 写入后 flush + fsync；
+  - 幂等 ID；
+  - 损坏行跳过；
+  - 内存缓存；
+  - digest 锚点。
+- `src/bookfriend/library.py`
+  - `BookRecord.knowledge_root`。
+- `src/bookfriend/server.py`
+  - 每轮写 Journal；
+  - `GET /api/sessions/{id}/journal`；
+  - 自动/手动压缩传入 Journal 锚点；
+  - 删除会话时同步清理该会话的 Journal 条目；
+  - 旧 session 在发送消息/读取 Journal 时自动回填。
+- `src/bookfriend/agent.py`
+  - `memory_anchors` 参数；
+  - 按“被压缩掉的 user 问题”精确匹配锚点；
+  - 只有发生压缩时才追加 `[记忆锚点]`；
+  - 锚点长度硬上限（8 条 / 800 字）。
+
+验证：
+
+- 单元测试：Journal 增删查、幂等、digest、按问题分组锚点、损坏行、并发写入、删除会话；
+- 压缩测试：摘要包含锚点，且只包含被压缩问题的锚点；
+- server 测试：一轮问答后 Journal 可读，旧 turn 回填，删除会话时 Journal 清理；
+- 真实临时书问答：Journal 写入成功，引用和 digest 正确；
+- 现有《射雕》会话的 2 轮历史已回填为 Journal；
+- 全量测试：117 passed。
+
+## 九、阶段 25 以后
 
 阶段 24 完成后，再按顺序：
 
@@ -321,7 +353,6 @@ agent.compact_history(history, force=True, memory_anchors=anchors)
 27  阅读先验进化选择（含 pilot）
 28  评测飞轮
 29  SQLite
-30  多用户/共享知识/业务反哺
 ```
 
 阶段 24 的 Journal 是阶段 25/26 的原料；  
