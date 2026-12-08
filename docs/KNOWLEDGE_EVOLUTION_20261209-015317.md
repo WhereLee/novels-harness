@@ -692,7 +692,7 @@ else:
 | 24 | Journal + 压缩交接：每轮记账、摘要锚点、压缩后 digest | Journal 存储 + Agent 接线 + 测试 | 压缩后仍能通过锚点恢复事实；无 LLM |
 | 25 | 知识层 substrate：Wiki/Prior/Probe 的 JSONL 存储 | `knowledge.py` + 测试 | 已完成：状态流转、检索、digest、版本/指针；无 LLM |
 | 26 | Librarian：手动触发抽取 | 候选 Wiki/先验入库，带来源和状态 | 已完成：抽取 + 二次事实核对；不自动 active |
-| 27 | 阅读先验进化选择（含 pilot） | 3 候选、探针、适应度、晋升/归档 | 每本书可选/拒绝先验；长度硬上限 |
+| 27 | 阅读先验进化选择（含 pilot） | 3 候选、探针、适应度、晋升/归档 | 已完成：baseline/成本/holdout；真实 pilot 拒绝变慢候选 |
 | 28 | 评测飞轮 | 失败样本入库、回归集、发布门禁 | 改 prompt/tool/Wiki 前后回归 |
 | 29 | SQLite | 知识层索引与查询 | 文件仍为原文；可重建；迁移测试 |
 

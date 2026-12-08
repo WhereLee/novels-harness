@@ -58,6 +58,12 @@ PYTHONPATH=src python -m bookfriend.librarian --book <book_id> --dry-run
 
 它读取 Journal 和原文，生成候选 Wiki / 阅读先验；只写 candidate，不自动 active。
 
+阅读先验需要手动选择，只有优于“无先验 baseline”才会晋升：
+
+```bash
+PYTHONPATH=src python -m bookfriend.prior_selection --book <book_id>
+```
+
 开发模式：
 
 ```bash

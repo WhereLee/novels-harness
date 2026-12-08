@@ -126,6 +126,8 @@ class BookFriendAgent:
         temperature: float = 0.5,
         budget: ContextBudget | None = None,
         token_calibration: float = 1.0,
+        reading_prior: str = "",
+        reading_prior_id: str = "",
         client: Any | None = None,
         book_title: str | None = None,
         profile: BookProfile | None = None,
@@ -173,6 +175,8 @@ class BookFriendAgent:
         self.temperature = temperature
         self.budget = budget or ContextBudget.from_env()
         self.estimator = TokenEstimator(calibration=token_calibration)
+        self.reading_prior = " ".join(str(reading_prior or "").split())
+        self.reading_prior_id = str(reading_prior_id or "").strip()
         self._quote_corpus: str | None = None
 
     @property
@@ -182,11 +186,18 @@ class BookFriendAgent:
 
     def _system_prompt(self) -> str:
         if self.mode == "research":
-            return build_research_prompt(self.book_title)
-        return build_system_prompt(
-            self.book_title,
-            self.profile.summary() if self.profile else "",
-        )
+            prompt = build_research_prompt(self.book_title)
+        else:
+            prompt = build_system_prompt(
+                self.book_title,
+                self.profile.summary() if self.profile else "",
+            )
+        if self.reading_prior:
+            prompt += (
+                "\n\n[阅读先验，仅用于选择注意点；与原文冲突时以原文为准]\n"
+                + self.reading_prior[:800]
+            )
+        return prompt
 
     def context_snapshot(
         self,
@@ -398,6 +409,8 @@ class BookFriendAgent:
             context_tokens=self._request_tokens(messages),
             context_chars=self._context_chars(messages),
             system_chars=len(system_prompt),
+            prior_id=self.reading_prior_id,
+            prior_chars=len(self.reading_prior),
             prefix_hash=hashlib.sha256(
                 system_prompt.encode("utf-8")
             ).hexdigest()[:12],
@@ -998,6 +1011,8 @@ class BookFriendAgent:
             temperature=self.temperature,
             budget=self.budget,
             token_calibration=self.estimator.calibration,
+            reading_prior=self.reading_prior,
+            reading_prior_id=self.reading_prior_id,
             client=self.client,
             book_title=self.book_title,
             profile=self.profile,

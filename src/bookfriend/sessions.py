@@ -24,6 +24,7 @@ class SessionMeta:
     updated_at: str = field(default_factory=_now)
     pending_ask: dict[str, Any] | None = None
     message_count: int = 0
+    prior_id: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -38,6 +39,7 @@ class SessionMeta:
             "updated_at",
             "pending_ask",
             "message_count",
+            "prior_id",
         }
         return cls(**{key: value for key, value in data.items() if key in allowed})
 

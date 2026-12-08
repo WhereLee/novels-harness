@@ -25,6 +25,7 @@ from .agent import BookFriendAgent, QuestionResult
 from .context import ContextBudget
 from .ingest import ingest_bytes
 from .journal import JournalEntry, JournalStore
+from .knowledge import KnowledgeStore
 from .library import BookRecord, Library
 from .profile import (
     BookProfile,
@@ -146,10 +147,29 @@ def _profile_updater(
     return update
 
 
+def _session_prior(
+    record: BookRecord,
+    meta: SessionMeta,
+) -> tuple[str, str]:
+    prior_id = str(getattr(meta, "prior_id", "") or "").strip()
+    if not prior_id:
+        return "", ""
+    try:
+        prior = KnowledgeStore(record.knowledge_root).priors.current(prior_id)
+    except Exception:  # noqa: BLE001 - prior is optional context
+        traceback.print_exc()
+        return "", ""
+    if prior is None or prior.status not in ("active", "superseded"):
+        return "", ""
+    return prior.content, prior.id
+
+
 def _make_agent(
     record: BookRecord,
     *,
     token_calibration: float = 1.0,
+    reading_prior: str = "",
+    reading_prior_id: str = "",
 ) -> BookFriendAgent:
     model = get_model(MODEL_ALIAS)
     provider = get_provider_config(model.provider)
@@ -169,6 +189,8 @@ def _make_agent(
         temperature=float(os.environ.get("BOOKFRIEND_TEMPERATURE", "0.5")),
         budget=ContextBudget.from_env(),
         token_calibration=token_calibration,
+        reading_prior=reading_prior,
+        reading_prior_id=reading_prior_id,
         book_title=record.title,
         profile=profile,
         memory_root=record.memory_root,
@@ -495,7 +517,16 @@ def read_chapter(
 @app.post("/api/books/{book_id}/sessions")
 def create_session(book_id: str) -> dict[str, Any]:
     record = _record_or_404(book_id)
-    meta = SessionManager(record).create()
+    manager = SessionManager(record)
+    meta = manager.create()
+    try:
+        active = KnowledgeStore(record.knowledge_root).priors.active(record.id)
+    except Exception:  # noqa: BLE001 - prior is optional
+        traceback.print_exc()
+        active = None
+    if active is not None:
+        meta.prior_id = active.id
+        manager.save(meta)
     return meta.to_dict()
 
 
@@ -555,9 +586,12 @@ def get_session_context(session_id: str) -> dict[str, Any]:
     record, meta, manager = _session_or_404(session_id)
     store = manager.store(meta)
     history = store.messages()
+    prior_text, prior_id = _session_prior(record, meta)
     agent = _make_agent(
         record,
         token_calibration=store.token_calibration(),
+        reading_prior=prior_text,
+        reading_prior_id=prior_id,
     )
     snapshot = agent.context_snapshot(history)
     last = store.last_compaction()
@@ -604,9 +638,12 @@ def compact_session(session_id: str) -> dict[str, Any]:
                 "before_tokens": 0,
                 "after_tokens": 0,
             }
+        prior_text, prior_id = _session_prior(record, meta)
         agent = _make_agent(
             record,
             token_calibration=store.token_calibration(),
+            reading_prior=prior_text,
+            reading_prior_id=prior_id,
         )
         before = agent.context_snapshot(history)
         compacted, compaction, usage = agent.compact_history(
@@ -744,9 +781,12 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
             )
             if meta.pending_ask:
                 state["pending_ask"] = meta.pending_ask
+            prior_text, prior_id = _session_prior(record, meta)
             agent = _make_agent(
                 record,
                 token_calibration=store.token_calibration(),
+                reading_prior=prior_text,
+                reading_prior_id=prior_id,
             )
             agent_meta["protocol"] = getattr(agent, "protocol", "")
             result = agent.run_question(

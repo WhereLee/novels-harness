@@ -721,6 +721,7 @@ class ProbeCase:
     question: str
     kind: str = "real"
     checks: list[str] = field(default_factory=list)
+    expect: dict[str, Any] = field(default_factory=dict)
     holdout: bool = False
     status: str = "active"
     created_at: str = field(default_factory=_now)
@@ -732,6 +733,21 @@ class ProbeCase:
         self.question = _clip(self.question, MAX_QUESTION_CHARS)
         self.kind = _as_str(self.kind) or "real"
         self.checks = _as_str_list(self.checks, MAX_CHECKS)
+        raw_expect = self.expect if isinstance(self.expect, dict) else {}
+        expect: dict[str, Any] = {}
+        includes = _as_str_list(raw_expect.get("must_include"), 20)
+        excludes = _as_str_list(raw_expect.get("must_exclude"), 20)
+        min_citations = max(
+            0,
+            _as_int(raw_expect.get("min_citations"), 0),
+        )
+        if includes:
+            expect["must_include"] = includes
+        if excludes:
+            expect["must_exclude"] = excludes
+        if min_citations:
+            expect["min_citations"] = min_citations
+        self.expect = expect
         self.status = _as_str(self.status) or "active"
         if self.kind == "holdout":
             self.holdout = True
@@ -754,12 +770,14 @@ class ProbeCase:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "ProbeCase":
         checks = data.get("checks")
+        expect = data.get("expect")
         return cls(
             id=str(data.get("id", "")),
             book_id=str(data.get("book_id", "")),
             question=str(data.get("question", "")),
             kind=str(data.get("kind", "real")),
             checks=checks if isinstance(checks, list) else [],
+            expect=expect if isinstance(expect, dict) else {},
             holdout=bool(data.get("holdout", False)),
             status=str(data.get("status", "active")),
             created_at=str(data.get("created_at", "")),

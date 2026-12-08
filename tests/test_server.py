@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from bookfriend.agent import QuestionResult
 from bookfriend.context import ContextBudget
+from bookfriend.knowledge import KnowledgeStore, PriorVersion
 from bookfriend.library import Library
 from bookfriend import server
 
@@ -390,6 +391,81 @@ def test_ask_result_is_exposed(
     assert session_data["pending_ask"]["question"] == "你读到哪了？"
     assert session_data["messages"][-1]["role"] == "assistant"
     assert session_data["messages"][-1]["content"] == "你读到哪了？"
+
+
+def test_session_pins_active_prior_and_agent_receives_it(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    book = upload_book(client)
+    old_session = client.post(
+        f"/api/books/{book['id']}/sessions"
+    ).json()
+    assert old_session["prior_id"] == ""
+
+    record = server.library.get(book["id"])
+    assert record is not None
+    knowledge = KnowledgeStore(record.knowledge_root)
+    knowledge.priors.create(
+        PriorVersion(
+            id="prior-1",
+            book_id=record.id,
+            content="这是一段阅读先验。",
+        )
+    )
+    knowledge.priors.promote("prior-1")
+
+    new_session = client.post(
+        f"/api/books/{book['id']}/sessions"
+    ).json()
+    assert new_session["prior_id"] == "prior-1"
+
+    captured: dict[str, Any] = {}
+
+    class PriorAgent:
+        def run_question(
+            self,
+            text: str,
+            history: list[dict[str, Any]] | None = None,
+            state: dict[str, Any] | None = None,
+            **kwargs: Any,
+        ) -> QuestionResult:
+            captured.update(kwargs)
+            return QuestionResult(
+                question=text,
+                answer="回答。",
+                status="ok",
+                elapsed_ms=1,
+                usage={},
+                history=[
+                    *(history or []),
+                    {"role": "user", "content": text},
+                    {"role": "assistant", "content": "回答。"},
+                ],
+            )
+
+    def make_prior_agent(record: Any, **kwargs: Any) -> PriorAgent:
+        captured.update(kwargs)
+        return PriorAgent()
+
+    monkeypatch.setattr(server, "_make_agent", make_prior_agent)
+    response = client.post(
+        f"/api/sessions/{new_session['id']}/messages",
+        json={"text": "测试阅读先验。"},
+    )
+
+    assert response.status_code == 200
+    assert captured["reading_prior"] == "这是一段阅读先验。"
+    assert captured["reading_prior_id"] == "prior-1"
+
+    old_response = client.post(
+        f"/api/sessions/{old_session['id']}/messages",
+        json={"text": "旧会话没有先验。"},
+    )
+    assert old_response.status_code == 200
+    assert captured["reading_prior"] == ""
+    assert captured["reading_prior_id"] == ""
 
 
 def test_manual_compaction_persists_history(
