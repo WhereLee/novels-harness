@@ -656,6 +656,18 @@ Browser evidence:
 - Final smoke: reader header shows only `射雕英雄传 / 金庸 · 41 节`;
   41 session rows, 0 `0 轮` rows, no console errors.
 
-This closes the reader-journey defects. Remaining reviewer suggestions are
+This closes the reader-journey defects.
+
+Follow-up from the final regression scan:
+
+- Stopped partial answers keep their observed citations when the text is
+  substantive; only preamble/placeholder answers clear citations.
+- The sidebar “N 轮” now uses `answered_count`, matching the turns actually
+  rendered after cancelled/error retries are folded.
+- The composer stays editable while a cancel request settles; only send/retry
+  are disabled, and the stopped banner remains visible with a disabled
+  “继续” button.
+- The lab panel is now lazy-loaded (`KnowledgePanel-*.js`, ~9 KB); reader bundle
+  dropped from ~268 KB to ~261 KB. Remaining reviewer suggestions are
 structural (evidence envelope, forced factual tools, lab bundle, policy
 unification) rather than today-visible reader bugs.
