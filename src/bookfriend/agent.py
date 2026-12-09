@@ -1372,7 +1372,7 @@ class BookFriendAgent:
                 trace.append(
                     {
                         "tool": call.name,
-                        "args": args,
+                        "args": args_for_exec,
                         "observation": self._summary(observation),
                     }
                 )
