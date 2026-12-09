@@ -66,6 +66,28 @@ Concrete reader turn:
    target. 16 steps and 12 stored citations suggest over-reading; check whether
    the reader-quality path can answer with fewer reads.
 
+### Candidate fixes before the next review
+
+- **Suppress tool preambles in the reader stream.** The final answer is clean,
+  but the streaming body can show planning text before a tool call. Candidate:
+  emit a `delta_reset` when a thinking step ends with “要查：…”, and add a
+  prompt rule that tool-call turns must not write reader-facing prose first.
+- **Honor explicit quote requests.** If the question asks for 原文/原句/引用,
+  require a verified quoted span from `read_chapter`; a paraphrase ending in
+  “转述，原句待核” is not an acceptable substitute. Candidate: detect the
+  request, require at least one quoted span, and retry with a read instruction
+  if absent.
+- **Rank citations by answer relevance.** Current storage takes the first 12
+  observed spans (`quoted + read + search`), so a broad early search can push
+  the actually relevant search hit out of the panel. Candidate: rank spans by
+  normalized n-gram overlap with the final answer and chapter/title mentions,
+  keep quoted first, then select a bounded display set. This is a pure function
+  in `evidence.py` and should be shared by Agent and server fallback.
+- **Reduce over-reading for short questions.** The 53.6s turn used 8 LLM calls
+  and 7 tools for a one-sentence request. Check whether search hits already
+  contain enough context to answer/quote, and whether `read_chapter` should be
+  called around hit lines rather than chapter starts.
+
 ### Subagent review
 
 Pending.
