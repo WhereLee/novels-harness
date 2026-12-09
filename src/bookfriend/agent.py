@@ -25,6 +25,10 @@ from .tools import BOOK_TOOL_SCHEMAS, BookTools, WebSearcher, parse_tool_argumen
 from .usage import Usage
 from .verify import AnswerVerifier
 
+class _TurnCancelled(Exception):
+    """Raised from a streaming callback when the user stops the turn."""
+
+
 _REFUSAL_MARKERS = (
     "high risk",
     "request was rejected",
@@ -406,6 +410,8 @@ class BookFriendAgent:
         def reasoning_cb(text: str) -> None:
             if not text:
                 return
+            if cancel_check is not None and cancel_check():
+                raise _TurnCancelled
             if "first_reasoning_ms" not in timings:
                 timings["first_reasoning_ms"] = elapsed_ms()
             reasoning_parts.append(text)
@@ -418,6 +424,8 @@ class BookFriendAgent:
         def delta_cb(text: str) -> None:
             if not text:
                 return
+            if cancel_check is not None and cancel_check():
+                raise _TurnCancelled
             if "first_delta_ms" not in timings:
                 timings["first_delta_ms"] = elapsed_ms()
             if on_delta is not None:
@@ -541,15 +549,19 @@ class BookFriendAgent:
                     "证据够了，开始组织回答",
                 )
                 llm_started = time.monotonic()
-                response = self.client.chat(
-                    messages,
-                    tools=None,
-                    max_tokens=self.max_tokens,
-                    temperature=self.temperature,
-                    extra_body=extra_body,
-                    on_delta=delta_cb,
-                    on_reasoning=reasoning_cb,
-                )
+                try:
+                    response = self.client.chat(
+                        messages,
+                        tools=None,
+                        max_tokens=self.max_tokens,
+                        temperature=self.temperature,
+                        extra_body=extra_body,
+                        on_delta=delta_cb,
+                        on_reasoning=reasoning_cb,
+                    )
+                except _TurnCancelled:
+                    log(event="cancelled", step=step, in_stream=True)
+                    return finish(last_content, "cancelled", "用户停止")
                 capture_reasoning(response)
                 calibration = self._observe_usage(prompt_raw, response)
                 log(
@@ -603,16 +615,20 @@ class BookFriendAgent:
                 f"第 {step} 轮",
             )
             llm_started = time.monotonic()
-            response = self.client.chat(
-                messages,
-                tools=self.tool_schemas,
-                tool_choice="auto",
-                max_tokens=self.max_tokens,
-                temperature=self.temperature,
-                extra_body=extra_body,
-                on_delta=delta_cb,
-                on_reasoning=reasoning_cb,
-            )
+            try:
+                response = self.client.chat(
+                    messages,
+                    tools=self.tool_schemas,
+                    tool_choice="auto",
+                    max_tokens=self.max_tokens,
+                    temperature=self.temperature,
+                    extra_body=extra_body,
+                    on_delta=delta_cb,
+                    on_reasoning=reasoning_cb,
+                )
+            except _TurnCancelled:
+                log(event="cancelled", step=step, in_stream=True)
+                return finish(last_content, "cancelled", "用户停止")
             capture_reasoning(response)
             calibration = self._observe_usage(prompt_raw, response)
             log(

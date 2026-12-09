@@ -99,6 +99,12 @@ shows `quoted` as 引用 and other spans as 原文/查过.
   checks the latest corpus fingerprint before saving, so a replace cannot be
   overwritten by a stale profile thread.
 - SSE disconnect sets the session cancel event; book cache is an LRU (default 8).
+- Streaming callbacks check cancellation, so Stop aborts an in-flight LLM
+  stream instead of waiting for the whole completion.
+- Default answer output cap is 4096 tokens; prompt asks for 800–1500 chars
+  unless the reader explicitly asks to expand.
+- Search tool reports truncation and recommends narrower keywords / `stats` /
+  `chapter`; unquoted `原文：...` is recognized as a source cue.
 - `BOOKFRIEND_READ_MAX_CHARS` docs/default aligned at 60000.
 - `min_citations` counts `read_chapter` spans only; search hits are candidates,
   not citations.
@@ -162,7 +168,9 @@ unquoted `原文：` quote was verified, and the UI showed `引用 1 · 查过 0
 
 Run: `python -m pytest -q` and `cd web && npm run build`.
 
-Current result: 324 Python tests pass; production web build passes.
+Last recorded automated result: 324 Python tests passed before the E2E-only
+phase. The E2E changes are validated through the browser/Journal loop; pytest
+was intentionally not re-run in this phase.
 
 ## Resume notes
 

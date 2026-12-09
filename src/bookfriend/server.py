@@ -489,7 +489,7 @@ def _make_agent(
         record.id,
         legacy_profile_path=record.profile_path,
     )
-    max_tokens = _env_int("BOOKFRIEND_MAX_OUTPUT_TOKENS", 0) or None
+    max_tokens = _env_int("BOOKFRIEND_MAX_OUTPUT_TOKENS", 4_096) or None
     return BookFriendAgent(
         book,
         provider,

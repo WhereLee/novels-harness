@@ -625,7 +625,7 @@ def main(argv: list[str] | None = None) -> int:
     book = record.book(library.root)
     profile = load_profile(record.profile_path)
     client = None if args.dry_run else make_client(provider, model)
-    max_tokens = _env_int("BOOKFRIEND_MAX_OUTPUT_TOKENS", 0) or None
+    max_tokens = _env_int("BOOKFRIEND_MAX_OUTPUT_TOKENS", 4_096) or None
 
     def factory(prior_text: str, prior_id: str) -> BookFriendAgent:
         return BookFriendAgent(
