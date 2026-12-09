@@ -845,6 +845,51 @@ confirmed:
 - `引用一句原文，100字内解释为什么` -> quote mode but **not** short-quote
   extraction (explicit analysis is preserved);
 - read-hint override only applies to chapter-start reads (`start <= 5`,
-  `end <= 100`) and only the latest search’s hints. Remaining reviewer suggestions are
+  `end <= 100`) and only the latest search’s hints.
+
+### Round 2 reviews #3/#5 — backend and quote edge cases
+
+Review 3 found:
+
+- Cancel events were keyed only by session; an old worker’s `finally` could pop
+  a new turn’s done event, making Stop ineffective or cancelling the new turn.
+- After corpus replacement, Journal entries/digest still exposed old citations
+  even though the chat hid them.
+- Invalid UTF-8 in session/Journal files could 500 the whole page.
+
+Fixes:
+
+- `_cancel_events`/`_turn_done_events` now store `(turn_token, event)`; worker
+  finalization only removes its own token, and cancel only signals the matching
+  current turn.
+- `/journal` entries and `JournalStore.digest` filter by corpus fingerprint
+  (with session-meta fallback), matching the chat path.
+- Session and Journal readers decode with `errors="replace"` and tolerate
+  OSError; a corrupt byte no longer 500s the page.
+
+Review 5 found:
+
+- Stale search hints could still redirect later chapter-start reads.
+- The 90s quote budget only checks at step boundaries and forced quality retry
+  could still make another unbounded call.
+- Short-quote extraction picked the shortest quote and could exceed the limit.
+
+Fixes:
+
+- `search_hints.clear()` on every quote-mode search, so only the latest query’s
+  windows are used.
+- `enforce_answer_quality` returns without another LLM call once the quote
+  budget is exhausted; the step-boundary cap remains configurable.
+- Short-quote extraction picks the longest verified quote that fits the limit,
+  drops the chapter title if that would exceed the limit, and falls back to the
+  shortest verified quote only when none fit.
+
+Standalone checks:
+
+- Session/Journal readers returned the valid lines and skipped invalid bytes
+  (`session_records` / `journal_entries` scripts).
+- `JournalStore.digest(corpus_fingerprint="new")` returned only the new entry.
+- `_wants_quote` cases: analysis “原文说…” false; “原文里怎么说/贴一下那段原文”
+  true; “引用+解释” not treated as quote-only. Remaining reviewer suggestions are
 structural (evidence envelope, forced factual tools, lab bundle, policy
 unification) rather than today-visible reader bugs.
