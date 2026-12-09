@@ -259,6 +259,16 @@ Browser evidence:
 - **Initial session choice / race**: opening the book selects a real
   conversation, not a hidden empty session. Two rapid session clicks ended on
   the second clicked session (load-generation guard).
+- **New quote turn after the review fixes**: “引用一句原文说明杨康是怎么死的，
+  100字内，可以剧透。” -> 86.3s, 10 LLM / 8 tools, 145 chars, top citation
+  `quoted` section 37 (`第36章 大军西征`, line 81). The answer now says
+  “第36章《大军西征》”, not the internal “第37章”. `forced_quality_retry`
+  fired at 156 chars and the final answer explains “为保留完整证据略超字数”;
+  reader shows `引用 1 处`.
+- **Stale-corpus UI (simulated)**: copied a session log, changed one turn’s
+  `corpus_fingerprint` to `stale-test`, reloaded the reader session -> the
+  answer showed “这条回答基于旧正文，替换后仅作历史保留。” and its citations
+  were hidden. Restored the original log afterwards.
 - **Console errors**: none.
 
 Standalone scripts (not pytest):
@@ -270,9 +280,7 @@ Standalone scripts (not pytest):
 
 Not yet browser-verified:
 
-- A real corpus replacement followed by opening an old session and seeing the
-  “这条回答基于旧正文” note.
-- A new quote turn after the chapter-title prompt change, including the forced
-  final path.
+- A real `POST /replace` followed by opening an old session (the stale note was
+  verified by simulating an old fingerprint, not by replacing the live corpus).
 - Full reader journey (open -> ask five types -> citation -> refresh -> cancel
-  -> retry -> lab).
+  -> retry -> lab -> reload).
