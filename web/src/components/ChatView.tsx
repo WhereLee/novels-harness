@@ -959,8 +959,10 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
     }
     if (turn) setStoppedText(turn.text);
     if (activeSession) {
-      void cancelSession(activeSession.id).catch(() => {
-        // The abort still stops the client stream.
+      void cancelSession(activeSession.id).catch((exc) => {
+        setError(
+          exc instanceof Error ? exc.message : "停止请求失败了。",
+        );
       });
     }
     abortRef.current?.abort();
