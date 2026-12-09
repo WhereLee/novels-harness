@@ -755,6 +755,25 @@ class LibrarianRunner:
                 for entry in batch
                 if entry.status in ("ok", "ask", "refused") and entry.question
             ]
+            current_fingerprint = str(
+                getattr(self.record, "corpus_fingerprint", "") or ""
+            )
+            if current_fingerprint:
+                stale_ids = {
+                    entry.id
+                    for entry in eligible
+                    if entry.corpus_fingerprint
+                    and entry.corpus_fingerprint != current_fingerprint
+                }
+                if stale_ids:
+                    _append_warning(
+                        result.warnings,
+                        f"{len(stale_ids)} 条 Journal 的语料指纹与当前书不一致，"
+                        "引用坐标已失效，已跳过",
+                    )
+                    eligible = [
+                        entry for entry in eligible if entry.id not in stale_ids
+                    ]
             if not eligible:
                 result.status = "noop"
                 result.warnings.append("这一批 Journal 没有可抽取的成功问答")

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -48,6 +49,7 @@ class EvalReport:
     usage: dict[str, int] = field(default_factory=dict)
     error: str = ""
     created_at: str = ""
+    probe_set_hash: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -57,6 +59,11 @@ class EvalReport:
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _probe_set_hash(probes: list[Any]) -> str:
+    ids = sorted(str(getattr(probe, "id", "")) for probe in probes)
+    return hashlib.sha1("\x1f".join(ids).encode("utf-8")).hexdigest()[:16]
 
 
 def _load_previous(path: Path) -> dict[str, Any] | None:
@@ -94,6 +101,7 @@ class EvalRunner:
             )
             if _expect_configured(probe)
         ]
+        probe_set_hash = _probe_set_hash(probes)
         if not probes:
             report = EvalReport(
                 status="no_probes",
@@ -109,6 +117,7 @@ class EvalRunner:
                 usage={},
                 error="没有配置可判定的评测探针",
                 created_at=_now(),
+                probe_set_hash=probe_set_hash,
             )
             self._write(report)
             return report
@@ -188,18 +197,23 @@ class EvalRunner:
         )
         previous = _load_previous(self.report_path)
         previous_rate = None
+        previous_passed = False
         if previous is not None:
-            try:
-                previous_rate = float(previous.get("pass_rate"))
-            except (TypeError, ValueError):
-                previous_rate = None
+            previous_hash = str(previous.get("probe_set_hash") or "")
+            # 探针集合变了就不可比：既不显示 delta，也不做回归否决。
+            if previous_hash and previous_hash == probe_set_hash:
+                try:
+                    previous_rate = float(previous.get("pass_rate"))
+                except (TypeError, ValueError):
+                    previous_rate = None
+                previous_passed = bool(previous.get("passed"))
         delta = (
             score.pass_rate - previous_rate
             if previous_rate is not None
             else None
         )
         passed = score.pass_rate >= self.min_pass_rate
-        if passed and delta is not None and delta < 0:
+        if passed and previous_passed and delta is not None and delta < 0:
             passed = False
         report = EvalReport(
             status="passed" if passed else "failed",
@@ -216,6 +230,7 @@ class EvalRunner:
             usage=usage,
             error="" if passed else "通过率低于门槛或出现回退",
             created_at=_now(),
+            probe_set_hash=probe_set_hash,
         )
         self._write(report)
         return report

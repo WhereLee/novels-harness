@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from dataclasses import dataclass
@@ -121,6 +122,27 @@ def _safe_filename(title: str, seq: int) -> str:
     return f"{seq:03d}_{cleaned or 'chapter'}.txt"
 
 
+def _corpus_fingerprint(raw: Path, sections: list[dict]) -> str:
+    """对 manifest 与全部章节正文取指纹，用来识别语料是否被替换过。
+
+    引用坐标 (chapter, line) 只在语料不变时有效；指纹变化后，
+    历史 journal/wiki 里的坐标不再可信。
+    """
+    digest = hashlib.sha256()
+    for section in sections:
+        digest.update(str(section.get("seq", "")).encode("utf-8"))
+        digest.update(b"\x1f")
+        digest.update(str(section.get("file", "")).encode("utf-8"))
+        digest.update(b"\x1f")
+        path = raw / str(section.get("file", ""))
+        try:
+            digest.update(path.read_bytes())
+        except OSError:
+            digest.update(b"<missing>")
+        digest.update(b"\x1e")
+    return digest.hexdigest()[:32]
+
+
 def write_book(
     library: Library,
     *,
@@ -138,6 +160,32 @@ def write_book(
         source_file=source_file,
         encoding=encoding,
     )
+    try:
+        return _write_book_files(
+            library,
+            record,
+            chapters=chapters,
+            source_file=source_file,
+            encoding=encoding,
+        )
+    except Exception:
+        # 失败时不要留下 status=processing 的半成品书目，
+        # 否则它会被列进书架但任何读取都会 500。
+        try:
+            library.delete(record.id)
+        except OSError:
+            pass
+        raise
+
+
+def _write_book_files(
+    library: Library,
+    record: BookRecord,
+    *,
+    chapters: list[ChapterDraft],
+    source_file: str,
+    encoding: str,
+) -> BookRecord:
     raw = record.raw_root
     raw.mkdir(parents=True, exist_ok=True)
     memory = record.memory_root
@@ -197,6 +245,7 @@ def write_book(
     record.status = "ready"
     record.chapter_count = len(sections)
     record.char_count = total_chars
+    record.corpus_fingerprint = _corpus_fingerprint(raw, sections)
     record.save()
     return record
 

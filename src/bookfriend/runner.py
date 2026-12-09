@@ -18,6 +18,7 @@ from .agent import BookFriendAgent, QuestionResult
 from .session import SessionStore
 
 RUNS_ROOT = PROJECT_ROOT / "runs" / "bookfriend"
+BOOK_NAME = "射雕英雄传"
 
 PAIR = (
     "你认为《射雕英雄传》中设定比较好的武功/武学是什么？",
@@ -32,13 +33,32 @@ SINGLES = [
 ]
 
 
+def _corpus_info() -> dict[str, Any]:
+    """记录本次基准实际用的语料与记忆来源。
+
+    CLI 基准与线上服务读的不是同一套数据（CLI 读 NOVEL_DATA_ROOT，
+    服务读 data/library），不记录的话跑分无法自证测的是什么。
+    """
+    data_root = get_data_root()
+    memory_root = PROJECT_ROOT / "data" / "book_memory"
+    return {
+        "data_root": str(data_root),
+        "book_root": str(data_root / BOOK_NAME),
+        "memory_root": str(memory_root),
+        "memory_cards": {
+            name: (memory_root / name).is_file()
+            for name in ("chapter_map.json", "characters.json", "scenes.json")
+        },
+    }
+
+
 def _new_agent(alias: str = "mimo-flash") -> BookFriendAgent:
     load_env()
     model = get_model(alias)
     provider = get_provider_config(model.provider)
     if not provider.api_key:
         raise RuntimeError(f"{alias} 缺少 API key")
-    book = Book(get_data_root(), "射雕英雄传")
+    book = Book(get_data_root(), BOOK_NAME)
     return BookFriendAgent(
         book,
         provider,
@@ -61,6 +81,7 @@ def _result_dict(result: QuestionResult) -> dict[str, Any]:
         "tool_trace": result.tool_trace,
         "trace": result.trace,
         "error": result.error,
+        "corpus": _corpus_info(),
     }
 
 

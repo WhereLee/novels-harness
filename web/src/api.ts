@@ -192,42 +192,67 @@ export async function archiveWiki(
   );
 }
 
-export async function consolidateKnowledge(
+export interface KnowledgeJob {
+  job_id: string;
+  book_id?: string;
+  kind: string;
+  status: "running" | "succeeded" | "failed";
+  result: Record<string, unknown> | null;
+  error: string;
+  created_at: string;
+  finished_at: string;
+}
+
+async function postKnowledgeJob(
+  path: string,
+  body: unknown,
+): Promise<KnowledgeJob> {
+  return readJson<KnowledgeJob>(
+    await fetch(`${path}?async=1`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  );
+}
+
+export async function consolidateKnowledgeAsync(
   bookId: string,
   maxEntries = 12,
-): Promise<Record<string, unknown>> {
-  return readJson<Record<string, unknown>>(
-    await fetch(`/api/books/${bookId}/knowledge/consolidate`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ max_entries: maxEntries }),
-    }),
+): Promise<KnowledgeJob> {
+  return postKnowledgeJob(
+    `/api/books/${bookId}/knowledge/consolidate`,
+    { max_entries: maxEntries },
   );
 }
 
-export async function selectPrior(
+export async function selectPriorAsync(
   bookId: string,
   maxCandidates = 3,
-): Promise<Record<string, unknown>> {
-  return readJson<Record<string, unknown>>(
-    await fetch(`/api/books/${bookId}/knowledge/select-prior`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ max_candidates: maxCandidates }),
-    }),
+): Promise<KnowledgeJob> {
+  return postKnowledgeJob(
+    `/api/books/${bookId}/knowledge/select-prior`,
+    { max_candidates: maxCandidates },
   );
 }
 
-export async function runKnowledgeEval(
+export async function runKnowledgeEvalAsync(
   bookId: string,
   minPassRate = 0.8,
-): Promise<Record<string, unknown>> {
-  return readJson<Record<string, unknown>>(
-    await fetch(`/api/books/${bookId}/knowledge/eval`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ min_pass_rate: minPassRate }),
-    }),
+): Promise<KnowledgeJob> {
+  return postKnowledgeJob(`/api/books/${bookId}/knowledge/eval`, {
+    min_pass_rate: minPassRate,
+  });
+}
+
+export async function getKnowledgeJob(
+  bookId: string,
+  jobId: string,
+): Promise<KnowledgeJob> {
+  return readJson<KnowledgeJob>(
+    await fetch(
+      `/api/books/${bookId}/knowledge/jobs/${encodeURIComponent(jobId)}`,
+    ),
   );
 }
 

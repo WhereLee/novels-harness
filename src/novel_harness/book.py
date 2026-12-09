@@ -189,6 +189,7 @@ class Book:
             "total": total,
             "hits": hits,
             "truncated": total > len(hits),
+            "order": "document" if is_regex else "relevance",
         }
 
     def search_chapter(

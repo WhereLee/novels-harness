@@ -29,6 +29,7 @@ MAX_QUESTION_CHARS = 2_000
 _PATH_LOCKS: dict[str, threading.RLock] = {}
 _PATH_RECORDS: dict[str, list[dict[str, Any]]] = {}
 _PATH_LOADED: set[str] = set()
+_PATH_STAMPS: dict[str, tuple[int, int] | None] = {}
 _REGISTRY_LOCK = threading.Lock()
 
 
@@ -47,13 +48,19 @@ def _path_key(path: Path) -> str:
     return os.path.normcase(str(path.resolve()))
 
 
-def _state(path: Path) -> tuple[threading.RLock, list[dict[str, Any]], set[str]]:
+def _state(
+    path: Path,
+) -> tuple[
+    threading.RLock,
+    list[dict[str, Any]],
+    set[str],
+    dict[str, tuple[int, int] | None],
+]:
     key = _path_key(path)
     with _REGISTRY_LOCK:
         lock = _PATH_LOCKS.setdefault(key, threading.RLock())
         records = _PATH_RECORDS.setdefault(key, [])
-        loaded = _PATH_LOADED
-        return lock, records, loaded
+        return lock, records, _PATH_LOADED, _PATH_STAMPS
 
 
 def _as_int(value: Any, default: int = 0) -> int:
@@ -110,7 +117,14 @@ class _JsonlLog:
     def __init__(self, path: Path):
         self.path = Path(path)
         self.key = _path_key(self.path)
-        self.lock, self._cache, self._loaded = _state(self.path)
+        self.lock, self._cache, self._loaded, self._stamps = _state(self.path)
+
+    def _stamp_unlocked(self) -> tuple[int, int] | None:
+        try:
+            stat = self.path.stat()
+        except OSError:
+            return None
+        return (stat.st_size, stat.st_mtime_ns)
 
     def _read_unlocked(self) -> list[dict[str, Any]]:
         if not self.path.is_file():
@@ -132,9 +146,13 @@ class _JsonlLog:
         return out
 
     def _load_unlocked(self) -> list[dict[str, Any]]:
-        if self.key not in self._loaded:
+        # 文件可能被外部进程追加或重写；stamp 变化就丢弃进程内缓存重新读盘，
+        # 否则 SQLite 读模型会从陈旧数据重建。
+        stamp = self._stamp_unlocked()
+        if self.key not in self._loaded or self._stamps.get(self.key) != stamp:
             self._cache[:] = self._read_unlocked()
             self._loaded.add(self.key)
+            self._stamps[self.key] = stamp
         return self._cache
 
     def _ensure_trailing_newline(self) -> None:
@@ -161,6 +179,7 @@ class _JsonlLog:
             fh.flush()
             os.fsync(fh.fileno())
         self._cache.append(record)
+        self._stamps[self.key] = self._stamp_unlocked()
 
     def records(self) -> list[dict[str, Any]]:
         with self.lock:

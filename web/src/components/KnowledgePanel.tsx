@@ -1,16 +1,18 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   archiveWiki,
-  consolidateKnowledge,
+  consolidateKnowledgeAsync,
+  getKnowledgeJob,
   getKnowledgeOverview,
   getKnowledgePriors,
   getKnowledgeProbes,
   getKnowledgeReports,
   getKnowledgeWiki,
   promoteWiki,
-  runKnowledgeEval,
-  selectPrior,
+  runKnowledgeEvalAsync,
+  selectPriorAsync,
 } from "../api";
+import type { KnowledgeJob } from "../api";
 import type {
   KnowledgeOverview,
   KnowledgePriorItem,
@@ -88,6 +90,33 @@ export default function KnowledgePanel({
   const [wikiBusy, setWikiBusy] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const aliveRef = useRef(true);
+
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
+
+  // 知识任务可能跑几十分钟：提交后轮询，不占用长连接，避免网关超时。
+  const waitForJob = useCallback(
+    async (jobId: string): Promise<Record<string, unknown>> => {
+      const deadline = Date.now() + 60 * 60 * 1000;
+      while (aliveRef.current && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        if (!aliveRef.current) return {};
+        const job = await getKnowledgeJob(bookId, jobId);
+        if (job.status === "succeeded") return job.result ?? {};
+        if (job.status === "failed") {
+          throw new Error(job.error || "任务失败");
+        }
+      }
+      if (!aliveRef.current) return {};
+      throw new Error("任务超时，请稍后刷新查看结果。");
+    },
+    [bookId],
+  );
 
   const refreshTab = useCallback(
     async (target: Tab, search = "") => {
@@ -141,14 +170,15 @@ export default function KnowledgePanel({
   const runAction = async (
     kind: string,
     label: string,
-    action: () => Promise<Record<string, unknown>>,
+    submit: () => Promise<KnowledgeJob>,
   ) => {
     if (busy) return;
     setBusy(kind);
     setError("");
     setNotice("");
     try {
-      const result = await action();
+      const job = await submit();
+      const result = await waitForJob(job.job_id);
       const status = String(result.status || result.compacted || "完成");
       const created = Number(result.wiki_created || 0);
       const priorsCreated = Number(result.priors_created || 0);
@@ -237,7 +267,7 @@ export default function KnowledgePanel({
             disabled={Boolean(busy)}
             onClick={() =>
               void runAction("consolidate", "整理", () =>
-                consolidateKnowledge(bookId),
+                consolidateKnowledgeAsync(bookId),
               )
             }
           >
@@ -248,7 +278,7 @@ export default function KnowledgePanel({
             disabled={Boolean(busy)}
             onClick={() =>
               void runAction("select", "评估先验", () =>
-                selectPrior(bookId),
+                selectPriorAsync(bookId),
               )
             }
           >
@@ -259,7 +289,7 @@ export default function KnowledgePanel({
             disabled={Boolean(busy)}
             onClick={() =>
               void runAction("eval", "跑回归", () =>
-                runKnowledgeEval(bookId),
+                runKnowledgeEvalAsync(bookId),
               )
             }
           >

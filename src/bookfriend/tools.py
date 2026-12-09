@@ -31,7 +31,8 @@ BOOK_TOOL_SCHEMAS: list[dict[str, Any]] = [
             "name": "search_text",
             "description": (
                 "在本书原文中按关键词/正则检索，返回命中章、章内行号和上下文。"
-                "中文关键词直接传；行号是章内行号。多个关键词用空格分隔，会优先返回同时命中的行。"
+                "中文关键词直接传；行号是章内行号。多个关键词用空格分隔时按相关性排序，"
+                "同时命中的行优先；含正则元字符时按文档顺序返回（order 字段会标明）。"
                 "已知章号时传 chapter，可只在该章内检索。"
                 "搜索片段只用于定位；如果后续要判断“他/她/它/此人/某X”指谁，"
                 "必须再用 read_chapter 读命中位置前后文。"
@@ -332,7 +333,7 @@ class BookTools:
             os.environ.get("BOOKFRIEND_READ_MAX_LINES", "1000")
         )
         self.read_max_chars = int(
-            os.environ.get("BOOKFRIEND_READ_MAX_CHARS", "200000")
+            os.environ.get("BOOKFRIEND_READ_MAX_CHARS", "60000")
         )
 
     def execute(self, name: str, args: dict[str, Any]) -> dict[str, Any]:

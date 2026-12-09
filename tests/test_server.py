@@ -20,7 +20,9 @@ from bookfriend import server
 
 def make_client(tmp_path: Path, monkeypatch: Any) -> TestClient:
     monkeypatch.setattr(server, "library", Library(tmp_path / "library"))
-    server.LIBRARY_ROOT = tmp_path / "library"
+    monkeypatch.setattr(server, "LIBRARY_ROOT", tmp_path / "library")
+    # 上传会起后台线程生成阅读档案，测试里不能真的打模型。
+    monkeypatch.setenv("BOOKFRIEND_AUTO_PROFILE", "off")
     return TestClient(server.app)
 
 

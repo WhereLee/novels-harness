@@ -241,6 +241,19 @@ def _parse_responses_output(
     return "".join(content_parts), "".join(reasoning_parts), tool_calls, finish
 
 
+def _responses_temperature_enabled() -> bool:
+    return (
+        os.environ.get("BOOKFRIEND_RESPONSES_TEMPERATURE", "on")
+        .strip()
+        .lower()
+        not in ("", "0", "off", "none", "false")
+    )
+
+
+def _stream_timeout(provider: ProviderConfig) -> float:
+    return provider.stream_timeout or provider.timeout
+
+
 class ResponsesClient:
     """Stateless OpenAI Responses client with reasoning and tool streaming."""
 
@@ -274,6 +287,7 @@ class ResponsesClient:
                 tools=tools,
                 tool_choice=tool_choice,
                 max_tokens=max_tokens,
+                temperature=temperature,
                 extra_body=extra_body,
                 on_delta=on_delta,
                 on_reasoning=on_reasoning,
@@ -283,6 +297,7 @@ class ResponsesClient:
             tools=tools,
             tool_choice=tool_choice,
             max_tokens=max_tokens,
+            temperature=temperature,
             extra_body=extra_body,
         )
 
@@ -295,6 +310,7 @@ class ResponsesClient:
         max_tokens: int | None,
         extra_body: dict[str, Any] | None,
         stream: bool,
+        temperature: float | None = None,
     ) -> dict[str, Any]:
         instructions, items = _responses_input(messages)
         payload: dict[str, Any] = {
@@ -305,6 +321,8 @@ class ResponsesClient:
             "stream": stream,
             "store": False,
         }
+        if temperature is not None and _responses_temperature_enabled():
+            payload["temperature"] = temperature
         if instructions:
             payload["instructions"] = instructions
         converted_tools = _responses_tools(tools)
@@ -328,6 +346,7 @@ class ResponsesClient:
         tool_choice: str | dict[str, Any] | None,
         max_tokens: int | None,
         extra_body: dict[str, Any] | None,
+        temperature: float | None = None,
     ) -> LLMResponse:
         payload = self._payload(
             messages,
@@ -336,6 +355,7 @@ class ResponsesClient:
             max_tokens=max_tokens,
             extra_body=extra_body,
             stream=False,
+            temperature=temperature,
         )
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         last_error: Exception | None = None
@@ -415,6 +435,7 @@ class ResponsesClient:
         extra_body: dict[str, Any] | None,
         on_delta: Callable[[str], None] | None,
         on_reasoning: Callable[[str], None] | None,
+        temperature: float | None = None,
     ) -> LLMResponse:
         payload = self._payload(
             messages,
@@ -423,6 +444,7 @@ class ResponsesClient:
             max_tokens=max_tokens,
             extra_body=extra_body,
             stream=True,
+            temperature=temperature,
         )
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         last_error: Exception | None = None
@@ -443,7 +465,7 @@ class ResponsesClient:
             )
             try:
                 with urllib.request.urlopen(
-                    request, timeout=self.provider.timeout
+                    request, timeout=_stream_timeout(self.provider)
                 ) as resp:
                     current_event = ""
                     for raw_line in resp:
@@ -1015,7 +1037,7 @@ class ChatClient:
                 usage: dict[str, Any] = {}
                 finish = ""
                 with urllib.request.urlopen(
-                    request, timeout=self.provider.timeout
+                    request, timeout=_stream_timeout(self.provider)
                 ) as resp:
                     for raw_line in resp:
                         line = raw_line.decode("utf-8", "replace").strip()

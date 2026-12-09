@@ -35,6 +35,7 @@ class BookRecord:
     created_at: str = field(default_factory=_now)
     updated_at: str = field(default_factory=_now)
     profile_version: int = 0
+    corpus_fingerprint: str = ""
 
     @property
     def root(self) -> Path:
@@ -103,6 +104,7 @@ class BookRecord:
             "created_at",
             "updated_at",
             "profile_version",
+            "corpus_fingerprint",
         }
         record = cls(
             **{key: value for key, value in data.items() if key in allowed}

@@ -6,11 +6,12 @@ import os
 import queue
 import threading
 import time
-import traceback
+import uuid
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, MutableMapping
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -26,21 +27,31 @@ from .agent import BookFriendAgent, QuestionResult
 from .context import ContextBudget
 from .evaluation import EvalRunner
 from .ingest import ingest_bytes
+from .internal_auth import InternalAuthMiddleware
 from .journal import JournalEntry, JournalStore
 from .knowledge import KnowledgeStore
 from .knowledge_db import KnowledgeDB
 from .librarian import LibrarianRunner
 from .library import BookRecord, Library
+from .logging_setup import (
+    bind_request_id,
+    configure_logging,
+    get_request_id,
+    new_request_id,
+    reset_request_id,
+)
 from .prior_selection import PriorSelectionRunner
 from .probe_judge import ProbeJudge
 from .profile import (
     BookProfile,
     apply_profile_note,
+    build_profile,
     load_profile,
     save_profile,
 )
 from .sessions import SessionManager, SessionMeta
 from .state import chat_state
+from .usage import Usage
 
 MODEL_ALIAS = os.environ.get("BOOKFRIEND_MODEL", "mimo-flash")
 LIBRARY_ROOT = Path(
@@ -50,6 +61,11 @@ LIBRARY_ROOT = Path(
     )
 ).expanduser()
 MAX_UPLOAD_BYTES = 80 * 1024 * 1024
+INTERNAL_AUTH_SECRET = os.environ.get(
+    "BOOKFRIEND_INTERNAL_AUTH_SECRET", ""
+).strip()
+
+log = configure_logging()
 
 
 def _env_int(name: str, default: int) -> int:
@@ -71,6 +87,52 @@ def _protocol_name() -> str:
 
 
 app = FastAPI(title="Book Friend", version="0.3")
+
+
+class RequestIdMiddleware:
+    """给每个请求绑 request_id，并回写 X-Request-Id 响应头。
+
+    纯 ASGI 实现，避免 BaseHTTPMiddleware 干扰 SSE 流。
+    """
+
+    def __init__(self, app: Any):
+        self.app = app
+
+    async def __call__(
+        self,
+        scope: MutableMapping[str, Any],
+        receive: Any,
+        send: Any,
+    ) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+        headers = {
+            key.decode("latin-1").lower(): value.decode("latin-1")
+            for key, value in scope.get("headers", [])
+        }
+        request_id = headers.get("x-request-id", "").strip() or new_request_id()
+        token = bind_request_id(request_id)
+
+        async def send_with_id(message: MutableMapping[str, Any]) -> None:
+            if message.get("type") == "http.response.start":
+                response_headers = list(message.get("headers", []))
+                response_headers.append(
+                    (b"x-request-id", request_id.encode("latin-1"))
+                )
+                message = {**message, "headers": response_headers}
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_with_id)
+        finally:
+            reset_request_id(token)
+
+
+app.add_middleware(RequestIdMiddleware)
+if INTERNAL_AUTH_SECRET:
+    app.add_middleware(InternalAuthMiddleware, secret=INTERNAL_AUTH_SECRET)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -87,6 +149,9 @@ _active_sessions: set[str] = set()
 _active_lock = threading.Lock()
 _active_knowledge: set[str] = set()
 _knowledge_lock = threading.Lock()
+_jobs: dict[str, dict[str, Any]] = {}
+_jobs_lock = threading.Lock()
+MAX_JOBS = 50
 
 
 def _begin_session_work(session_id: str) -> bool:
@@ -113,6 +178,72 @@ def _begin_knowledge_run(book_id: str) -> bool:
 def _end_knowledge_run(book_id: str) -> None:
     with _knowledge_lock:
         _active_knowledge.discard(book_id)
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _prune_jobs_locked() -> None:
+    if len(_jobs) <= MAX_JOBS:
+        return
+    ordered = sorted(
+        _jobs.items(),
+        key=lambda item: str(item[1].get("created_at", "")),
+    )
+    for job_id, _job in ordered[: len(_jobs) - MAX_JOBS]:
+        _jobs.pop(job_id, None)
+
+
+def _submit_job(
+    book_id: str,
+    kind: str,
+    busy_detail: str,
+    work: Callable[[], dict[str, Any]],
+) -> dict[str, Any]:
+    """把长任务放到后台线程，立即返回 job_id 供轮询。
+
+    同步接口会占住线程池并可能撞上网关超时；异步模式下网关只需短超时。
+    """
+    if not _begin_knowledge_run(book_id):
+        raise HTTPException(status_code=409, detail=busy_detail)
+    job_id = uuid.uuid4().hex[:12]
+    job: dict[str, Any] = {
+        "job_id": job_id,
+        "book_id": book_id,
+        "kind": kind,
+        "status": "running",
+        "result": None,
+        "error": "",
+        "created_at": _now_iso(),
+        "finished_at": "",
+    }
+    with _jobs_lock:
+        _jobs[job_id] = job
+        _prune_jobs_locked()
+
+    def runner() -> None:
+        try:
+            job["result"] = work()
+            job["status"] = "succeeded"
+        except HTTPException as exc:
+            job["status"] = "failed"
+            job["error"] = str(exc.detail)[:300]
+        except Exception as exc:  # noqa: BLE001 - job must report, not crash
+            log.exception("bookfriend: 知识任务失败")
+            job["status"] = "failed"
+            job["error"] = f"{type(exc).__name__}: {exc}"[:300]
+        finally:
+            job["finished_at"] = _now_iso()
+            _end_knowledge_run(book_id)
+
+    threading.Thread(target=runner, daemon=True).start()
+    return {
+        "job_id": job_id,
+        "kind": kind,
+        "status": job["status"],
+        "created_at": job["created_at"],
+    }
 
 
 def _read_json_file(path: Path) -> dict[str, Any] | None:
@@ -263,7 +394,7 @@ def _session_prior(
     try:
         prior = KnowledgeStore(record.knowledge_root).priors.current(prior_id)
     except Exception:  # noqa: BLE001 - prior is optional context
-        traceback.print_exc()
+        log.exception("bookfriend: 未处理异常")
         return "", ""
     if prior is None or prior.status not in ("active", "superseded"):
         return "", ""
@@ -412,10 +543,11 @@ def _append_journal(
             error=result.error,
             tool_names=tool_names,
             citations=_citations_from_trace(record, result.tool_trace),
+            corpus_fingerprint=record.corpus_fingerprint,
         )
         _journal_store(record).append(entry)
     except Exception:  # noqa: BLE001 - journal must not fail a completed turn
-        traceback.print_exc()
+        log.exception("bookfriend: 未处理异常")
 
 
 def _backfill_journal(
@@ -456,10 +588,11 @@ def _backfill_journal(
                     turn.get("tool_trace", []),
                 ),
                 created_at=str(turn.get("ts", "")),
+                corpus_fingerprint=record.corpus_fingerprint,
             )
             journal.append(entry)
     except Exception:  # noqa: BLE001 - backfill is best-effort
-        traceback.print_exc()
+        log.exception("bookfriend: 未处理异常")
 
 
 def _journal_anchors(
@@ -469,7 +602,7 @@ def _journal_anchors(
     try:
         return _journal_store(record).anchors_by_question(session_id)
     except Exception:  # noqa: BLE001 - anchors are best-effort
-        traceback.print_exc()
+        log.exception("bookfriend: 未处理异常")
         return {}
 
 
@@ -563,6 +696,50 @@ def list_books() -> list[dict[str, Any]]:
     return [record.to_dict() for record in library.list()]
 
 
+def _auto_profile_enabled() -> bool:
+    return (
+        os.environ.get("BOOKFRIEND_AUTO_PROFILE", "on").strip().lower()
+        not in ("", "0", "off", "none", "false")
+    )
+
+
+def _build_profile_async(record: BookRecord) -> None:
+    """上传后后台生成阅读档案。
+
+    要送 8 万字符给模型，同步会拖慢上传响应；失败不影响已可用的书。
+    可用 BOOKFRIEND_AUTO_PROFILE=off 关闭（会消耗模型额度）。
+    """
+    if not _auto_profile_enabled():
+        return
+    try:
+        model = get_model(MODEL_ALIAS)
+        provider = get_provider_config(model.provider)
+        if not provider.api_key:
+            return
+        client = make_client(provider, model)
+        book = record.book(library.root)
+        profile = build_profile(
+            client,
+            book,
+            title=record.title,
+            author=record.author,
+            usage=Usage(),
+        )
+        existing = load_profile(record.profile_path)
+        if existing is not None:
+            # 已有档案（通常是用户偏好先写进来了）：只补自动字段，
+            # 不覆盖用户通过 update_reading_profile 写下的条目。
+            profile.overlay = existing.overlay
+            profile.boundaries = existing.boundaries
+            profile.angles = existing.angles
+            profile.version = existing.version + 1
+        save_profile(record.profile_path, profile)
+        record.profile_version = profile.version
+        record.save()
+    except Exception:  # noqa: BLE001 - profile is optional context
+        log.exception("bookfriend: 生成阅读档案失败")
+
+
 @app.post("/api/books")
 async def create_book(
     file: UploadFile = File(...),
@@ -586,11 +763,16 @@ async def create_book(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
-        traceback.print_exc()
+        log.exception("bookfriend: 未处理异常")
         raise HTTPException(
             status_code=500,
             detail="读入这本书时出错了；文件没有丢，可以重试或换一个编码。",
         ) from exc
+    threading.Thread(
+        target=_build_profile_async,
+        args=(record,),
+        daemon=True,
+    ).start()
     return record.to_dict()
 
 
@@ -721,108 +903,155 @@ def knowledge_wiki_archive(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+def _do_consolidate(record: BookRecord, payload: KnowledgeRunIn) -> dict[str, Any]:
+    model = get_model(MODEL_ALIAS)
+    provider = get_provider_config(model.provider)
+    if not provider.api_key:
+        raise HTTPException(status_code=400, detail="未配置模型 API key")
+    client = make_client(provider, model)
+    book = record.book(library.root)
+    runner = LibrarianRunner(
+        book,
+        record,
+        client,
+        model_alias=MODEL_ALIAS,
+        max_entries=payload.max_entries,
+    )
+    result = runner.run(max_entries=payload.max_entries)
+    KnowledgeDB(record.knowledge_root).sync()
+    return result.to_dict()
+
+
+def _do_select_prior(
+    record: BookRecord,
+    payload: SelectionRunIn,
+) -> dict[str, Any]:
+    runner = PriorSelectionRunner(
+        record,
+        lambda prior_text, prior_id: _make_agent(
+            record,
+            reading_prior=prior_text,
+            reading_prior_id=prior_id,
+        ),
+        judge=_make_probe_judge(),
+    )
+    report = runner.run(max_candidates=payload.max_candidates)
+    KnowledgeDB(record.knowledge_root).sync()
+    return report.to_dict()
+
+
+def _do_eval(record: BookRecord, payload: EvalRunIn) -> dict[str, Any]:
+    runner = EvalRunner(
+        record,
+        lambda prior_text, prior_id: _make_agent(
+            record,
+            reading_prior=prior_text,
+            reading_prior_id=prior_id,
+        ),
+        min_pass_rate=payload.min_pass_rate,
+        judge=_make_probe_judge(),
+    )
+    report = runner.run()
+    KnowledgeDB(record.knowledge_root).sync()
+    return report.to_dict()
+
+
+def _run_knowledge_sync(
+    book_id: str,
+    busy_detail: str,
+    failure_prefix: str,
+    work: Callable[[], dict[str, Any]],
+) -> dict[str, Any]:
+    if not _begin_knowledge_run(book_id):
+        raise HTTPException(status_code=409, detail=busy_detail)
+    try:
+        return work()
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001 - return a readable UI error
+        log.exception("bookfriend: 知识任务失败")
+        raise HTTPException(
+            status_code=500,
+            detail=f"{failure_prefix}：{type(exc).__name__}: {exc}"[:300],
+        ) from exc
+    finally:
+        _end_knowledge_run(book_id)
+
+
 @app.post("/api/books/{book_id}/knowledge/consolidate")
 def knowledge_consolidate(
     book_id: str,
     payload: KnowledgeRunIn,
+    async_mode: bool = Query(False, alias="async"),
 ) -> dict[str, Any]:
     record = _record_or_404(book_id)
-    if not _begin_knowledge_run(book_id):
-        raise HTTPException(status_code=409, detail="这本书正在整理中")
-    try:
-        model = get_model(MODEL_ALIAS)
-        provider = get_provider_config(model.provider)
-        if not provider.api_key:
-            raise HTTPException(status_code=400, detail="未配置模型 API key")
-        client = make_client(provider, model)
-        book = record.book(library.root)
-        runner = LibrarianRunner(
-            book,
-            record,
-            client,
-            model_alias=MODEL_ALIAS,
-            max_entries=payload.max_entries,
+    if async_mode:
+        return _submit_job(
+            book_id,
+            "consolidate",
+            "这本书正在整理中",
+            lambda: _do_consolidate(record, payload),
         )
-        result = runner.run(max_entries=payload.max_entries)
-        KnowledgeDB(record.knowledge_root).sync()
-        return result.to_dict()
-    except HTTPException:
-        raise
-    except Exception as exc:  # noqa: BLE001 - return a readable UI error
-        traceback.print_exc()
-        raise HTTPException(
-            status_code=500,
-            detail=f"整理失败：{type(exc).__name__}: {exc}"[:300],
-        ) from exc
-    finally:
-        _end_knowledge_run(book_id)
+    return _run_knowledge_sync(
+        book_id,
+        "这本书正在整理中",
+        "整理失败",
+        lambda: _do_consolidate(record, payload),
+    )
 
 
 @app.post("/api/books/{book_id}/knowledge/select-prior")
 def knowledge_select_prior(
     book_id: str,
     payload: SelectionRunIn,
+    async_mode: bool = Query(False, alias="async"),
 ) -> dict[str, Any]:
     record = _record_or_404(book_id)
-    if not _begin_knowledge_run(book_id):
-        raise HTTPException(status_code=409, detail="这本书正在评估中")
-    try:
-        runner = PriorSelectionRunner(
-            record,
-            lambda prior_text, prior_id: _make_agent(
-                record,
-                reading_prior=prior_text,
-                reading_prior_id=prior_id,
-            ),
-            judge=_make_probe_judge(),
+    if async_mode:
+        return _submit_job(
+            book_id,
+            "select_prior",
+            "这本书正在评估中",
+            lambda: _do_select_prior(record, payload),
         )
-        report = runner.run(max_candidates=payload.max_candidates)
-        KnowledgeDB(record.knowledge_root).sync()
-        return report.to_dict()
-    except HTTPException:
-        raise
-    except Exception as exc:  # noqa: BLE001 - return a readable UI error
-        traceback.print_exc()
-        raise HTTPException(
-            status_code=500,
-            detail=f"先验评估失败：{type(exc).__name__}: {exc}"[:300],
-        ) from exc
-    finally:
-        _end_knowledge_run(book_id)
+    return _run_knowledge_sync(
+        book_id,
+        "这本书正在评估中",
+        "先验评估失败",
+        lambda: _do_select_prior(record, payload),
+    )
 
 
 @app.post("/api/books/{book_id}/knowledge/eval")
 def knowledge_eval(
     book_id: str,
     payload: EvalRunIn,
+    async_mode: bool = Query(False, alias="async"),
 ) -> dict[str, Any]:
     record = _record_or_404(book_id)
-    if not _begin_knowledge_run(book_id):
-        raise HTTPException(status_code=409, detail="这本书正在评测中")
-    try:
-        runner = EvalRunner(
-            record,
-            lambda prior_text, prior_id: _make_agent(
-                record,
-                reading_prior=prior_text,
-                reading_prior_id=prior_id,
-            ),
-            min_pass_rate=payload.min_pass_rate,
-            judge=_make_probe_judge(),
+    if async_mode:
+        return _submit_job(
+            book_id,
+            "eval",
+            "这本书正在评测中",
+            lambda: _do_eval(record, payload),
         )
-        report = runner.run()
-        KnowledgeDB(record.knowledge_root).sync()
-        return report.to_dict()
-    except HTTPException:
-        raise
-    except Exception as exc:  # noqa: BLE001 - return a readable UI error
-        traceback.print_exc()
-        raise HTTPException(
-            status_code=500,
-            detail=f"评测失败：{type(exc).__name__}: {exc}"[:300],
-        ) from exc
-    finally:
-        _end_knowledge_run(book_id)
+    return _run_knowledge_sync(
+        book_id,
+        "这本书正在评测中",
+        "评测失败",
+        lambda: _do_eval(record, payload),
+    )
+
+
+@app.get("/api/books/{book_id}/knowledge/jobs/{job_id}")
+def knowledge_job(book_id: str, job_id: str) -> dict[str, Any]:
+    _record_or_404(book_id)
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+    if job is None or job.get("book_id") != book_id:
+        raise HTTPException(status_code=404, detail="找不到这个任务")
+    return dict(job)
 
 
 @app.get("/api/books/{book_id}/chapters/{seq}")
@@ -848,7 +1077,7 @@ def create_session(book_id: str) -> dict[str, Any]:
     try:
         active = KnowledgeStore(record.knowledge_root).priors.active(record.id)
     except Exception:  # noqa: BLE001 - prior is optional
-        traceback.print_exc()
+        log.exception("bookfriend: 未处理异常")
         active = None
     if active is not None:
         meta.prior_id = active.id
@@ -1029,7 +1258,7 @@ def compact_session(session_id: str) -> dict[str, Any]:
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001 - return a readable UI error
-        traceback.print_exc()
+        log.exception("bookfriend: 未处理异常")
         raise HTTPException(
             status_code=500,
             detail=f"压缩失败：{type(exc).__name__}: {exc}"[:300],
@@ -1072,6 +1301,7 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
     process_snapshot: list[dict[str, Any]] = []
     reasoning_snapshot: list[str] = []
     agent_meta: dict[str, Any] = {}
+    request_id = get_request_id() or new_request_id()
 
     def sink(event: dict[str, Any]) -> None:
         events.put(("status", event))
@@ -1093,7 +1323,12 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
     def worker() -> None:
         turn_started = time.monotonic()
         state: dict[str, Any] | None = None
+        agent_ref: list[Any] = []
         try:
+            # threading.Thread 不继承 contextvars，这里显式带上 request_id。
+            # 必须放在 try 内：任何异常都要走到 finally，否则 SSE 收不到 end，
+            # 会话锁也不会释放。
+            bind_request_id(request_id)
             _backfill_journal(record, meta, store)
             history = store.messages()
             state = chat_state(
@@ -1114,6 +1349,7 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
                 reading_prior=prior_text,
                 reading_prior_id=prior_id,
             )
+            agent_ref.append(agent)
             agent_meta["protocol"] = getattr(agent, "protocol", "")
             result = agent.run_question(
                 text,
@@ -1143,6 +1379,7 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
                         {
                             "process": result.process,
                             "reasoning": result.reasoning,
+                            "usage": result.usage,
                         },
                     )
                 )
@@ -1156,8 +1393,13 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
             manager.save(meta)
             events.put(("result", result))
         except Exception as exc:
-            traceback.print_exc()
+            log.exception("bookfriend: 未处理异常")
             detail = f"{type(exc).__name__}: {exc}"[:300]
+            partial_usage = {}
+            if agent_ref:
+                partial_usage = dict(
+                    getattr(agent_ref[0], "last_usage", {}) or {}
+                )
             if process_snapshot or reasoning_snapshot:
                 failed = QuestionResult(
                     question=text,
@@ -1166,7 +1408,7 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
                     elapsed_ms=int(
                         (time.monotonic() - turn_started) * 1000
                     ),
-                    usage={},
+                    usage=partial_usage,
                     process=list(process_snapshot),
                     reasoning="".join(reasoning_snapshot),
                     error=detail,
@@ -1177,7 +1419,7 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
                     meta.message_count = len(store.turns())
                     manager.save(meta)
                 except Exception:  # noqa: BLE001 - keep original error visible
-                    traceback.print_exc()
+                    log.exception("bookfriend: 未处理异常")
             events.put(
                 (
                     "error",
@@ -1188,6 +1430,8 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
                         "detail": detail,
                         "process": list(process_snapshot),
                         "reasoning": "".join(reasoning_snapshot),
+                        "usage": partial_usage,
+                        "request_id": request_id,
                     },
                 )
             )
@@ -1262,6 +1506,8 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
                         "detail": str(payload.get("detail", ""))[:300],
                         "process": payload.get("process", []),
                         "reasoning": payload.get("reasoning", ""),
+                        "usage": payload.get("usage", {}),
+                        "request_id": str(payload.get("request_id", "")),
                     },
                 )
             elif kind == "cancelled":
@@ -1271,6 +1517,7 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
                     {
                         "process": payload.get("process", []),
                         "reasoning": payload.get("reasoning", ""),
+                        "usage": payload.get("usage", {}),
                     },
                 )
                 break

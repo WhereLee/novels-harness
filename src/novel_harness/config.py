@@ -40,6 +40,7 @@ class ProviderConfig:
     timeout: float
     max_retries: int
     max_output_tokens: int
+    stream_timeout: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -57,33 +58,49 @@ MODELS: dict[str, ModelSpec] = {
 }
 
 
+def _stream_timeout(env_name: str, timeout: float) -> float:
+    raw = os.environ.get(env_name, "").strip()
+    if raw:
+        try:
+            value = float(raw)
+        except ValueError:
+            value = 0.0
+        if value > 0:
+            return value
+    return timeout * 3.0
+
+
 def get_provider_config(provider: str) -> ProviderConfig:
     load_env()
     if provider == "mimo":
+        timeout = float(os.environ.get("MIMO_TIMEOUT", "120"))
         return ProviderConfig(
             name="mimo",
             api_key=os.environ.get("MIMO_API_KEY", ""),
             base_url=os.environ.get(
                 "MIMO_BASE_URL", "https://api.xiaomimimo.com/v1"
             ).rstrip("/"),
-            timeout=float(os.environ.get("MIMO_TIMEOUT", "120")),
+            timeout=timeout,
             max_retries=int(os.environ.get("MIMO_MAX_RETRIES", "10")),
             max_output_tokens=int(
                 os.environ.get("MIMO_MAX_OUTPUT_TOKENS", "65536")
             ),
+            stream_timeout=_stream_timeout("MIMO_STREAM_TIMEOUT", timeout),
         )
     if provider == "deepseek":
+        timeout = float(os.environ.get("DEEPSEEK_TIMEOUT", "120"))
         return ProviderConfig(
             name="deepseek",
             api_key=os.environ.get("DEEPSEEK_API_KEY", ""),
             base_url=os.environ.get(
                 "DEEPSEEK_BASE_URL", "https://api.deepseek.com"
             ).rstrip("/"),
-            timeout=float(os.environ.get("DEEPSEEK_TIMEOUT", "120")),
+            timeout=timeout,
             max_retries=int(os.environ.get("DEEPSEEK_MAX_RETRIES", "10")),
             max_output_tokens=int(
                 os.environ.get("DEEPSEEK_MAX_OUTPUT_TOKENS", "65536")
             ),
+            stream_timeout=_stream_timeout("DEEPSEEK_STREAM_TIMEOUT", timeout),
         )
     raise ValueError(f"未知 provider：{provider}")
 

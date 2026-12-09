@@ -102,53 +102,12 @@ def load_profile(path: Path) -> BookProfile | None:
     return BookProfile.from_dict(data)
 
 
-_FEEDBACK_RULES: tuple[tuple[tuple[str, ...], str], ...] = (
-    (
-        ("太长", "短点", "少写", "别写这么", "简洁"),
-        "用户偏好短回答：先给判断，最多两三段；用户要求展开再展开。",
-    ),
-    (
-        ("展开", "详细", "多说"),
-        "用户会要求展开：先短后深，追问时再补细节。",
-    ),
-    (
-        ("别剧透", "不要剧透", "剧透"),
-        "避免提前透露后续情节；先确认读到哪，或只谈已读部分。",
-    ),
-    (
-        ("别顺着", "别和稀泥", "不要迎合", "你太顺着"),
-        "不要为了舒服让步；分歧时明确分层，该顶就顶。",
-    ),
-    (
-        ("太武断", "太绝对", "别下结论"),
-        "多给解释层和反例，不要只下结论。",
-    ),
-)
-
-
 def _next_profile(profile: BookProfile, **changes: Any) -> BookProfile:
     data = profile.to_dict()
     data.update(changes)
     data["version"] = profile.version + 1
     data["updated_at"] = ""
     return BookProfile.from_dict(data)
-
-
-def evolve_profile_from_feedback(
-    profile: BookProfile,
-    user_text: str,
-) -> BookProfile | None:
-    notes: list[str] = []
-    for markers, note in _FEEDBACK_RULES:
-        if any(marker in user_text for marker in markers):
-            if note not in profile.overlay and note not in notes:
-                notes.append(note)
-    if not notes:
-        return None
-    overlay = profile.overlay.strip()
-    addition = "；".join(notes)
-    overlay = f"{overlay}；{addition}" if overlay else addition
-    return _next_profile(profile, overlay=overlay)
 
 
 def _note_matches(item: str, note: str) -> bool:

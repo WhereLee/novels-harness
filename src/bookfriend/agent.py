@@ -183,6 +183,7 @@ class BookFriendAgent:
         self.reading_prior = " ".join(str(reading_prior or "").split())
         self.reading_prior_id = str(reading_prior_id or "").strip()
         self._quote_corpus: str | None = None
+        self.last_usage: dict[str, int] = {}
 
     @property
     def protocol(self) -> str:
@@ -276,6 +277,7 @@ class BookFriendAgent:
     ) -> QuestionResult:
         started = time.monotonic()
         usage = Usage()
+        self.last_usage = usage.as_dict()
         tool_limit = max_tool_calls or self.max_tool_calls
         extra_body = (
             {"thinking": {"type": thinking}}
@@ -409,6 +411,7 @@ class BookFriendAgent:
             system_prompt=system_prompt,
             memory_anchors=memory_anchors,
         )
+        self.last_usage = usage.as_dict()
         messages = [
             {"role": "system", "content": system_prompt},
             *history_prefix,
@@ -451,6 +454,7 @@ class BookFriendAgent:
         search_nudged = False
 
         def finish(answer: str, status: str, error: str = "") -> QuestionResult:
+            self.last_usage = usage.as_dict()
             result = self._finalize(
                 question,
                 answer,
@@ -541,6 +545,7 @@ class BookFriendAgent:
                     ),
                 )
                 usage.add(response)
+                self.last_usage = usage.as_dict()
                 answer = response.content.strip()
                 refused = _is_refusal(answer)
                 return finish(
@@ -609,6 +614,7 @@ class BookFriendAgent:
                     "整理回答" if response.content.strip() else "没拿到正文",
                 )
             usage.add(response)
+            self.last_usage = usage.as_dict()
             if response.content.strip():
                 last_content = response.content.strip()
 
@@ -854,6 +860,12 @@ class BookFriendAgent:
                 end_process("ask", "等你回答")
                 result = finish("", "ask")
                 result.ask = step_ask
+                question_text = str(step_ask.get("question", "")).strip()
+                if question_text:
+                    result.history = [
+                        *result.history,
+                        {"role": "assistant", "content": question_text},
+                    ]
                 return result
 
             tool_compaction = self._compact_tool_messages(messages)
@@ -1130,9 +1142,13 @@ class BookFriendAgent:
             return None
         total = total_before
         compacted = 0
+        # 最近的工具结果往往是模型当前正在用的证据，保持完整。
+        protected = set(indices[-2:])
         for index in indices:
             if total <= budget:
                 break
+            if index in protected:
+                continue
             content = messages[index].get("content")
             if not isinstance(content, str) or len(content) <= 1200:
                 continue
@@ -1143,28 +1159,10 @@ class BookFriendAgent:
             else:
                 if not isinstance(observation, dict):
                     continue
-                name = messages[index].get("name")
-                if name == "read_chapter" and isinstance(
-                    observation.get("text"), str
-                ):
-                    observation["text"] = (
-                        observation["text"][:1200] + "...[旧观察已压缩]"
-                    )
-                    observation["compacted"] = True
-                elif name == "search_text" and isinstance(
-                    observation.get("hits"), list
-                ):
-                    observation["hits"] = observation["hits"][:20]
-                    observation["compacted"] = True
-                elif name == "web_search" and isinstance(
-                    observation.get("brief"), str
-                ):
-                    observation["brief"] = (
-                        observation["brief"][:1200] + "...[旧观察已压缩]"
-                    )
-                    observation["compacted"] = True
-                else:
+                shrunk = self._shrink_observation(observation)
+                if shrunk is None:
                     continue
+                observation["compacted"] = True
                 messages[index]["content"] = json.dumps(
                     observation, ensure_ascii=False
                 )
@@ -1178,6 +1176,36 @@ class BookFriendAgent:
             "budget_tokens": budget,
             "compacted_messages": compacted,
         }
+
+    @staticmethod
+    def _shrink_observation(
+        observation: dict[str, Any],
+        *,
+        text_limit: int = 1200,
+        list_limit: int = 20,
+    ) -> dict[str, Any] | None:
+        """把一条 observation 里超长的字符串/数组字段压到预算内。
+
+        返回 None 表示这条没有可压缩的字段。
+        """
+        changed = False
+        for key, value in list(observation.items()):
+            if isinstance(value, str) and len(value) > text_limit:
+                observation[key] = value[:text_limit] + "...[旧观察已压缩]"
+                changed = True
+            elif isinstance(value, list) and len(value) > list_limit:
+                observation[key] = value[:list_limit]
+                changed = True
+            elif isinstance(value, dict):
+                nested = BookFriendAgent._shrink_observation(
+                    value,
+                    text_limit=text_limit,
+                    list_limit=list_limit,
+                )
+                if nested is not None:
+                    observation[key] = nested
+                    changed = True
+        return observation if changed else None
 
     def _finalize(
         self,
@@ -1292,7 +1320,7 @@ class BookFriendAgent:
             request_messages, tools=self.tool_schemas
         )
         before_tokens = self.estimator.adjust(before_raw)
-        if not force and before_tokens <= self.budget.compact_at_tokens:
+        if not force and before_tokens <= self.budget.compact_trigger_tokens:
             return list(history), None
         summaries = [
             message for message in history if self._is_summary_message(message)
@@ -1367,7 +1395,7 @@ class BookFriendAgent:
                     if message.get("role") == "user"
                 ),
                 "manual": force,
-                "over_budget": after_tokens > self.budget.compact_at_tokens,
+                "over_budget": after_tokens > self.budget.compact_trigger_tokens,
                 "mode": mode,
                 "summary_chars": len(summary),
                 "summary_tokens": self.estimator.estimate_text(summary),

@@ -21,6 +21,7 @@ _PATH_LOCKS: dict[str, threading.Lock] = {}
 _PATH_SEEN: dict[str, set[str]] = {}
 _PATH_ENTRIES: dict[str, list["JournalEntry"]] = {}
 _PATH_LOADED: set[str] = set()
+_PATH_STAMPS: dict[str, tuple[int, int] | None] = {}
 _REGISTRY_LOCK = threading.Lock()
 
 
@@ -39,12 +40,21 @@ def _path_key(path: Path) -> str:
     return os.path.normcase(str(path.resolve()))
 
 
-def _states(path: Path) -> tuple[threading.Lock, set[str]]:
+def _states(
+    path: Path,
+) -> tuple[
+    threading.Lock,
+    set[str],
+    list["JournalEntry"],
+    set[str],
+    dict[str, tuple[int, int] | None],
+]:
     key = _path_key(path)
     with _REGISTRY_LOCK:
         lock = _PATH_LOCKS.setdefault(key, threading.Lock())
         seen = _PATH_SEEN.setdefault(key, set())
-        return lock, seen
+        entries = _PATH_ENTRIES.setdefault(key, [])
+        return lock, seen, entries, _PATH_LOADED, _PATH_STAMPS
 
 
 def _normalize_citations(
@@ -112,6 +122,7 @@ class JournalEntry:
     tool_names: list[str] = field(default_factory=list)
     citations: list[dict[str, Any]] = field(default_factory=list)
     created_at: str = field(default_factory=_now)
+    corpus_fingerprint: str = ""
 
     def __post_init__(self) -> None:
         self.id = self.id.strip() or f"{self.session_id}:{self.turn}"
@@ -145,6 +156,7 @@ class JournalEntry:
             tool_names=raw_tools if isinstance(raw_tools, list) else [],
             citations=raw_citations if isinstance(raw_citations, list) else [],
             created_at=str(data.get("created_at", "")),
+            corpus_fingerprint=str(data.get("corpus_fingerprint", "")),
         )
 
 
@@ -153,8 +165,21 @@ class JournalStore:
 
     def __init__(self, path: Path):
         self.path = Path(path)
-        self._lock, self._seen = _states(self.path)
+        (
+            self._lock,
+            self._seen,
+            self._entries,
+            self._loaded,
+            self._stamps,
+        ) = _states(self.path)
         self._key = _path_key(self.path)
+
+    def _stamp_unlocked(self) -> tuple[int, int] | None:
+        try:
+            stat = self.path.stat()
+        except OSError:
+            return None
+        return (stat.st_size, stat.st_mtime_ns)
 
     def _read_unlocked(self) -> list[JournalEntry]:
         if not self.path.is_file():
@@ -180,12 +205,16 @@ class JournalStore:
         return out
 
     def _cached_unlocked(self) -> list[JournalEntry]:
-        if self._key not in _PATH_LOADED:
+        # 外部进程可能重写或追加 journal；stamp 变化时重建缓存与去重集合。
+        stamp = self._stamp_unlocked()
+        if self._key not in self._loaded or self._stamps.get(self._key) != stamp:
             entries = self._read_unlocked()
-            _PATH_ENTRIES[self._key] = entries
+            self._entries[:] = entries
+            self._seen.clear()
             self._seen.update(item.id for item in entries)
-            _PATH_LOADED.add(self._key)
-        return _PATH_ENTRIES[self._key]
+            self._loaded.add(self._key)
+            self._stamps[self._key] = stamp
+        return self._entries
 
     def _ensure_trailing_newline(self) -> None:
         if not self.path.is_file() or self.path.stat().st_size <= 0:
@@ -211,6 +240,7 @@ class JournalStore:
                 os.fsync(fh.fileno())
             self._seen.add(entry.id)
             cache.append(entry)
+            self._stamps[self._key] = self._stamp_unlocked()
             return True
 
     def entries(self, session_id: str | None = None) -> list[JournalEntry]:
@@ -242,8 +272,9 @@ class JournalStore:
                 return 0
             if not kept:
                 self.path.unlink(missing_ok=True)
-                _PATH_ENTRIES[self._key] = []
+                self._entries[:] = []
                 self._seen.clear()
+                self._stamps[self._key] = self._stamp_unlocked()
                 return removed
             self.path.parent.mkdir(parents=True, exist_ok=True)
             fd, temp_name = tempfile.mkstemp(
@@ -267,9 +298,10 @@ class JournalStore:
                 except OSError:
                     pass
                 raise
-            _PATH_ENTRIES[self._key] = kept
+            self._entries[:] = kept
             self._seen.clear()
             self._seen.update(entry.id for entry in kept)
+            self._stamps[self._key] = self._stamp_unlocked()
             return removed
 
     @staticmethod

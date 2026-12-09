@@ -10,7 +10,6 @@ from bookfriend.profile import (
     BookProfile,
     apply_profile_note,
     build_profile,
-    evolve_profile_from_feedback,
     load_profile,
     save_profile,
 )
@@ -123,21 +122,6 @@ def test_short_book_gets_heuristic_navigation(tmp_path: Path) -> None:
     assert profile.confidence == "low"
     assert profile.boundaries
     assert "林默" in profile.summary()
-
-
-def test_profile_evolves_from_feedback_without_duplicates() -> None:
-    profile = BookProfile(
-        title="测试小说",
-        overlay="",
-        confidence="low",
-    )
-    evolved = evolve_profile_from_feedback(profile, "太长了，短一点。")
-    assert evolved is not None
-    assert evolved.version == 2
-    assert "用户偏好短回答" in evolved.overlay
-
-    again = evolve_profile_from_feedback(evolved, "还是太长。")
-    assert again is None
 
 
 def test_agent_can_record_durable_profile_notes() -> None:

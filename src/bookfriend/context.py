@@ -71,6 +71,12 @@ class ContextBudget:
                 "compact_at_tokens 必须小于 context_tokens："
                 f"{self.compact_at_tokens} >= {self.context_tokens}"
             )
+        if self.compact_at_tokens + self.output_reserve_tokens > self.context_tokens:
+            raise ValueError(
+                "compact_at_tokens + output_reserve_tokens 不能大于 context_tokens："
+                f"{self.compact_at_tokens} + {self.output_reserve_tokens} > "
+                f"{self.context_tokens}"
+            )
         if self.keep_recent_tokens >= self.compact_at_tokens:
             raise ValueError(
                 "keep_recent_tokens 必须小于 compact_at_tokens："
@@ -113,11 +119,20 @@ class ContextBudget:
             ),
         )
 
+    @property
+    def compact_trigger_tokens(self) -> int:
+        """压缩触发线：给输出预留留出空间后的可用输入上限。"""
+        return min(
+            self.compact_at_tokens,
+            self.context_tokens - self.output_reserve_tokens,
+        )
+
     def to_dict(self) -> dict[str, int]:
         return {
             "context_tokens": self.context_tokens,
             "output_reserve_tokens": self.output_reserve_tokens,
             "compact_at_tokens": self.compact_at_tokens,
+            "compact_trigger_tokens": self.compact_trigger_tokens,
             "keep_recent_tokens": self.keep_recent_tokens,
             "tool_result_tokens": self.tool_result_tokens,
             "compaction_summary_tokens": self.compaction_summary_tokens,
