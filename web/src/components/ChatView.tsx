@@ -856,7 +856,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
   };
 
   const chooseSession = async (session: SessionMeta) => {
-    if (streaming) return;
+    if (streaming || cancelling) return;
     setSidebarOpen(false);
     try {
       await loadSession(session.id);
@@ -866,7 +866,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
   };
 
   const startNewSession = async () => {
-    if (streaming) return;
+    if (streaming || cancelling) return;
     try {
       const created = await createSession(book.id);
       setSessions((current) => [created, ...current]);
