@@ -990,7 +990,8 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
                     ...session,
                     message_count: session.message_count + 1,
                     answered_count:
-                      data.status === "ok"
+                      data.status !== "cancelled" &&
+                      data.status !== "error"
                         ? (session.answered_count ?? 0) + 1
                         : session.answered_count,
                     title:
