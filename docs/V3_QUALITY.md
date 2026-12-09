@@ -93,6 +93,10 @@ shows `quoted` as 引用 and other spans as 原文/查过.
 - Quote verification now returns immediately when there are no quote candidates
   and avoids loading `full_text()` when all quotes were observed this turn.
 - `book_map` keeps every chapter; it no longer truncates chapter_map to 200.
+- Map build input now labels every sample header and chapter with the file
+  sequence number (`[seq=N]` / `N:title`), and the model must copy the chapter
+  title. The builder matches by title first, because books with a “序” made the
+  model's numeric `seq` shift by one and store summaries under the wrong title.
 - `list_chapters` supports `start/limit` paging (default 80) and reports
   `total_chapters`; large books no longer dump the whole directory into context.
 - Book/session/profile/reader writes are atomic; the background profile builder
@@ -127,10 +131,14 @@ shows `quoted` as 引用 and other spans as 原文/查过.
   line are collapsed in `citations_from_spans`. Citation anchoring uses all
   paired long quotes (`extract_quoted_texts`), while verification keeps the
   stricter cue-based extraction.
-- Explicit user requests such as `不要查 / 不用查 / 只按前面说过的` disable tool
-  schemas for the turn, skip source/quote retries, and rely on prior verified
-  context. The model was otherwise spending four tools plus two retries on a
-  “no new lookup” opinion question.
+- Explicit user requests such as `不要用工具 / 只按前面说过的 / 不查新资料`
+  disable tool schemas for the turn, skip source/quote retries, and rely on
+  prior verified context. The model was otherwise spending four tools plus two
+  retries on a “no new lookup” opinion question.
+- `不要查原文` is not treated as “no tools”: if the user also mentions the map,
+  only `book_memory` is exposed (`tool_mode=map_only`) and original-text
+  verification retries are skipped. Disabling every tool made a map question
+  hallucinate a long unrelated essay.
 - `BOOKFRIEND_READ_MAX_CHARS` docs/default aligned at 60000.
 - `min_citations` counts `read_chapter` spans only; search hits are candidates,
   not citations.

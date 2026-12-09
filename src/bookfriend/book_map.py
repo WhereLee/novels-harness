@@ -18,7 +18,10 @@ _BUILD_PROMPT = """你是《{title}》的阅读地图整理员。只根据给出
 
 输出严格 JSON：
 {
-  "chapters": [{"seq": 1, "summary": "一句话，不改写原文事实"}],
+  "chapters": [
+    {"seq": 2, "title": "章节标题（从输入原样复制）",
+     "summary": "一句话，不改写原文事实"}
+  ],
   "characters": [
     {"name": "人物名", "aliases": ["别名"], "first_chapter": 1,
      "key_chapters": [1, 2], "description": "一句人物定位"}
@@ -31,7 +34,9 @@ _BUILD_PROMPT = """你是《{title}》的阅读地图整理员。只根据给出
 
 规则：
 - 只用样本里出现过的章节、人物、场景；不要编造。
-- seq 必须是真实章号；不确定就省略。
+- seq 用输入清单里的文件序号（“N:标题”的 N，含“序”）；不要把标题里的
+  “第01章”数字当成 seq。
+- chapter 的 title 必须从输入原样复制，用来核对章号。
 - chapters 只写最值得导航的 12–20 章，其余程序会补；不要逐章写全书。
 - 人物最多 30 个，场景最多 40 个，只写对阅读导航有用的。
 - 这是导航地图，不是原文证据；不要写结局，不要写完整剧情梗概。
@@ -451,13 +456,17 @@ def build_book_map(
     sample = _sample_text(
         book,
         max_chapters_override=max_chapters,
+        include_seq=True,
     )
     if not sample.strip():
         raise ValueError("这本书没有可用于建图的正文")
 
+    chapter_index = "；".join(
+        f"{c.seq}:{c.title}" for c in book.chapters() if c.seq
+    )
     prompt = (
         f"书名：{title}\n作者：{author or '未知'}\n"
-        f"章节标题：{'；'.join(c.title for c in book.chapters())}\n"
+        f"章节清单（文件序号:标题）：{chapter_index}\n"
         f"\n正文样本：\n{sample}"
     )
     messages = [
@@ -500,26 +509,27 @@ def build_book_map(
                 f"模型两次都没有输出合法 JSON：{retry_exc}"
             ) from exc
 
-    valid_chapters = {int(section.seq) for section in book.chapters() if section.seq}
+    sections = [
+        section for section in book.chapters() if section.seq is not None
+    ]
+    valid_chapters = {int(section.seq) for section in sections}
+    section_by_seq = {int(section.seq): section for section in sections}
+    title_to_seq = {
+        _clip(section.title, 200): int(section.seq) for section in sections
+    }
     chapter_map: dict[int, dict[str, Any]] = {}
     raw_chapters = data.get("chapters")
     if isinstance(raw_chapters, list):
         for item in raw_chapters:
             if not isinstance(item, dict):
                 continue
-            seq = _as_int(item.get("seq"))
+            raw_title = _clip(item.get("title"), 200)
+            seq = title_to_seq.get(raw_title) or _as_int(item.get("seq"))
             if seq not in valid_chapters:
                 continue
             chapter_map[seq] = {
                 "seq": seq,
-                "title": next(
-                    (
-                        section.title
-                        for section in book.chapters()
-                        if section.seq == seq
-                    ),
-                    f"第 {seq} 章",
-                ),
+                "title": section_by_seq[seq].title,
                 "summary": _clip(item.get("summary"), 200),
             }
 

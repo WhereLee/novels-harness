@@ -125,6 +125,26 @@ Changes:
 Re-loading the old cold turn with the new code now shows `引用 4 · 查过 6` and
 the quoted entries point at lines 153, 165, 475, 479 instead of 140.
 
+## Iteration 6: map alignment + map-only mode
+
+The rebuilt map still stored some LLM chapter summaries under the wrong title:
+the book starts with a “序”, so the model treated 第03章 as seq 3 while the
+file index is 4. The rebuilt map now labels every sample header with
+`[seq=N]`, asks for the chapter title, and matches by title first. After the
+rebuild (41 chapters / 30 characters / 11 scenes), 第03章 大漠风沙 correctly
+shows “焦木圆寂后，丘处机与江南七怪议和……”.
+
+A map question that said “不要查原文” initially disabled every tool and the
+model hallucinated a long unrelated essay. The turn was stopped after ~73s.
+`tool_mode` now distinguishes:
+
+- `none`: `不要用工具 / 只按前面说过的 / 不查新资料` -> no tools;
+- `map_only`: mentions 地图 plus `不要查原文` -> only `book_memory`;
+- `all`: normal.
+
+Verification of `map_only` on 第03章: 8.2s, 2 LLM calls, 1 `book_memory` call,
+6.4k prompt, answer exactly the aligned card summary + navigation note.
+
 Remaining latency is final-answer generation (22.1s for 653 tokens in that
 turn); tool/planning calls are 2–6s.
 

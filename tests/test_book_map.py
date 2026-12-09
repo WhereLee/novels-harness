@@ -167,6 +167,29 @@ def test_book_map_keeps_every_chapter_for_large_books(
     assert len(written) == 250
 
 
+def test_build_book_map_prefers_chapter_title_over_numeric_seq(
+    tmp_path: Path,
+) -> None:
+    book = make_book(tmp_path)
+    payload = {
+        "chapters": [
+            {
+                "seq": 1,
+                "title": "第二章 转折",
+                "summary": "李四离开房间",
+            }
+        ],
+        "characters": [],
+        "scenes": [],
+    }
+    client = FakeClient(json.dumps(payload, ensure_ascii=False))
+
+    result = build_book_map(client, book, title="测试书")
+
+    assert result["chapters"][1]["seq"] == 2
+    assert result["chapters"][1]["summary"] == "李四离开房间"
+
+
 def test_build_book_map_validates_chapters_and_writes_files(
     tmp_path: Path,
 ) -> None:

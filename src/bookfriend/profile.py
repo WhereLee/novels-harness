@@ -211,6 +211,7 @@ def _sample_text(
     book: Book,
     *,
     max_chapters_override: int | None = None,
+    include_seq: bool = False,
 ) -> str:
     chapters = book.chapters()
     if not chapters:
@@ -238,7 +239,12 @@ def _sample_text(
     for chapter in selected:
         if chapter.seq is None:
             continue
-        parts.append(f"\n## {chapter.title}")
+        label = (
+            f"[seq={chapter.seq}] {chapter.title}"
+            if include_seq
+            else chapter.title
+        )
+        parts.append(f"\n## {label}")
         parts.append(
             book.read(
                 chapter.seq,

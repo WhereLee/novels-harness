@@ -48,9 +48,13 @@ _UNQUOTED_SOURCE_RE = re.compile(
 )
 
 _NO_TOOL_REQUEST_RE = re.compile(
-    r"(?:不要|不用|不必|别|无需|不需)(?:再)?(?:查|检索|搜|用工具)"
+    r"(?:不要|不用|不必|别|无需|不需)(?:再)?"
+    r"(?:用工具|使用工具|查资料|查新资料|检索|搜)"
     r"|只(?:按|用|凭)(?:前|上)(?:一|面)轮?"
     r"|不查(?:新|其他|别的)(?:资料|原文)"
+)
+_NO_ORIGINAL_RE = re.compile(
+    r"(?:不要|不用|不必|别|只|仅).{0,6}(?:查|读|看)?原文"
 )
 
 _QUOTE_MARKS = str.maketrans("", "", "“”‘’\"'「」『』")
@@ -472,7 +476,28 @@ class BookFriendAgent:
                 "compaction",
                 f"摘要 {compaction.get('summary_chars', 0)} 字",
             )
-        tools_forbidden = bool(_NO_TOOL_REQUEST_RE.search(user_content))
+        map_only = (
+            "地图" in user_content
+            and _NO_ORIGINAL_RE.search(user_content) is not None
+        )
+        if map_only:
+            tool_mode = "map_only"
+        elif _NO_TOOL_REQUEST_RE.search(user_content):
+            tool_mode = "none"
+        else:
+            tool_mode = "all"
+        tools_forbidden = tool_mode == "none"
+        verification_tools = tool_mode == "all"
+        if tool_mode == "none":
+            active_tools: list[dict[str, Any]] = []
+        elif tool_mode == "map_only":
+            active_tools = [
+                schema
+                for schema in self.tool_schemas
+                if schema.get("function", {}).get("name") == "book_memory"
+            ]
+        else:
+            active_tools = self.tool_schemas
         end_process("question", "知道该往哪查了")
         log(
             event="question_start",
@@ -486,6 +511,7 @@ class BookFriendAgent:
             ).hexdigest()[:12],
             tool_limit=tool_limit,
             thinking=thinking or "default",
+            tool_mode=tool_mode,
             tools_forbidden=tools_forbidden,
         )
         last_content = ""
@@ -608,7 +634,7 @@ class BookFriendAgent:
 
             prompt_raw = self.estimator.raw_request(
                 messages,
-                tools=None if tools_forbidden else self.tool_schemas,
+                tools=active_tools or None,
             )
             prompt_estimate = self.estimator.adjust(prompt_raw)
             log(
@@ -617,6 +643,7 @@ class BookFriendAgent:
                 forced=False,
                 context_tokens=prompt_estimate,
                 context_chars=self._context_chars(messages),
+                tool_mode=tool_mode,
                 tools_forbidden=tools_forbidden,
             )
             start_process(
@@ -629,8 +656,8 @@ class BookFriendAgent:
             try:
                 response = self.client.chat(
                     messages,
-                    tools=None if tools_forbidden else self.tool_schemas,
-                    tool_choice=None if tools_forbidden else "auto",
+                    tools=active_tools or None,
+                    tool_choice="auto" if active_tools else None,
                     max_tokens=self.max_tokens,
                     temperature=self.temperature,
                     extra_body=extra_body,
@@ -752,7 +779,7 @@ class BookFriendAgent:
                     if (
                         usage.tool_calls == 0
                         and not source_retry
-                        and not tools_forbidden
+                        and verification_tools
                         and self._has_citation(answer)
                     ):
                         source_retry = True
@@ -790,7 +817,7 @@ class BookFriendAgent:
                             "上面的细节先当待核。）"
                         )
                     misses = self._unverified_quotes(answer, observed_spans)
-                    if misses and not quote_retry and not tools_forbidden:
+                    if misses and not quote_retry and verification_tools:
                         quote_retry = True
                         last_content = ""
                         log(event="quote_retry", quotes=misses[:5])
