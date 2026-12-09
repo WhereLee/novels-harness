@@ -601,7 +601,10 @@ Browser evidence:
   no false `本轮未查原文` after the null/undefined fix.
 - Citation drawer for the Yang Kang quote: exact quote block plus 78–84 context
   (7 lines), instead of the old 21-line window.
-- Old cancelled transcript is normalized to `（已停止）` on load.
+- Old cancelled transcript is normalized to `（已停止）` on load and at the
+  `get_session` API boundary; the stored preamble no longer reaches any client.
+- API check on `125a75f71502`: `status=cancelled`, `answer="（已停止）"`,
+  `observed_spans=null`, `stale_corpus=true`.
 
 Deferred: per-quote evidence envelope, forcing tools for factual answers,
 lab bundle separation, and `FinalAnswerPolicy`.
