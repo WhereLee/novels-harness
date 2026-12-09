@@ -750,6 +750,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
         }
       } catch (exc) {
         if (!cancelled) {
+          setLoadingSession(false);
           setError(exc instanceof Error ? exc.message : "会话加载失败。");
         }
       }
@@ -1075,6 +1076,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
               await loadSession(sessionId);
             }
           } catch {
+            setLoadingSession(false);
             // Keep the current list; the conversation state is already local.
           }
         })
@@ -1110,6 +1112,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
       }
       setConfirmCompact(false);
     } catch (exc) {
+      setLoadingSession(false);
       setContextError(
         exc instanceof Error ? exc.message : "压缩失败，请稍后再试。",
       );
