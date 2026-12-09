@@ -782,6 +782,33 @@ Additional guards:
 - The chapter-summary prompt now requires naming a main character on first
   appearance / identity reveal. Existing map rows are not backfilled; the
   current `射雕` map summaries for chapters 7/8 still omit 黄蓉, which is why
-  `book_memory` cannot resolve “第一次出场” reliably. Remaining reviewer suggestions are
+  `book_memory` cannot resolve “第一次出场” reliably.
+
+### Round 2 review 1
+
+The first Round 2 reviewer found three quote-mode risks:
+
+- `_short_quote_answer` trusted quotes that were not in `misses`, which did not
+  prove they were observed this turn; recalled/memory quotes could be
+  “deterministically” promoted to the final answer.
+- `quote_mode` dropped `stats` and relied on top-24 relevance hits, making
+  “first/earliest” questions choose later scenes.
+- `read_hint_override` used the whole 61-line window as zero distance, kept
+  hints across old searches, and logged only the override.
+
+Fixes:
+
+- `_short_quote_answer` now requires each quote part to be present in this
+  turn’s observed read spans (`_quote_is_observed`); full-corpus-only quotes
+  cannot become the deterministic answer.
+- `stats` is back in quote-mode tools; `read_hint` carries the exact hit line;
+  hints carry a search sequence and only the latest search’s hints are used.
+- Override distance uses the hit line, not the window edge; the log records
+  `hit_line` and `search_seq`.
+- Non-quote search observations drop `read_hint` before entering context.
+
+Remaining from this review: “first appearance” still depends on map/search
+coverage; the current 射雕 map summaries omit 黄蓉, so the fast path can still
+pick a later scene even when the quote is correctly verified. Remaining reviewer suggestions are
 structural (evidence envelope, forced factual tools, lab bundle, policy
 unification) rather than today-visible reader bugs.
