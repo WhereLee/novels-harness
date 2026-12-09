@@ -97,11 +97,12 @@ shows `quoted` as 引用 and other spans as 原文/查过.
   batches of 6 chapters with 40 opening lines + a 20-line middle sample, capped
   at 24k chars / 64 chapters per build, one summary per chapter. Rebuild raised
   coverage from 12/41 to 41/41 chapters in ~190s; e.g. 第14章 now includes the
-  mid-chapter 梅超风 fight instead of only the opening 归云庄 scene. The map
-  prompt now forbids deaths/corpses/culprits/reveals/endings in summaries after
-  a spoiler audit found 5/41 such lines. The five current entries (seq
-  16/27/35/36/37) were softened in place; a re-audit leaves one harmless
-  “死马血迹”. The map remains navigation, never evidence.
+  mid-chapter 梅超风 fight instead of only the opening 归云庄 scene.
+- Anti-spoiler was explicitly rejected as a product goal: this is a post-reading
+  discussion companion, not a spoiler-free reader. Map summaries may name
+  deaths, culprits, reveals and endings; the five summaries softened during the
+  spoiler experiment (seq 16/27/35/36/37) were restored. The map remains
+  navigation, never evidence, but it is allowed to spoil.
 - Map build input now labels every sample header and chapter with the file
   sequence number (`[seq=N]` / `N:title`), and the model must copy the chapter
   title. The builder matches by title first, because books with a “序” made the
@@ -153,10 +154,12 @@ shows `quoted` as 引用 and other spans as 原文/查过.
   only `book_memory` is exposed (`tool_mode=map_only`) and original-text
   verification retries are skipped. Disabling every tool made a map question
   hallucinate a long unrelated essay.
-- Explicit word limits (`1500 字内`, `600 字`, `两三句话`) are parsed; an answer
-  over 1.2x the limit triggers one retry that combines quote cleanup with
-  compression. The prompt treats the number as a hard cap. A 2845-token first
-  draft was rewritten to 1089 chars this way.
+- Only explicit limit phrases (`1500 字内`, `用 80 字`, `两三句话`) are parsed;
+  bare `第300字` / `这本书有 300 字` no longer trigger. The number is a strong
+  target, not a mechanical cut: an answer over 1.2x gets one retry that combines
+  quote cleanup with compression, and may keep a slight overage when needed to
+  preserve a requested item or key evidence. A 2845-token draft became 1089
+  chars this way.
 - We deliberately do **not** truncate streamed answers at the explicit limit:
   cutting a long answer can remove the third item or the qualifying evidence.
   The limit is enforced by the prompt plus one post-generation compression /
@@ -270,7 +273,11 @@ Findings:
   fallbacks; tool-phase planning can dominate multi-hop latency; failed turns
   remain visible in the session list; larger books are untested.
 
-The next changes should target those gaps, not add more global heuristics.
+Post-change browser tests: map spoilers are allowed again (4.1s); 120- and
+60-char no-tool answers kept all three requested items; a direct “杨康怎么死”
+spoiler question answered correctly in 82 chars, but took 150s because tool-phase
+planning consumed 45s + 87s. The next changes should target that planning cost,
+not add more global heuristics.
 
 ## Resume notes
 

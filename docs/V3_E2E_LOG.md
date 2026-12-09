@@ -172,9 +172,11 @@ ask) and a quote retry rewrote it to 1089 chars.
 
 Changes:
 
-- explicit word limits are parsed (`1500 字内`, `600 字`, `两三句话`); a final
-  answer over 1.2x the limit triggers one combined compression/quote retry.
-- prompt now treats an explicit word limit as a hard cap.
+- explicit limits are parsed only from clear phrases (`1500 字内`, `用 80 字`,
+  `两三句话`); a final answer over 1.2x triggers one combined compression/quote
+  retry.
+- the prompt treats the number as a strong target, not a mechanical cut: it may
+  keep a slight overage to preserve requested items or key evidence.
 - after 3 reads the agent nudges “answer if you have enough”; at 5 reads it
   disables tools and forces a final answer.
 - the final-answer draft remains provider-bound (28–30 tok/s); length control
@@ -191,7 +193,7 @@ answer but exposed two more costs:
   has 1. “帮主 传 黄蓉” still uses the broad AND because the phrase has no hit.
 
 Verification of the compact question after phrase-first search, the ≤400-char
-research filter, and the hard length cap:
+research filter, and the explicit 300-char request:
 
 - 50.8s, 5 LLM calls, 5 tools, 43.96k prompt / 1.30k completion, 274 chars
   (limit 300);
@@ -258,10 +260,29 @@ summaries (was 12/41). 第14章 now says “六怪赴归云庄……后郭靖倚
 the exact same map question in the same session reused the previous answer from
 history instead of re-querying; a new chapter question queried correctly.
 
-Spoiler audit: 5/41 summaries mentioned deaths/corpses/culprits/reveals. The
-map prompt now forbids those; the five current entries (16/27/35/36/37) were
-softened in place and the audit now leaves only “死马血迹”. The next full
-rebuild will generate safe summaries directly.
+Product decision (2026-12-10): anti-spoiler is **not** a product goal. This is
+a post-reading discussion companion; readers expect plot details. The map prompt
+restrictions on deaths/culprits/reveals/endings were removed, and the five
+manually softened summaries (seq 16/27/35/36/37) were restored. Future map
+builds may spoiler freely; map cards remain navigation, not evidence.
+
+## Post-change browser tests (2026-12-10)
+
+After removing anti-spoiler and softening the length rule:
+
+- Map spoiler test: “第26章 新盟旧约，可以剧透，150字内” -> 4.1s, returned
+  “梅超风临死重归师门，黄药师持其尸身……”; anti-spoiler removal confirmed.
+- 120-char no-tool test: “三次饶欧阳锋的地点” -> 6.1s, 91 chars, all three
+  items, 1 LLM call, 0 tools.
+- 60-char no-tool test: same question -> 14.0s, 51 chars, all three items;
+  model fit without triggering the 1.2x compression retry.
+- Direct spoiler test: “直接说杨康怎么死的？可以剧透，100字内” -> 150.3s,
+  82 chars, correct 铁枪庙/软猬甲/蛇毒 answer; 5 LLM calls, 4 tools. Quality
+  good, but planning time was 44.9s + 86.7s, so tool-phase overthinking is the
+  next performance target.
+
+No streamed truncation occurred. The length parser now only reacts to explicit
+phrases; the 60/120-char requests were obeyed directly.
 
 ## Next iterations
 
@@ -269,8 +290,8 @@ rebuild will generate safe summaries directly.
   hits and research-off-by-default scope; keep them in sync with code.
 - Test the post-generation compression retry on an answer that goes well past
   its explicit limit (no stream cut now); check that all requested items survive.
-- Spot-check several new 41/41 map summaries for spoilers or invented events;
-  the middle sample improves coverage but needs an evidence audit.
+- Spot-check several 41/41 map summaries for invented events; spoilers are
+  allowed, but summaries must still be grounded in the sampled text.
 - If multi-hop planning still dominates, try a smaller/faster tool-planning
   model and keep the main model for final synthesis.
 - Test a much larger book (斗破/都市) for upload, search and read latency.

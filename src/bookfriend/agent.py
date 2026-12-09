@@ -57,18 +57,33 @@ _NO_TOOL_REQUEST_RE = re.compile(
 _NO_ORIGINAL_RE = re.compile(
     r"(?:不要|不用|不必|别|只|仅).{0,6}(?:查|读|看)?原文"
 )
-_CHAR_LIMIT_RE = re.compile(r"(\d{2,4})\s*字")
+_CHAR_LIMIT_PREFIX_RE = re.compile(
+    r"(?:控制在|限制在|不超过|最多|限于|压缩到|精简到|回答|写|用|只)"
+    r"\s*(\d{2,4})\s*字(?:以内|内|以下|左右|之内|上下)?"
+)
+_CHAR_LIMIT_SUFFIX_RE = re.compile(
+    r"(\d{2,4})\s*字(?:以内|内|以下|左右|之内|上下)"
+)
+_SENTENCE_LIMIT_RE = re.compile(
+    r"(?:^|[，。；：\s])"
+    r"(?:用|只(?:回答|用|要)?|回答|写|控制|限制|不超过|最多|限于)?"
+    r"\s*(两三句话|两句话|一句话)"
+    r"(?=[，。；：\s]|判断|回答|说明|概括|总结|评价|列出|给|说|即可|就行|$)"
+)
 
 
 def _requested_char_limit(text: str) -> int | None:
-    match = _CHAR_LIMIT_RE.search(text)
+    for pattern in (_CHAR_LIMIT_PREFIX_RE, _CHAR_LIMIT_SUFFIX_RE):
+        match = pattern.search(text)
+        if match:
+            return int(match.group(1))
+    match = _SENTENCE_LIMIT_RE.search(text)
     if match:
-        return int(match.group(1))
-    if "两三句话" in text:
-        return 250
-    if "两句话" in text:
-        return 200
-    if "一句话" in text:
+        phrase = match.group(1)
+        if phrase == "两三句话":
+            return 250
+        if phrase == "两句话":
+            return 200
         return 100
     return None
 
@@ -880,8 +895,10 @@ class BookFriendAgent:
                         if over_limit:
                             parts.append(
                                 f"回答约 {len(answer)} 字，超过用户要求的 "
-                                f"{answer_limit} 字。请压缩到 {answer_limit} 字以内，"
-                                "保留判断和最关键的证据，不要新增内容。"
+                                f"{answer_limit} 字。先删重复和次要修饰，保留用户"
+                                f"点名的条目和最关键的证据；若保留证据必须略超 "
+                                f"{answer_limit} 字，允许略超并在结尾说明原因，"
+                                "不要删证据，也不要新增内容。"
                             )
                         parts.append(
                             "请重写回答：只保留工具能查到的原文；"

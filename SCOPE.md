@@ -13,8 +13,10 @@ time.
 
 ## Target user
 
-A reader who is genuinely interested in a novel and wants to discuss a person, a
-scene, a line, or an interpretation — not a one-glance summary.
+A reader who has finished (or is deep into) a novel and wants to discuss a
+person, a scene, a line, or an interpretation — not a one-glance summary.
+Spoilers are allowed by default; “no spoilers” is an opt-in reader preference,
+not a product-wide mode.
 
 ## MVP scope
 

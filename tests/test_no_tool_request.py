@@ -37,9 +37,16 @@ def test_no_original_request_is_detected() -> None:
 def test_requested_char_limit() -> None:
     assert _requested_char_limit("控制在 600 字内") == 600
     assert _requested_char_limit("回答 1500 字以内") == 1500
+    assert _requested_char_limit("1500 字内") == 1500
+    assert _requested_char_limit("用 80 字") == 80
+    assert _requested_char_limit("300 字左右") == 300
     assert _requested_char_limit("用两三句话给判断") == 250
     assert _requested_char_limit("只回答一句话") == 100
+    assert _requested_char_limit("一句话判断：这章讲了什么") == 100
     assert _requested_char_limit("第19章讲了什么") is None
+    assert _requested_char_limit("第300字附近") is None
+    assert _requested_char_limit("他一句话也没说") is None
+    assert _requested_char_limit("这本书有 300 字") is None
 
 
 
