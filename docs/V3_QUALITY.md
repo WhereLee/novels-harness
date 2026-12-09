@@ -122,6 +122,30 @@ shows `quoted` as 引用 and other spans as 原文/查过.
 6. Book-level prior selection is opt-in (`BOOKFRIEND_USE_PRIOR=on`); new
    sessions do not pin a global prior by default.
 
+## E2E browser loop (2026-12-09)
+
+Ran continuous chat against the uploaded 《射雕英雄传》 through the real UI.
+
+Observed problems and fixes:
+
+- Turn 3/4: broad regex/space searches produced 95–2006 hits and 60-item
+  truncation; model wasted reads on the wrong chapter. Added stronger tool
+  guidance for space-separated keywords and a `truncated` note suggesting
+  `stats`, a narrower query or `chapter`.
+- Turn 4: answer quoted many lines but the UI drawer exposed all 60+ search
+  hits. Citations are now capped at 12, quoted-first, and the button shows
+  `引用 N · 查过 M`.
+- Turn 6: model wrote `原文：...` without quotation marks; it escaped citation
+  detection and produced no citation link. Added unquoted source-cue detection
+  and verification.
+- Citation drawer showed file seq (e.g. 第 19 章) while the book title is
+  第 18 章; the drawer now uses the chapter title.
+- Quote retry could make the final answer narrate the correction. The retry
+  prompt now says not to explain the internal check.
+
+Turn 7 after fixes: 3 LLM calls, 2 tools, 12.5s; source retry fired, the
+unquoted `原文：` quote was verified, and the UI showed `引用 1 · 查过 0`.
+
 ## Acceptance tests added / updated
 
 - quote provenance (`quoted` vs `search`/`read`)

@@ -169,6 +169,47 @@ def test_citations_mark_spans_that_the_answer_actually_quotes() -> None:
     assert by_chapter[(1, 9)]["kind"] == "search"
 
 
+def test_citations_are_bounded_and_quoted_first() -> None:
+    trace = [
+        {
+            "tool": "search_text",
+            "args": {"pattern": "宽泛搜索"},
+            "observation": {
+                "hits": [
+                    {
+                        "chapter": 1,
+                        "line": index,
+                        "title": "第一章",
+                        "text": f"搜索命中 {index}",
+                    }
+                    for index in range(1, 60)
+                ]
+            },
+        },
+        {
+            "tool": "read_chapter",
+            "args": {"chapter": 2, "start": 1},
+            "observation": {
+                "chapter": 2,
+                "start": 1,
+                "end": 2,
+                "title": "第二章",
+                "text": "回答真正引用的原文。",
+            },
+        },
+    ]
+
+    citations = server._citations_from_trace(
+        None,  # type: ignore[arg-type]
+        trace,
+        "原文说“回答真正引用的原文”。",
+    )
+
+    assert len(citations) <= 12
+    assert citations[0]["kind"] == "quoted"
+    assert citations[0]["chapter"] == 2
+
+
 def test_backfill_uses_the_session_corpus_fingerprint(tmp_path: Path) -> None:
     root = tmp_path / "book-1"
     root.mkdir()

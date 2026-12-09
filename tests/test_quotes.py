@@ -121,6 +121,13 @@ def test_unverified_quotes_ignores_mispaired_span() -> None:
     assert agent._unverified_quotes(answer) == []
 
 
+def test_unverified_quotes_accepts_source_line_preamble() -> None:
+    agent = make_agent()
+    answer = '原文（第19章第207行）：“他早已自恨当年太过心急躁怒”。'
+
+    assert agent._unverified_quotes(answer) == []
+
+
 def test_unverified_quotes_ignores_external_context() -> None:
     agent = make_agent()
     answer = "《神雕侠侣》里他说“这是另一本书的长引文内容”。"
@@ -181,6 +188,9 @@ def test_has_citation_detects_quotes_and_chapters() -> None:
     assert BookFriendAgent._has_citation('原文说"是我对不住你们"。')
     assert BookFriendAgent._has_citation('他说"是我对不住你们"。')
     assert BookFriendAgent._has_citation("见第4章那段。")
+    assert BookFriendAgent._has_citation(
+        "原文：转眼之间，两人已拆了三百余招，钦服对方了得。"
+    )
     assert not BookFriendAgent._has_citation("我觉得他挺复杂。")
 
 
@@ -273,6 +283,20 @@ class FakeZeroToolClient:
             completion_tokens=5,
             finish_reason="stop",
         )
+
+
+def test_extract_quote_candidates_reads_unquoted_source_cue() -> None:
+    assert BookFriendAgent.extract_quote_candidates(
+        "原文：他早已自恨当年太过心急躁怒。"
+    ) == ["他早已自恨当年太过心急躁怒"]
+
+
+def test_unverified_quotes_can_mark_unquoted_source_text() -> None:
+    agent = make_agent()
+
+    assert agent._unverified_quotes(
+        "原文：从来没有把弟子的死活放在心上。"
+    ) == ["从来没有把弟子的死活放在心上"]
 
 
 def test_finalize_marks_unverified_quotes() -> None:

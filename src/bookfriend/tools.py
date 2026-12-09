@@ -41,8 +41,10 @@ BOOK_TOOL_SCHEMAS: list[dict[str, Any]] = [
             "name": "search_text",
             "description": (
                 "在本书原文中按关键词/正则检索，返回命中章、章内行号和上下文。"
-                "中文关键词直接传；行号是章内行号。多个关键词用空格分隔时按相关性排序，"
-                "同时命中的行优先；含正则元字符时按文档顺序返回（order 字段会标明）。"
+                "中文关键词直接传；行号是章内行号。"
+                "要找“几个人/几个词同时出现”，优先用空格分隔的关键词"
+                "（例如“黄药师 洪七公 降龙十八掌”），会按同时命中数排序；"
+                "不要为了同时匹配写 .* 正则，正则结果按文档顺序返回且容易截断。"
                 "已知章号时传 chapter，可只在该章内检索。"
                 "搜索片段只用于定位；如果后续要判断“他/她/它/此人/某X”指谁，"
                 "必须再用 read_chapter 读命中位置前后文。"
@@ -373,11 +375,19 @@ class BookTools:
                 )
                 chapter = args.get("chapter")
                 chapter = int(chapter) if chapter is not None else None
-                return self.book.search(
+                result = self.book.search(
                     pattern,
                     max_hits=max_hits,
                     chapter=chapter,
                 )
+                if result.get("truncated"):
+                    result["note"] = (
+                        f"命中 {result.get('total', 0)} 处，只带回 "
+                        f"{len(result.get('hits', []))} 条；"
+                        "请改用更具体的关键词组合、加 chapter，"
+                        "或先 stats 看分布，不要重复同样的大范围搜索。"
+                    )
+                return result
             if name == "read_chapter":
                 chapter = int(args.get("chapter"))
                 start = int(args.get("start", 1))

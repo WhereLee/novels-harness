@@ -257,7 +257,9 @@ const MessageRow = memo(function MessageRow({
             onClick={() => onCitations(citations)}
           >
             {quoted.length > 0
-              ? `引用 · ${quoted.length} 处`
+              ? `引用 ${quoted.length} · 查过 ${
+                  citations.length - quoted.length
+                }`
               : `原文 · ${citations.length} 处`}
           </button>
         )}
@@ -420,13 +422,13 @@ function CitationDrawer({
                 className={itemIndex === index ? "is-active" : ""}
                 onClick={() => setIndex(itemIndex)}
               >
-                第 {item.chapter} 章 · 第 {item.line} 行
+                {item.title || `第 ${item.chapter} 章`} · 第 {item.line} 行
               </button>
             ))}
           </div>
         )}
         <div className="drawer-meta">
-          第 {citation.chapter} 章 · 第 {citation.line} 行起
+          {citation.title || `第 ${citation.chapter} 章`} · 第 {citation.line} 行起
           {citation.kind === "quoted" ? " · 回答引用" : " · 本轮查过"}
           {citations.length > 1
             ? ` · 第 ${index + 1} / ${citations.length} 处`

@@ -37,6 +37,10 @@ _REFUSAL_MARKERS = (
 
 _QUOTE_RE = re.compile(r"[“\"「]([^”\"」\n]{12,})[”\"」]")
 _CITATION_CHECK_RE = re.compile(r"[“\"「]([^”\"」\n]{2,})[”\"」]")
+_UNQUOTED_SOURCE_RE = re.compile(
+    r"(?:原文|原话|书中|书里)[^。！？\n]{0,40}[：:]\s*"
+    r"([^\n。！？]{8,200})"
+)
 
 _QUOTE_MARKS = str.maketrans("", "", "“”‘’\"'「」『』")
 
@@ -777,6 +781,8 @@ class BookFriendAgent:
                                     + "\n请重写回答：只保留工具能查到的原文；"
                                     "找不到的引文去掉引号，改成转述或"
                                     "“我记得，待核”。不要新增未核对的事实。"
+                                    "不要在回答里解释这次校对或重试过程，"
+                                    "直接给读者最终回答。"
                                 ),
                             }
                         )
@@ -1631,11 +1637,17 @@ class BookFriendAgent:
             quote = cls._quote_candidate(answer, match)
             if quote and quote not in out:
                 out.append(quote)
+        for match in _UNQUOTED_SOURCE_RE.finditer(answer):
+            quote = match.group(1).strip()
+            if quote and quote not in out:
+                out.append(quote)
         return out
 
     @staticmethod
     def _has_citation(answer: str) -> bool:
         if re.search(r"第\s*\d+\s*章", answer):
+            return True
+        if _UNQUOTED_SOURCE_RE.search(answer):
             return True
         return any(
             BookFriendAgent._quote_candidate(
@@ -1689,10 +1701,17 @@ class BookFriendAgent:
             )
         ):
             return None
-        prefix = answer[max(0, match.start() - 12) : match.start()]
+        prefix = answer[max(0, match.start() - 80) : match.start()]
         cut = max(prefix.rfind(char) for char in "“\"「”」")
         if cut >= 0:
             prefix = prefix[cut + 1 :]
+        # Keep only the current sentence: a cue from an earlier sentence must
+        # not make an unrelated quote look sourced.
+        for separator in "。！？!?；;":
+            boundary = prefix.rfind(separator)
+            if boundary >= 0:
+                prefix = prefix[boundary + 1 :]
+        prefix = prefix[-60:]
         if "你" in prefix and not any(
             cue in prefix for cue in ("原文", "原话", "书中", "书里", "作者")
         ):
@@ -1725,6 +1744,11 @@ class BookFriendAgent:
                 continue
             seen.add(quote)
             candidates.append(quote)
+        for match in _UNQUOTED_SOURCE_RE.finditer(answer):
+            quote = match.group(1).strip()
+            if quote and quote not in seen:
+                seen.add(quote)
+                candidates.append(quote)
         if not candidates:
             self._last_recalled_quotes = []
             return []
@@ -1783,10 +1807,17 @@ class BookFriendAgent:
             answer = answer.replace(f"“{quote}”", quote)
             answer = answer.replace(f"\"{quote}\"", quote)
             answer = answer.replace(f"「{quote}」", quote)
+        labels = "、".join(
+            f"“{quote[:24]}”" for quote in misses[:3]
+        )
         return (
             answer.rstrip()
-            + "\n\n（上面这几句我没在原文里核到，先按转述算，"
-            "暂不作为原文引用。）"
+            + (
+                f"\n\n（{labels} 我没在原文里核到，先按转述算，"
+                "暂不作为原文引用。）"
+                if labels
+                else ""
+            )
         )
 
     @staticmethod

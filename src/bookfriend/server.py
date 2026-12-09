@@ -543,7 +543,14 @@ def _citations_from_trace(
             spans,
             BookFriendAgent.extract_quote_candidates(answer),
         )
-    return citations_from_spans(spans, text_limit=500)
+    # Quoted spans are the answer's actual evidence.  Read/search spans are
+    # useful as "what was checked", but a broad search can produce dozens of
+    # them; keep the panel bounded and quoted-first.
+    quoted = [span for span in spans if span.kind == "quoted"]
+    read = [span for span in spans if span.kind == "read"]
+    search = [span for span in spans if span.kind == "search"]
+    selected = (quoted + read + search)[:12]
+    return citations_from_spans(selected, text_limit=500)
 
 
 def _citations(record: BookRecord, result: Any) -> list[dict[str, Any]]:
