@@ -129,6 +129,37 @@ Comparison with cycle 1: the previous run paraphrased and ended with
 top citation is the actual quoted line. Remaining cost is still 6 LLM / 5 tool
 calls; the length retry accounts for two extra LLM calls.
 
+### Cycle 2b — forced answers and chapter labels
+
+Additional observations and fixes:
+
+- **Forced-answer test**: “引用一句原文说明杨康是怎么死的，100字内，可以剧透。”
+  -> 166.3s, 9 LLM / 8 tools, 111 chars, top citation `quoted` section 37
+  (display `第36章 大军西征`, line 59). The quote is faithful to the uploaded
+  corpus, including the corpus’s “软谓甲” spelling; this is source data, not a
+  model typo. The answer nevertheless called it “第37章” — the internal section
+  index — while the display title is 第36章. Fixed by telling the model to use
+  the tool-returned `title`, not the `chapter` parameter.
+- **Forced quality post-check**: `enforce_answer_quality` now re-checks the
+  rewritten answer, marks any remaining unverified quotes, and appends an
+  honest “没找到可直接引用的原句” note for explicit quote requests. This closes
+  the path where a forced retry could still return an unverified quote.
+- **Simple reader turn**: “郭靖第一次到张家口遇到谁？只回答一个人名，20字内。”
+  -> 4.0s, “黄蓉”, 3 citations. No process panel.
+- **Chapter label turn**: “《大军西征》是第几章？只回答章节标题，20字内。”
+  -> 4.1s, “第36章 大军西征”. Correct display title.
+
+Remaining quality risks:
+
+1. The forced answer took 166s for a 100-char quote request, with 9 LLM calls
+   and 8 tools. The 180s turn budget is close; the forced path needs a cheaper
+   evidence/answer strategy or a tighter tool gate for simple quote requests.
+2. The corpus contains source typos (e.g. “软谓甲”); the reader should not
+   “fix” them inside quotes. The answer correctly quoted the upload, but the
+   explanation used the common “软猬甲”; decide whether to show a source-note.
+3. The chapter display fix was verified on a title question, not yet on a
+   long quote answer; re-test when touching this path.
+
 ### Subagent review
 
 Pending.
