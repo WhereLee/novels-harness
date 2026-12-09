@@ -98,13 +98,28 @@ export async function getSession(sessionId: string): Promise<SessionDetail> {
   );
 }
 
-export async function cancelSession(sessionId: string): Promise<void> {
+export type CancelResult = {
+  cancelled: boolean;
+  settled: boolean;
+};
+
+export async function cancelSession(
+  sessionId: string,
+): Promise<CancelResult> {
   const response = await fetch(`/api/sessions/${sessionId}/cancel`, {
     method: "POST",
   });
   if (!response.ok) {
     throw new Error("停止请求失败了。");
   }
+  const data = (await response.json()) as {
+    cancelled?: boolean;
+    settled?: boolean;
+  };
+  return {
+    cancelled: Boolean(data.cancelled),
+    settled: Boolean(data.settled),
+  };
 }
 
 export async function getSessionContext(

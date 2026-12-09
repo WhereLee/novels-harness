@@ -152,6 +152,7 @@ app.add_middleware(
 )
 library = Library(LIBRARY_ROOT)
 _cancel_events: dict[str, threading.Event] = {}
+_turn_done_events: dict[str, threading.Event] = {}
 _active_sessions: set[str] = set()
 _active_knowledge: set[str] = set()
 _active_book_counts: dict[str, int] = {}
@@ -1636,8 +1637,12 @@ def delete_session(session_id: str) -> dict[str, Any]:
 @app.post("/api/sessions/{session_id}/cancel")
 def cancel_session(session_id: str) -> dict[str, Any]:
     _session_or_404(session_id)
+    done_event = _turn_done_events.get(session_id)
+    if done_event is None:
+        return {"cancelled": False, "settled": True}
     _cancel_events.setdefault(session_id, threading.Event()).set()
-    return {"cancelled": True}
+    settled = done_event.wait(timeout=8.0)
+    return {"cancelled": True, "settled": settled}
 
 
 @app.post("/api/sessions/{session_id}/messages")
@@ -1658,6 +1663,8 @@ def send_message(
         threading.Event(),
     )
     cancel_event.clear()
+    done_event = threading.Event()
+    _turn_done_events[session_id] = done_event
 
     events: queue.Queue[tuple[str, Any]] = queue.Queue()
     process_snapshot: list[dict[str, Any]] = []
@@ -1855,6 +1862,8 @@ def send_message(
             )
         finally:
             _end_session_work(session_id, record.id)
+            _turn_done_events.pop(session_id, None)
+            done_event.set()
             events.put(("end", None))
 
     threading.Thread(target=worker, daemon=True).start()

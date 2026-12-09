@@ -747,6 +747,15 @@ button:focus-visible,
   line-height: 1.5;
 }
 
+.stale-banner {
+  border-bottom: 1px solid var(--line);
+  background: var(--paper-soft, #f4efe5);
+  padding: 8px 30px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .messages {
   flex: 1;
   overflow-y: auto;

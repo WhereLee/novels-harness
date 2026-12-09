@@ -307,8 +307,7 @@ const MessageRow = memo(function MessageRow({
         )}
         {readerMode &&
           citations.length > 0 &&
-          visibleCitations.length === 0 &&
-          !message.content.includes("按记忆保留") && (
+          visibleCitations.length === 0 && (
             <span className="citation-note">本轮未引用原句</span>
           )}
         {readerMode &&
@@ -316,6 +315,12 @@ const MessageRow = memo(function MessageRow({
           message.observedSpans === 0 &&
           message.content.trim() && (
             <span className="citation-note">本轮未查原文</span>
+          )}
+        {readerMode &&
+          message.content.includes("按记忆保留") && (
+            <span className="citation-note">
+              本轮有引文未回读原文
+            </span>
           )}
         {message.staleCorpus && (
           <div className="message-note">
@@ -545,6 +550,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [contextInfo, setContextInfo] = useState<ContextInfo | null>(null);
   const [contextOpen, setContextOpen] = useState(false);
+  const [staleHistory, setStaleHistory] = useState(false);
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
   const [compacting, setCompacting] = useState(false);
   const [confirmCompact, setConfirmCompact] = useState(false);
@@ -655,6 +661,9 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
       );
     }
     setPendingAsk(data.pending_ask);
+    setStaleHistory(
+      turns.some((turn) => Boolean(turn.stale_corpus)),
+    );
     setError("");
     setStatus("");
     if (labMode) void refreshContext(sessionId);
@@ -987,9 +996,12 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
     if (activeSession && turn) {
       const sessionId = activeSession.id;
       void cancelSession(sessionId)
-        .then(async () => {
+        .then(async (result) => {
           try {
             setSessions(await listSessions(book.id));
+            if (result.settled) {
+              await loadSession(sessionId);
+            }
           } catch {
             // Keep the current list; the conversation state is already local.
           }
@@ -1338,6 +1350,11 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
         </header>
 
         {book.error && <div className="chat-setup-error">{book.error}</div>}
+        {staleHistory && (
+          <div className="stale-banner">
+            这个会话含旧正文历史，新提问不会带入旧轮次。建议新建对话。
+          </div>
+        )}
 
         <div
           className="messages"
