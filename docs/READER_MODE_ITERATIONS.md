@@ -511,6 +511,11 @@ Two more review points were fixed:
   `SessionStore.messages` treat an empty current fingerprint as “unknown/no
   filter”, matching `_turn_is_stale`; a non-empty current fingerprint still
   filters missing/different turn fingerprints.
+- `SessionMeta.answered_count` (with a legacy fallback to `message_count`)
+  distinguishes cancelled-only sessions from answered ones; reader hides the
+  former, lab keeps all.
+- Session deletion now acquires the same per-session work lock as chat/compact,
+  closing the delete-vs-send TOCTOU where a late worker could recreate files.
 
 Browser evidence:
 
