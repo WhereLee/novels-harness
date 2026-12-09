@@ -827,6 +827,10 @@ pick a later scene even when the quote is correctly verified.
 - Conclusion: quote mode is a clear latency win on well-scoped questions, but
   ambiguous “first appearance”/distributed-event questions still depend on map
   and search quality. Do not claim universal latency improvement.
+- Added `BOOKFRIEND_QUOTE_TIME_BUDGET_S` (default 90s): a quote-mode turn that
+  exceeds it forces the final answer instead of running to the 180s global
+  budget. The log records `quote_budget`; the cap is configurable and does not
+  truncate an already streaming answer.
 
 ### Round 2 review 2
 
