@@ -54,6 +54,13 @@ function readerCitations(citations: Citation[]): Citation[] {
     .slice(0, 3);
 }
 
+function normalizeCitationText(text: string): string {
+  return text
+    .replace(/^\s*\d+\t/gm, "")
+    .replace(/\s+/g, "")
+    .replace(/[“”‘’"'「」『』…]/g, "");
+}
+
 function formatTokens(value?: number): string {
   if (typeof value !== "number" || Number.isNaN(value)) return "—";
   if (value >= 100_000) return `${Math.round(value / 1000)}K`;
@@ -379,6 +386,7 @@ function CitationDrawer({
   const [title, setTitle] = useState(citation.title);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [mismatch, setMismatch] = useState(false);
   const drawerRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -426,6 +434,7 @@ function CitationDrawer({
     let cancelled = false;
     setLoading(true);
     setError("");
+    setMismatch(false);
     readChapter(
       bookId,
       citation.chapter,
@@ -434,6 +443,9 @@ function CitationDrawer({
     )
       .then((data) => {
         if (cancelled) return;
+        const expected = normalizeCitationText(citation.text);
+        const fetched = normalizeCitationText(data.text);
+        setMismatch(Boolean(expected) && !fetched.includes(expected));
         setText(data.text);
         setTitle(data.title || citation.title);
       })
@@ -497,6 +509,10 @@ function CitationDrawer({
           <div className="drawer-loading">正在翻原文…</div>
         ) : error ? (
           <div className="inline-error">{error}</div>
+        ) : mismatch ? (
+          <div className="inline-error">
+            引用与当前正文不一致，可能来自旧正文。
+          </div>
         ) : (
           <pre className="drawer-text">{text}</pre>
         )}
