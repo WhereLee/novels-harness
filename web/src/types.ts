@@ -249,6 +249,7 @@ export type ChatMessage = {
   elapsedMs?: number;
   timings?: Record<string, number>;
   protocol?: string;
+  turnId?: string;
 };
 
 export type DonePayload = {
@@ -265,6 +266,7 @@ export type DonePayload = {
   protocol?: string;
   profile_version?: number;
   fallback_reason?: string;
+  turn_id?: string;
 };
 
 export type StatusPayload = {
@@ -283,4 +285,7 @@ export type ErrorPayload = {
   detail?: string;
   process?: ProcessStep[];
   reasoning?: string;
+  usage?: Record<string, number>;
+  request_id?: string;
+  kind?: string;
 };

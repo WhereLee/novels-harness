@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import queue
+import re
 import threading
 import time
 import uuid
@@ -56,6 +56,7 @@ from .profile import build_profile, load_profile, save_profile
 from .reader import apply_reader_note, load_reader, save_reader
 from .sessions import SessionManager, SessionMeta
 from .state import chat_state
+from .turns import TurnRuntime
 from .usage import Usage
 
 load_env()
@@ -150,10 +151,17 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+_TURN_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,80}$")
+_turn_runtime_lock = threading.Lock()
+_turn_runtimes: OrderedDict[str, TurnRuntime] = OrderedDict()
+_active_turn_by_session: dict[str, str] = {}
+_send_lock = threading.Lock()
+MAX_TURN_RUNTIMES = max(
+    8,
+    int(os.environ.get("BOOKFRIEND_TURN_RUNTIMES", "128")),
+)
+
 library = Library(LIBRARY_ROOT)
-_cancel_events: dict[str, tuple[str, threading.Event]] = {}
-_turn_done_events: dict[str, tuple[str, threading.Event]] = {}
-_turn_state_lock = threading.Lock()
 _active_sessions: set[str] = set()
 _active_knowledge: set[str] = set()
 _active_book_counts: dict[str, int] = {}
@@ -214,6 +222,62 @@ def _end_session_work(session_id: str, book_id: str) -> None:
             _active_book_counts[book_id] = remaining
         else:
             _active_book_counts.pop(book_id, None)
+
+
+def _prune_turn_runtimes_locked() -> None:
+    while len(_turn_runtimes) > MAX_TURN_RUNTIMES:
+        oldest_id, oldest = next(iter(_turn_runtimes.items()))
+        if oldest.status == "running":
+            break
+        _turn_runtimes.pop(oldest_id, None)
+
+
+def _remember_turn(runtime: TurnRuntime) -> None:
+    with _turn_runtime_lock:
+        _turn_runtimes[runtime.turn_id] = runtime
+        _turn_runtimes.move_to_end(runtime.turn_id)
+        _prune_turn_runtimes_locked()
+
+
+def _get_turn(turn_id: str) -> TurnRuntime | None:
+    with _turn_runtime_lock:
+        runtime = _turn_runtimes.get(turn_id)
+        if runtime is not None:
+            _turn_runtimes.move_to_end(turn_id)
+        return runtime
+
+
+def _set_active_turn(session_id: str, turn_id: str) -> None:
+    with _turn_runtime_lock:
+        _active_turn_by_session[session_id] = turn_id
+
+
+def _clear_active_turn(session_id: str, turn_id: str) -> None:
+    with _turn_runtime_lock:
+        if _active_turn_by_session.get(session_id) == turn_id:
+            _active_turn_by_session.pop(session_id, None)
+        _prune_turn_runtimes_locked()
+
+
+def _active_turn(session_id: str) -> TurnRuntime | None:
+    with _turn_runtime_lock:
+        turn_id = _active_turn_by_session.get(session_id)
+        if not turn_id:
+            return None
+        runtime = _turn_runtimes.get(turn_id)
+        if runtime is not None:
+            _turn_runtimes.move_to_end(turn_id)
+        return runtime
+
+
+def _last_event_id(request: Request) -> int:
+    raw = request.headers.get("last-event-id", "").strip()
+    if not raw:
+        return 0
+    try:
+        return max(0, int(raw))
+    except ValueError:
+        return 0
 
 
 def _begin_knowledge_run(book_id: str) -> bool:
@@ -390,6 +454,7 @@ def _knowledge_overview(record: BookRecord) -> dict[str, Any]:
 
 class ChatIn(BaseModel):
     text: str
+    turn_id: str = ""
 
 
 class KnowledgeRunIn(BaseModel):
@@ -847,9 +912,15 @@ def _status_message(event: dict[str, Any]) -> str:
     return ""
 
 
-def _sse(event: str, data: dict[str, Any]) -> str:
+def _sse(
+    event: str,
+    data: dict[str, Any],
+    *,
+    event_id: int | None = None,
+) -> str:
+    prefix = f"id: {event_id}\n" if event_id is not None else ""
     return (
-        f"event: {event}\n"
+        f"{prefix}event: {event}\n"
         f"data: {json.dumps(data, ensure_ascii=False)}\n\n"
     )
 
@@ -1466,6 +1537,7 @@ def get_session(session_id: str) -> dict[str, Any]:
             {
                 "question": turn.get("question", ""),
                 "answer": turn.get("answer", ""),
+                "turn_id": turn.get("turn_id", ""),
                 "status": turn.get("status", ""),
                 "error": turn.get("error", ""),
                 "elapsed_ms": turn.get("elapsed_ms", 0),
@@ -1672,25 +1744,226 @@ def delete_session(session_id: str) -> dict[str, Any]:
         deleted = manager.delete(meta.id)
         with _session_books_lock:
             _session_books.pop(session_id, None)
-        with _turn_state_lock:
-            _cancel_events.pop(session_id, None)
-            _turn_done_events.pop(session_id, None)
+        with _turn_runtime_lock:
+            _active_turn_by_session.pop(session_id, None)
+            for turn_id, runtime in list(_turn_runtimes.items()):
+                if runtime.session_id == session_id:
+                    _turn_runtimes.pop(turn_id, None)
         return {"deleted": deleted, "journal_entries_removed": removed}
     finally:
         _end_session_work(session_id, record.id)
 
 
+def _done_payload(
+    record: BookRecord,
+    result: QuestionResult,
+    *,
+    fallback_reason: str = "",
+) -> dict[str, Any]:
+    return {
+        "answer": result.answer,
+        "status": result.status,
+        "elapsed_ms": result.elapsed_ms,
+        "usage": result.usage,
+        "ask": result.ask,
+        "citations": _citations(record, result),
+        "observed_spans": result.observed_spans,
+        "process": result.process,
+        "reasoning": result.reasoning,
+        "timings": result.timings,
+        "protocol": result.protocol,
+        "profile_version": record.profile_version,
+        "fallback_reason": fallback_reason,
+        "turn_id": result.turn_id,
+    }
+
+
+def _stored_done_payload(
+    record: BookRecord,
+    meta: SessionMeta,
+    turn: dict[str, Any],
+) -> dict[str, Any]:
+    return {
+        "answer": turn.get("answer", ""),
+        "status": turn.get("status", "ok"),
+        "elapsed_ms": turn.get("elapsed_ms", 0),
+        "usage": turn.get("usage", {}),
+        "ask": turn.get("ask"),
+        "citations": _turn_citations(record, turn, meta),
+        "observed_spans": turn.get("observed_spans", 0),
+        "process": turn.get("process", []),
+        "reasoning": turn.get("reasoning", ""),
+        "timings": turn.get("timings", {}),
+        "protocol": turn.get("protocol", ""),
+        "profile_version": record.profile_version,
+        "fallback_reason": "",
+        "turn_id": turn.get("turn_id", ""),
+    }
+
+
+def _stored_turn_response(
+    record: BookRecord,
+    meta: SessionMeta,
+    turn: dict[str, Any],
+) -> StreamingResponse:
+    if turn.get("status") == "error":
+        payload = {
+            "message": "这次请求没完成。可以重试，或者换一个问题。",
+            "detail": str(turn.get("error", ""))[:300],
+            "process": turn.get("process", []),
+            "reasoning": turn.get("reasoning", ""),
+            "usage": turn.get("usage", {}),
+            "request_id": "",
+        }
+
+        async def stream_error():
+            yield _sse("error", payload, event_id=1)
+
+        return StreamingResponse(
+            stream_error(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",
+                "X-Turn-ID": str(turn.get("turn_id", "")),
+            },
+        )
+
+    payload = _stored_done_payload(record, meta, turn)
+
+    async def stream_done():
+        yield _sse("done", payload, event_id=1)
+
+    return StreamingResponse(
+        stream_done(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "X-Turn-ID": str(turn.get("turn_id", "")),
+        },
+    )
+
+
+def _turn_stream_response(
+    runtime: TurnRuntime,
+    request: Request,
+    last_event_id: int,
+) -> StreamingResponse:
+    async def stream():
+        cursor = last_event_id
+        started = time.monotonic()
+        while True:
+            if await request.is_disconnected():
+                # A dropped client is not a cancel.  The worker keeps writing
+                # to the event log so a reconnect can resume.
+                break
+            events = runtime.events_after(cursor)
+            if not events:
+                if runtime.closed:
+                    terminal = runtime.terminal_event
+                    if terminal is not None:
+                        yield _sse(
+                            terminal.kind,
+                            terminal.data,
+                            event_id=terminal.seq,
+                        )
+                    break
+                events = await asyncio.to_thread(
+                    runtime.wait_after,
+                    cursor,
+                    2.0,
+                )
+                if not events:
+                    yield _sse(
+                        "heartbeat",
+                        {
+                            "elapsed_ms": int(
+                                (time.monotonic() - started) * 1000
+                            )
+                        },
+                    )
+                    continue
+            for event in events:
+                cursor = event.seq
+                yield _sse(
+                    event.kind,
+                    event.data,
+                    event_id=event.seq,
+                )
+                if event.kind in TurnRuntime.TERMINAL:
+                    return
+
+    return StreamingResponse(
+        stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "X-Turn-ID": runtime.turn_id,
+        },
+    )
+
+
+def _terminal_turn_response(runtime: TurnRuntime) -> StreamingResponse:
+    terminal = runtime.terminal_event
+    if terminal is None:
+        raise HTTPException(
+            status_code=500,
+            detail="turn 已结束但没有终态事件",
+        )
+
+    async def stream_terminal():
+        yield _sse(terminal.kind, terminal.data, event_id=terminal.seq)
+
+    return StreamingResponse(
+        stream_terminal(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "X-Turn-ID": runtime.turn_id,
+        },
+    )
+
+
 @app.post("/api/sessions/{session_id}/cancel")
 def cancel_session(session_id: str) -> dict[str, Any]:
     _session_or_404(session_id)
-    with _turn_state_lock:
-        cancel = _cancel_events.get(session_id)
-        done = _turn_done_events.get(session_id)
-    if cancel is None or done is None or cancel[0] != done[0]:
+    runtime = _active_turn(session_id)
+    if runtime is None:
         return {"cancelled": False, "settled": True}
-    cancel[1].set()
-    settled = done[1].wait(timeout=8.0)
-    return {"cancelled": True, "settled": settled}
+    runtime.cancel_event.set()
+    settled = runtime.done_event.wait(timeout=2.0)
+    return {
+        "cancelled": True,
+        "settled": settled,
+        "turn_id": runtime.turn_id,
+    }
+
+
+@app.get("/api/sessions/{session_id}/turns/{turn_id}/stream")
+def resume_turn(
+    session_id: str,
+    turn_id: str,
+    request: Request,
+) -> StreamingResponse:
+    record, meta, manager = _session_or_404(session_id)
+    runtime = _get_turn(turn_id)
+    if runtime is not None:
+        if runtime.session_id != session_id:
+            raise HTTPException(status_code=409, detail="turn 不属于这个会话")
+        if runtime.closed:
+            return _terminal_turn_response(runtime)
+        return _turn_stream_response(
+            runtime,
+            request,
+            _last_event_id(request),
+        )
+    stored = manager.store(meta).turn_by_id(turn_id)
+    if stored is None:
+        raise HTTPException(status_code=404, detail="找不到这一轮")
+    return _stored_turn_response(record, meta, stored)
 
 
 @app.post("/api/sessions/{session_id}/messages")
@@ -1703,132 +1976,202 @@ def send_message(
     text = payload.text.strip()
     if not text:
         raise HTTPException(status_code=400, detail="消息不能为空")
-    if not _begin_session_work(session_id, record.id):
-        raise HTTPException(status_code=409, detail="这个会话正在处理中")
+    turn_id = (payload.turn_id or "").strip() or uuid.uuid4().hex
+    if not _TURN_ID_RE.match(turn_id):
+        raise HTTPException(status_code=400, detail="turn_id 格式不合法")
     store = manager.store(meta)
-    turn_token = uuid.uuid4().hex
-    cancel_event = threading.Event()
-    done_event = threading.Event()
-    with _turn_state_lock:
-        _cancel_events[session_id] = (turn_token, cancel_event)
-        _turn_done_events[session_id] = (turn_token, done_event)
 
-    events: queue.Queue[tuple[str, Any]] = queue.Queue()
-    process_snapshot: list[dict[str, Any]] = []
-    reasoning_snapshot: list[str] = []
-    agent_meta: dict[str, Any] = {}
-    request_id = get_request_id() or new_request_id()
-    delta_seen = False
-
-    def sink(event: dict[str, Any]) -> None:
-        nonlocal delta_seen
-        # Content that accompanies a tool call is reader-facing narration.
-        # Keep it and let the next turn append to the same message.  A turn
-        # that starts after a no-tool answer is a retry/rewrite, not a tool
-        # continuation, so its provisional draft is still cleared below.
-        if event.get("event") == "llm_end" and event.get("tool_calls"):
-            if delta_seen:
-                events.put(("narration_commit", None))
-            delta_seen = False
-        if event.get("event") == "llm_start" and delta_seen:
-            events.put(("delta_reset", None))
-            events.put(("status", {"event": "rewrite"}))
-            delta_seen = False
-            # Keep the rewrite status visible for the duration of the new
-            # turn instead of immediately replacing it with "在翻书".
-            return
-        events.put(("status", event))
-
-    def on_process(step: dict[str, Any]) -> None:
-        step_id = step.get("id")
-        for index, current in enumerate(process_snapshot):
-            if current.get("id") == step_id:
-                process_snapshot[index] = step
-                break
-        else:
-            process_snapshot.append(step)
-        events.put(("process", step))
-
-    def on_delta(text: str) -> None:
-        nonlocal delta_seen
-        delta_seen = True
-        events.put(("delta", text))
-
-    def on_reasoning(text: str) -> None:
-        reasoning_snapshot.append(text)
-        events.put(("reasoning", text))
-
-    def worker() -> None:
-        turn_started = time.monotonic()
-        state: dict[str, Any] | None = None
-        agent_ref: list[Any] = []
-        try:
-            # threading.Thread 不继承 contextvars，这里显式带上 request_id。
-            # 必须放在 try 内：任何异常都要走到 finally，否则 SSE 收不到 end，
-            # 会话锁也不会释放。
-            bind_request_id(request_id)
-            _backfill_journal(record, meta, store)
-            history = store.messages(
-                corpus_fingerprint=record.corpus_fingerprint,
-                fallback_fingerprint=meta.corpus_fingerprint,
+    with _send_lock:
+        runtime = _get_turn(turn_id)
+        if runtime is not None:
+            if runtime.session_id != session_id:
+                raise HTTPException(
+                    status_code=409,
+                    detail="turn_id 已属于另一个会话",
+                )
+            if runtime.question != text:
+                raise HTTPException(
+                    status_code=409,
+                    detail="turn_id 已用于另一个问题",
+                )
+            if runtime.closed:
+                return _terminal_turn_response(runtime)
+            return _turn_stream_response(
+                runtime,
+                request,
+                _last_event_id(request),
             )
-            state = chat_state(
-                topic=record.title,
-                turn=len(store.turns()) + 1,
-                user_text=text,
-                last_answer=_last_answer(
-                    store,
+
+        stored = store.turn_by_id(turn_id)
+        if stored is not None:
+            if str(stored.get("question", "")).strip() != text:
+                raise HTTPException(
+                    status_code=409,
+                    detail="turn_id 已用于另一个问题",
+                )
+            return _stored_turn_response(record, meta, stored)
+
+        if not _begin_session_work(session_id, record.id):
+            raise HTTPException(status_code=409, detail="这个会话正在处理中")
+
+        runtime = TurnRuntime(turn_id, session_id, text)
+        _remember_turn(runtime)
+        _set_active_turn(session_id, turn_id)
+
+        process_snapshot: list[dict[str, Any]] = []
+        reasoning_snapshot: list[str] = []
+        agent_meta: dict[str, Any] = {}
+        request_id = get_request_id() or new_request_id()
+        delta_seen = False
+
+        def sink(event: dict[str, Any]) -> None:
+            nonlocal delta_seen
+            # Content that accompanies a tool call is reader-facing narration.
+            # Keep it and let the next turn append to the same message.  A turn
+            # that starts after a no-tool answer is a retry/rewrite, not a tool
+            # continuation, so its provisional draft is still cleared below.
+            if event.get("event") == "llm_end" and event.get("tool_calls"):
+                if delta_seen:
+                    runtime.publish("narration_commit", {})
+                delta_seen = False
+            if event.get("event") == "llm_start" and delta_seen:
+                runtime.publish("delta_reset", {})
+                runtime.publish(
+                    "status",
+                    {"message": "重新整理回答", "event": "rewrite"},
+                )
+                delta_seen = False
+                # Keep the rewrite status visible for the duration of the new
+                # turn instead of immediately replacing it with "在翻书".
+                return
+            message = _status_message(event)
+            if message:
+                runtime.publish(
+                    "status",
+                    {
+                        "message": message,
+                        "event": event.get("event"),
+                        "tool": event.get("tool"),
+                    },
+                )
+
+        def on_process(step: dict[str, Any]) -> None:
+            step_id = step.get("id")
+            for index, current in enumerate(process_snapshot):
+                if current.get("id") == step_id:
+                    process_snapshot[index] = step
+                    break
+            else:
+                process_snapshot.append(step)
+            runtime.publish("process", {"step": step})
+
+        def on_delta(text_delta: str) -> None:
+            nonlocal delta_seen
+            delta_seen = True
+            runtime.publish("delta", {"text": text_delta})
+
+        def on_reasoning(text_delta: str) -> None:
+            reasoning_snapshot.append(text_delta)
+            runtime.publish("reasoning", {"text": text_delta})
+
+        def worker() -> None:
+            turn_started = time.monotonic()
+            state: dict[str, Any] | None = None
+            agent_ref: list[Any] = []
+            try:
+                # threading.Thread 不继承 contextvars，这里显式带上 request_id。
+                # 必须放在 try 内：任何异常都要走到 finally，否则 SSE 收不到 end，
+                # 会话锁也不会释放。
+                bind_request_id(request_id)
+                _backfill_journal(record, meta, store)
+                history = store.messages(
                     corpus_fingerprint=record.corpus_fingerprint,
                     fallback_fingerprint=meta.corpus_fingerprint,
-                ),
-                last_tools=_last_tools(
-                    store,
-                    corpus_fingerprint=record.corpus_fingerprint,
-                    fallback_fingerprint=meta.corpus_fingerprint,
-                ),
-                goal="",
-                book_title=record.title,
-            )
-            if meta.pending_ask:
-                state["pending_ask"] = meta.pending_ask
-            prior_text, prior_id = _session_prior(record, meta)
-            agent = _make_agent(
-                record,
-                token_calibration=store.token_calibration(),
-                reading_prior=prior_text,
-                reading_prior_id=prior_id,
-            )
-            agent_ref.append(agent)
-            agent_meta["protocol"] = getattr(agent, "protocol", "")
-            result = agent.run_question(
-                text,
-                history=history,
-                state=state,
-                event_sink=sink,
-                on_delta=on_delta,
-                on_reasoning=on_reasoning,
-                on_process=on_process,
-                cancel_check=cancel_event.is_set,
-                memory_anchors=_journal_anchors(
+                )
+                state = chat_state(
+                    topic=record.title,
+                    turn=len(store.turns()) + 1,
+                    user_text=text,
+                    last_answer=_last_answer(
+                        store,
+                        corpus_fingerprint=record.corpus_fingerprint,
+                        fallback_fingerprint=meta.corpus_fingerprint,
+                    ),
+                    last_tools=_last_tools(
+                        store,
+                        corpus_fingerprint=record.corpus_fingerprint,
+                        fallback_fingerprint=meta.corpus_fingerprint,
+                    ),
+                    goal="",
+                    book_title=record.title,
+                )
+                if meta.pending_ask:
+                    state["pending_ask"] = meta.pending_ask
+                prior_text, prior_id = _session_prior(record, meta)
+                agent = _make_agent(
                     record,
-                    session_id,
-                    meta.corpus_fingerprint,
-                ),
-            )
-            agent_meta["fallback_reason"] = str(
-                getattr(getattr(agent, "client", None), "last_fallback_reason", "")
-            )
-            if cancel_event.is_set():
-                result.status = "cancelled"
-                result.error = result.error or "用户停止"
-                # Keep whatever the reader already saw, including a
-                # between-tools narration, but mark the turn as unfinished.
-                partial = str(result.answer or "").strip()
-                if partial and partial != "（已停止）":
-                    result.answer = partial + "\n\n（已停止，未完成）"
-                else:
-                    result.answer = "（已停止）"
-                    result.citations = []
+                    token_calibration=store.token_calibration(),
+                    reading_prior=prior_text,
+                    reading_prior_id=prior_id,
+                )
+                agent_ref.append(agent)
+                agent_meta["protocol"] = getattr(agent, "protocol", "")
+                result = agent.run_question(
+                    text,
+                    history=history,
+                    state=state,
+                    event_sink=sink,
+                    on_delta=on_delta,
+                    on_reasoning=on_reasoning,
+                    on_process=on_process,
+                    cancel_check=runtime.cancel_event.is_set,
+                    memory_anchors=_journal_anchors(
+                        record,
+                        session_id,
+                        meta.corpus_fingerprint,
+                    ),
+                )
+                result.turn_id = turn_id
+                agent_meta["fallback_reason"] = str(
+                    getattr(
+                        getattr(agent, "client", None),
+                        "last_fallback_reason",
+                        "",
+                    )
+                )
+                if runtime.cancel_event.is_set():
+                    result.status = "cancelled"
+                    result.error = result.error or "用户停止"
+                    # Keep whatever the reader already saw, including a
+                    # between-tools narration, but mark the turn as unfinished.
+                    partial = str(result.answer or "").strip()
+                    if partial and partial != "（已停止）":
+                        result.answer = partial + "\n\n（已停止，未完成）"
+                    else:
+                        result.answer = "（已停止）"
+                        result.citations = []
+                    store.append(
+                        result,
+                        state=state,
+                        corpus_fingerprint=record.corpus_fingerprint,
+                    )
+                    _append_journal(record, meta, store, result)
+                    meta.message_count = len(store.turns())
+                    meta.answered_count = _answered_count(store)
+                    if meta.title == "新对话" and text:
+                        meta.title = " ".join(text.split())[:28]
+                    meta.pending_ask = None
+                    manager.save(meta)
+                    runtime.publish(
+                        "cancelled",
+                        {
+                            "process": result.process,
+                            "reasoning": result.reasoning,
+                            "usage": result.usage,
+                        },
+                    )
+                    return
+
                 store.append(
                     result,
                     state=state,
@@ -1837,66 +2180,52 @@ def send_message(
                 _append_journal(record, meta, store, result)
                 meta.message_count = len(store.turns())
                 meta.answered_count = _answered_count(store)
-                if meta.title == "新对话" and text:
-                    meta.title = " ".join(text.split())[:28]
-                meta.pending_ask = None
-                manager.save(meta)
-                events.put(
-                    (
-                        "cancelled",
-                        {
-                            "process": result.process,
-                            "reasoning": result.reasoning,
-                            "usage": result.usage,
-                        },
-                    )
-                )
-                return
-            store.append(
-                result,
-                state=state,
-                corpus_fingerprint=record.corpus_fingerprint,
-            )
-            _append_journal(record, meta, store, result)
-            meta.message_count = len(store.turns())
-            meta.answered_count = _answered_count(store)
-            meta.pending_ask = result.ask
-            if meta.title == "新对话" and text:
-                meta.title = " ".join(text.split())[:28]
-            manager.save(meta)
-            events.put(("result", result))
-        except Exception as exc:
-            log.exception("bookfriend: 未处理异常")
-            detail = f"{type(exc).__name__}: {exc}"[:300]
-            partial_usage = {}
-            if agent_ref:
-                partial_usage = dict(
-                    getattr(agent_ref[0], "last_usage", {}) or {}
-                )
-            failed = QuestionResult(
-                question=text,
-                answer="",
-                status="error",
-                elapsed_ms=int(
-                    (time.monotonic() - turn_started) * 1000
-                ),
-                usage=partial_usage,
-                process=list(process_snapshot),
-                reasoning="".join(reasoning_snapshot),
-                error=detail,
-            )
-            try:
-                store.append(failed, state=state or {})
-                _append_journal(record, meta, store, failed)
-                meta.message_count = len(store.turns())
-                meta.answered_count = _answered_count(store)
+                meta.pending_ask = result.ask
                 if meta.title == "新对话" and text:
                     meta.title = " ".join(text.split())[:28]
                 manager.save(meta)
-            except Exception:  # noqa: BLE001 - keep original error visible
+                runtime.publish(
+                    "done",
+                    _done_payload(
+                        record,
+                        result,
+                        fallback_reason=str(
+                            agent_meta.get("fallback_reason", "")
+                        ),
+                    ),
+                )
+            except Exception as exc:
                 log.exception("bookfriend: 未处理异常")
-            events.put(
-                (
+                detail = f"{type(exc).__name__}: {exc}"[:300]
+                partial_usage = {}
+                if agent_ref:
+                    partial_usage = dict(
+                        getattr(agent_ref[0], "last_usage", {}) or {}
+                    )
+                failed = QuestionResult(
+                    question=text,
+                    answer="",
+                    status="error",
+                    elapsed_ms=int(
+                        (time.monotonic() - turn_started) * 1000
+                    ),
+                    usage=partial_usage,
+                    process=list(process_snapshot),
+                    reasoning="".join(reasoning_snapshot),
+                    error=detail,
+                    turn_id=turn_id,
+                )
+                try:
+                    store.append(failed, state=state or {})
+                    _append_journal(record, meta, store, failed)
+                    meta.message_count = len(store.turns())
+                    meta.answered_count = _answered_count(store)
+                    if meta.title == "新对话" and text:
+                        meta.title = " ".join(text.split())[:28]
+                    manager.save(meta)
+                except Exception:  # noqa: BLE001 - keep original error visible
+                    log.exception("bookfriend: 未处理异常")
+                runtime.publish(
                     "error",
                     {
                         "message": (
@@ -1907,129 +2236,48 @@ def send_message(
                         "reasoning": "".join(reasoning_snapshot),
                         "usage": partial_usage,
                         "request_id": request_id,
+                        "kind": str(getattr(exc, "kind", "unknown")),
                     },
                 )
-            )
-        finally:
-            _end_session_work(session_id, record.id)
-            with _turn_state_lock:
-                current_done = _turn_done_events.get(session_id)
-                if (
-                    current_done is not None
-                    and current_done[0] == turn_token
-                ):
-                    _turn_done_events.pop(session_id, None)
-                current_cancel = _cancel_events.get(session_id)
-                if (
-                    current_cancel is not None
-                    and current_cancel[0] == turn_token
-                ):
-                    _cancel_events.pop(session_id, None)
-            done_event.set()
-            events.put(("end", None))
-
-    threading.Thread(target=worker, daemon=True).start()
-    stream_started = time.monotonic()
-
-    def next_event() -> tuple[str | None, Any]:
-        try:
-            return events.get(timeout=2.0)
-        except queue.Empty:
-            return None, None
-
-    async def stream():
-        while True:
-            if await request.is_disconnected():
-                cancel_event.set()
-                break
-            kind, data = await asyncio.to_thread(next_event)
-            if kind is None:
-                yield _sse(
-                    "heartbeat",
-                    {
-                        "elapsed_ms": int(
-                            (time.monotonic() - stream_started) * 1000
+            finally:
+                try:
+                    _clear_active_turn(session_id, turn_id)
+                    _end_session_work(session_id, record.id)
+                finally:
+                    if not runtime.closed:
+                        runtime.publish(
+                            "error",
+                            {
+                                "message": "这次请求没有正常结束。",
+                                "detail": "worker exited without a terminal event",
+                                "process": list(process_snapshot),
+                                "reasoning": "".join(reasoning_snapshot),
+                                "usage": {},
+                                "request_id": request_id,
+                                "kind": "worker_exit",
+                            },
                         )
-                    },
-                )
-                continue
-            if kind == "status":
-                message = _status_message(data)
-                if message:
-                    yield _sse(
-                        "status",
-                        {
-                            "message": message,
-                            "event": data.get("event"),
-                            "tool": data.get("tool"),
-                        },
-                    )
-            elif kind == "delta":
-                yield _sse("delta", {"text": str(data)})
-            elif kind == "narration_commit":
-                yield _sse("narration_commit", {})
-            elif kind == "delta_reset":
-                yield _sse("delta_reset", {})
-            elif kind == "reasoning":
-                yield _sse("reasoning", {"text": str(data)})
-            elif kind == "process":
-                yield _sse("process", {"step": data})
-            elif kind == "result":
-                result = data
-                yield _sse(
-                    "done",
-                    {
-                        "answer": result.answer,
-                        "status": result.status,
-                        "elapsed_ms": result.elapsed_ms,
-                        "usage": result.usage,
-                        "ask": result.ask,
-                        "citations": _citations(record, result),
-                        "observed_spans": result.observed_spans,
-                        "process": result.process,
-                        "reasoning": result.reasoning,
-                        "timings": result.timings,
-                        "protocol": result.protocol or agent_meta.get("protocol", ""),
-                        "profile_version": record.profile_version,
-                        "fallback_reason": str(agent_meta.get("fallback_reason", "")),
-                    },
-                )
-            elif kind == "error":
-                payload = data if isinstance(data, dict) else {"message": str(data)[:300]}
-                yield _sse(
-                    "error",
-                    {
-                        "message": str(payload.get("message", ""))[:300],
-                        "detail": str(payload.get("detail", ""))[:300],
-                        "process": payload.get("process", []),
-                        "reasoning": payload.get("reasoning", ""),
-                        "usage": payload.get("usage", {}),
-                        "request_id": str(payload.get("request_id", "")),
-                    },
-                )
-            elif kind == "cancelled":
-                payload = data if isinstance(data, dict) else {}
-                yield _sse(
-                    "cancelled",
-                    {
-                        "process": payload.get("process", []),
-                        "reasoning": payload.get("reasoning", ""),
-                        "usage": payload.get("usage", {}),
-                    },
-                )
-                break
-            else:
-                break
 
-    return StreamingResponse(
-        stream(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "X-Accel-Buffering": "no",
-        },
+        try:
+            threading.Thread(target=worker, daemon=True).start()
+        except Exception as exc:
+            _clear_active_turn(session_id, turn_id)
+            _end_session_work(session_id, record.id)
+            runtime.publish(
+                "error",
+                {
+                    "message": "这次请求没有启动。",
+                    "detail": f"{type(exc).__name__}: {exc}"[:300],
+                    "request_id": request_id,
+                    "kind": "worker_start",
+                },
+            )
+
+    return _turn_stream_response(
+        runtime,
+        request,
+        _last_event_id(request),
     )
-
 
 _WEB_DIST = PROJECT_ROOT / "web" / "dist"
 if _WEB_DIST.is_dir():

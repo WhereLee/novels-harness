@@ -245,6 +245,7 @@ class QuestionResult:
     status: str
     elapsed_ms: int
     usage: dict[str, int]
+    turn_id: str = ""
     tool_trace: list[dict[str, Any]] = field(default_factory=list)
     citations: list[dict[str, Any]] = field(default_factory=list)
     trace: list[dict[str, Any]] = field(default_factory=list)
@@ -336,6 +337,10 @@ class BookFriendAgent:
         self.max_steps = max_steps
         self.max_tool_calls = max_tool_calls
         self.time_budget_s = time_budget_s
+        self.final_grace_s = max(
+            0.0,
+            float(os.environ.get("BOOKFRIEND_FINAL_GRACE_S", "30") or 0),
+        )
         self.max_tokens = max_tokens
         self.temperature = temperature
         self.budget = budget or ContextBudget.from_env()
@@ -881,6 +886,9 @@ class BookFriendAgent:
                     max_tokens=self.max_tokens,
                     temperature=self.temperature,
                     extra_body=extra_body,
+                    deadline=(
+                        started + self.time_budget_s + self.final_grace_s
+                    ),
                 )
             except _TurnCancelled:
                 return answer
@@ -978,10 +986,30 @@ class BookFriendAgent:
                         extra_body=extra_body,
                         on_delta=delta_cb,
                         on_reasoning=reasoning_cb,
+                        deadline=(
+                            started
+                            + self.time_budget_s
+                            + self.final_grace_s
+                        ),
                     )
                 except _TurnCancelled:
                     log(event="cancelled", step=step, in_stream=True)
                     return finish(last_content, "cancelled", "用户停止")
+                except Exception as exc:
+                    if getattr(exc, "kind", "") != "deadline":
+                        raise
+                    log(
+                        event="forced_deadline",
+                        step=step,
+                        error=str(exc)[:200],
+                    )
+                    if last_content:
+                        return finish(last_content, "ok")
+                    return finish(
+                        "",
+                        "failed",
+                        "本轮时间预算用尽，模型没有给出回答",
+                    )
                 capture_reasoning(response)
                 calibration = self._observe_usage(prompt_raw, response)
                 log(
@@ -1055,6 +1083,7 @@ class BookFriendAgent:
                     extra_body=extra_body,
                     on_delta=delta_cb,
                     on_reasoning=reasoning_cb,
+                    deadline=started + self.time_budget_s,
                 )
             except _StepTimeout:
                 timeout_retries += 1
@@ -1094,6 +1123,30 @@ class BookFriendAgent:
             except _TurnCancelled:
                 log(event="cancelled", step=step, in_stream=True)
                 return finish(last_content, "cancelled", "用户停止")
+            except Exception as exc:
+                if getattr(exc, "kind", "") != "deadline":
+                    raise
+                log(
+                    event="turn_deadline",
+                    step=step,
+                    error=str(exc)[:200],
+                )
+                end_process(
+                    f"llm-{step}",
+                    "时间预算到了",
+                    status="done",
+                )
+                force_next = True
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": (
+                            "本轮时间预算到了。不要再调用工具；基于已有"
+                            "证据直接回答，不确定的地方就说不确定。"
+                        ),
+                    }
+                )
+                continue
             capture_reasoning(response)
             calibration = self._observe_usage(prompt_raw, response)
             log(

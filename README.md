@@ -56,7 +56,9 @@ BOOKFRIEND_PROTOCOL_FALLBACK=chat_completions
 BOOKFRIEND_MAX_STEPS=12
 BOOKFRIEND_MAX_TOOL_CALLS=12
 BOOKFRIEND_TIME_BUDGET_S=180
+BOOKFRIEND_FINAL_GRACE_S=30  # 预算用尽后强制收尾的额外时间
 BOOKFRIEND_QUOTE_TIME_BUDGET_S=90  # 点名要原文的 fast path 超时后直接收尾
+BOOKFRIEND_TURN_RUNTIMES=128  # 已完成 turn 的内存事件日志保留条数
 BOOKFRIEND_MAX_OUTPUT_TOKENS=4096
 BOOKFRIEND_TOOL_STEP_TIMEOUT_S=45       # 工具阶段连续思考超时会要求直接查/答；0 关闭
 BOOKFRIEND_ENABLE_RESEARCH=off          # 研究子 Agent 默认关闭；on 才开放
@@ -150,6 +152,9 @@ PYTHONPATH=src python -m bookfriend.evaluation --book <book_id>
 ## 开发守则
 
 编码偏好、反屎山规则、Python 设计模式取舍见 `docs/CODING_PREFERENCES.md`。
+AI 链路可靠性（turn 幂等、SSE 续传、deadline、取消）见
+`docs/AI_RELIABILITY_ITERATIONS.md`；前端重写方向见
+`docs/FRONTEND_REWRITE_BRIEF.md`。
 
 产品验收以真实浏览器连续对话 + 后端 Journal/usage/trace 证据为准；pytest 不是验收门槛。
 读者模式的主回归问题固定为“你觉得对郭靖影响最大的是谁”，测试标准见

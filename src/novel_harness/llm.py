@@ -3,6 +3,7 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import random
 import time
 import urllib.error
 import urllib.request
@@ -14,9 +15,16 @@ from .config import ModelSpec, ProviderConfig
 
 
 class LLMError(RuntimeError):
-    def __init__(self, message: str, *, emitted: bool = False):
+    def __init__(
+        self,
+        message: str,
+        *,
+        emitted: bool = False,
+        kind: str = "provider_error",
+    ):
         super().__init__(message)
         self.emitted = emitted
+        self.kind = kind
 
 
 @dataclass
@@ -254,6 +262,35 @@ def _stream_timeout(provider: ProviderConfig) -> float:
     return provider.stream_timeout or provider.timeout
 
 
+def _remaining(deadline: float | None) -> float | None:
+    if deadline is None:
+        return None
+    return deadline - time.monotonic()
+
+
+def _request_timeout(
+    deadline: float | None,
+    default: float,
+) -> float:
+    remaining = _remaining(deadline)
+    if remaining is None:
+        return default
+    if remaining <= 0:
+        raise LLMError("超过本轮时间预算", kind="deadline")
+    return min(default, max(1.0, remaining))
+
+
+def _retry_sleep(attempt: int, deadline: float | None) -> float:
+    base = min(2.0 * (2**attempt), 30.0)
+    jittered = base * random.uniform(0.5, 1.5)
+    remaining = _remaining(deadline)
+    if remaining is None:
+        return jittered
+    if remaining <= 0:
+        return 0.0
+    return min(jittered, remaining)
+
+
 class ResponsesClient:
     """Stateless OpenAI Responses client with reasoning and tool streaming."""
 
@@ -280,6 +317,7 @@ class ResponsesClient:
         extra_body: dict[str, Any] | None = None,
         on_delta: Callable[[str], None] | None = None,
         on_reasoning: Callable[[str], None] | None = None,
+        deadline: float | None = None,
     ) -> LLMResponse:
         if on_delta is not None or on_reasoning is not None:
             return self._stream(
@@ -291,6 +329,7 @@ class ResponsesClient:
                 extra_body=extra_body,
                 on_delta=on_delta,
                 on_reasoning=on_reasoning,
+                deadline=deadline,
             )
         return self._complete(
             messages,
@@ -299,6 +338,7 @@ class ResponsesClient:
             max_tokens=max_tokens,
             temperature=temperature,
             extra_body=extra_body,
+            deadline=deadline,
         )
 
     def _payload(
@@ -347,6 +387,7 @@ class ResponsesClient:
         max_tokens: int | None,
         extra_body: dict[str, Any] | None,
         temperature: float | None = None,
+        deadline: float | None = None,
     ) -> LLMResponse:
         payload = self._payload(
             messages,
@@ -369,7 +410,11 @@ class ResponsesClient:
             started = time.monotonic()
             try:
                 with urllib.request.urlopen(
-                    request, timeout=self.provider.timeout
+                    request,
+                    timeout=_request_timeout(
+                        deadline,
+                        self.provider.timeout,
+                    ),
                 ) as resp:
                     raw = resp.read().decode("utf-8")
                 data = json.loads(raw)
@@ -407,22 +452,41 @@ class ResponsesClient:
                     detail = exc.read().decode("utf-8", "replace")[:800]
                 except OSError:
                     pass
-                last_error = LLMError(f"HTTP {exc.code}: {detail}")
+                kind = (
+                    "rate_limit"
+                    if exc.code == 429
+                    else "unavailable"
+                    if exc.code >= 500 or exc.code == 408
+                    else "request_error"
+                )
+                last_error = LLMError(
+                    f"HTTP {exc.code}: {detail}",
+                    kind=kind,
+                )
                 if exc.code not in (408, 429) and exc.code < 500:
                     break
             except LLMError as exc:
                 last_error = exc
+            except TimeoutError as exc:
+                last_error = LLMError(f"请求超时：{exc}", kind="timeout")
             except (
                 urllib.error.URLError,
-                TimeoutError,
                 OSError,
                 http.client.HTTPException,
             ) as exc:
-                last_error = LLMError(f"连接失败：{exc}")
+                kind = (
+                    "timeout"
+                    if isinstance(getattr(exc, "reason", None), TimeoutError)
+                    else "network"
+                )
+                last_error = LLMError(f"连接失败：{exc}", kind=kind)
             except ValueError as exc:
-                last_error = LLMError(f"响应不是合法 JSON：{exc}")
+                last_error = LLMError(
+                    f"响应不是合法 JSON：{exc}",
+                    kind="invalid_response",
+                )
             if attempt < self.provider.max_retries - 1:
-                time.sleep(min(2.0 * (2**attempt), 30.0))
+                time.sleep(_retry_sleep(attempt, deadline))
         raise last_error or LLMError("Responses 调用失败")
 
     def _stream(
@@ -436,6 +500,7 @@ class ResponsesClient:
         on_delta: Callable[[str], None] | None,
         on_reasoning: Callable[[str], None] | None,
         temperature: float | None = None,
+        deadline: float | None = None,
     ) -> LLMResponse:
         payload = self._payload(
             messages,
@@ -465,10 +530,23 @@ class ResponsesClient:
             )
             try:
                 with urllib.request.urlopen(
-                    request, timeout=_stream_timeout(self.provider)
+                    request,
+                    timeout=_request_timeout(
+                        deadline,
+                        _stream_timeout(self.provider),
+                    ),
                 ) as resp:
                     current_event = ""
                     for raw_line in resp:
+                        if (
+                            deadline is not None
+                            and time.monotonic() >= deadline
+                        ):
+                            raise LLMError(
+                                "超过本轮时间预算",
+                                emitted=emitted,
+                                kind="deadline",
+                            )
                         line = raw_line.decode("utf-8", "replace").strip()
                         if not line:
                             current_event = ""
@@ -713,8 +791,17 @@ class ResponsesClient:
                     detail = exc.read().decode("utf-8", "replace")[:800]
                 except OSError:
                     pass
+                kind = (
+                    "rate_limit"
+                    if exc.code == 429
+                    else "unavailable"
+                    if exc.code >= 500 or exc.code == 408
+                    else "request_error"
+                )
                 last_error = LLMError(
-                    f"HTTP {exc.code}: {detail}", emitted=emitted
+                    f"HTTP {exc.code}: {detail}",
+                    emitted=emitted,
+                    kind=kind,
                 )
                 if emitted or (exc.code not in (408, 429) and exc.code < 500):
                     break
@@ -722,21 +809,37 @@ class ResponsesClient:
                 if emitted:
                     exc.emitted = True
                 last_error = exc
+            except TimeoutError as exc:
+                last_error = LLMError(
+                    f"请求超时：{exc}",
+                    emitted=emitted,
+                    kind="timeout",
+                )
             except (
                 urllib.error.URLError,
-                TimeoutError,
                 OSError,
                 http.client.HTTPException,
             ) as exc:
-                last_error = LLMError(f"连接失败：{exc}", emitted=emitted)
+                kind = (
+                    "timeout"
+                    if isinstance(getattr(exc, "reason", None), TimeoutError)
+                    else "network"
+                )
+                last_error = LLMError(
+                    f"连接失败：{exc}",
+                    emitted=emitted,
+                    kind=kind,
+                )
             except ValueError as exc:
                 last_error = LLMError(
-                    f"响应不是合法 JSON：{exc}", emitted=emitted
+                    f"响应不是合法 JSON：{exc}",
+                    emitted=emitted,
+                    kind="invalid_response",
                 )
             if emitted:
                 break
             if attempt < self.provider.max_retries - 1:
-                time.sleep(min(2.0 * (2**attempt), 30.0))
+                time.sleep(_retry_sleep(attempt, deadline))
         raise last_error or LLMError("Responses 流式调用失败", emitted=True)
 
 
@@ -766,6 +869,7 @@ class FallbackClient:
         extra_body: dict[str, Any] | None = None,
         on_delta: Callable[[str], None] | None = None,
         on_reasoning: Callable[[str], None] | None = None,
+        deadline: float | None = None,
     ) -> LLMResponse:
         kwargs = {
             "tools": tools,
@@ -774,6 +878,7 @@ class FallbackClient:
             "temperature": temperature,
             "extra_body": extra_body,
             "on_delta": on_delta,
+            "deadline": deadline,
         }
         try:
             response = self.primary.chat(
@@ -866,6 +971,7 @@ class ChatClient:
         extra_body: dict[str, Any] | None = None,
         on_delta: Callable[[str], None] | None = None,
         on_reasoning: Callable[[str], None] | None = None,
+        deadline: float | None = None,
     ) -> LLMResponse:
         if on_delta is not None or on_reasoning is not None:
             return self._chat_stream(
@@ -877,6 +983,7 @@ class ChatClient:
                 extra_body=extra_body,
                 on_delta=on_delta,
                 on_reasoning=on_reasoning,
+                deadline=deadline,
             )
         payload: dict[str, Any] = {
             "model": self.model.model,
@@ -913,7 +1020,11 @@ class ChatClient:
             started = time.monotonic()
             try:
                 with urllib.request.urlopen(
-                    request, timeout=self.provider.timeout
+                    request,
+                    timeout=_request_timeout(
+                        deadline,
+                        self.provider.timeout,
+                    ),
                 ) as resp:
                     raw = resp.read().decode("utf-8")
                 data = json.loads(raw)
@@ -974,17 +1085,41 @@ class ChatClient:
                     detail = exc.read().decode("utf-8", "replace")[:800]
                 except OSError:
                     pass
-                last_error = LLMError(f"HTTP {exc.code}: {detail}")
+                kind = (
+                    "rate_limit"
+                    if exc.code == 429
+                    else "unavailable"
+                    if exc.code >= 500 or exc.code == 408
+                    else "request_error"
+                )
+                last_error = LLMError(
+                    f"HTTP {exc.code}: {detail}",
+                    kind=kind,
+                )
                 if exc.code not in (408, 429) and exc.code < 500:
                     break
             except LLMError as exc:
                 last_error = exc
-            except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
-                last_error = LLMError(f"连接失败：{exc}")
+            except TimeoutError as exc:
+                last_error = LLMError(f"请求超时：{exc}", kind="timeout")
+            except (
+                urllib.error.URLError,
+                OSError,
+                http.client.HTTPException,
+            ) as exc:
+                kind = (
+                    "timeout"
+                    if isinstance(getattr(exc, "reason", None), TimeoutError)
+                    else "network"
+                )
+                last_error = LLMError(f"连接失败：{exc}", kind=kind)
             except ValueError as exc:
-                last_error = LLMError(f"响应不是合法 JSON：{exc}")
+                last_error = LLMError(
+                    f"响应不是合法 JSON：{exc}",
+                    kind="invalid_response",
+                )
             if attempt < self.provider.max_retries - 1:
-                time.sleep(min(2.0 * (2**attempt), 30.0))
+                time.sleep(_retry_sleep(attempt, deadline))
         raise last_error or LLMError("LLM 调用失败")
 
     def _chat_stream(
@@ -998,6 +1133,7 @@ class ChatClient:
         extra_body: dict[str, Any] | None,
         on_delta: Callable[[str], None] | None,
         on_reasoning: Callable[[str], None] | None = None,
+        deadline: float | None = None,
     ) -> LLMResponse:
         payload: dict[str, Any] = {
             "model": self.model.model,
@@ -1037,9 +1173,22 @@ class ChatClient:
                 usage: dict[str, Any] = {}
                 finish = ""
                 with urllib.request.urlopen(
-                    request, timeout=_stream_timeout(self.provider)
+                    request,
+                    timeout=_request_timeout(
+                        deadline,
+                        _stream_timeout(self.provider),
+                    ),
                 ) as resp:
                     for raw_line in resp:
+                        if (
+                            deadline is not None
+                            and time.monotonic() >= deadline
+                        ):
+                            raise LLMError(
+                                "超过本轮时间预算",
+                                emitted=emitted,
+                                kind="deadline",
+                            )
                         line = raw_line.decode("utf-8", "replace").strip()
                         if not line or line.startswith(":"):
                             continue
@@ -1130,24 +1279,55 @@ class ChatClient:
                     detail = exc.read().decode("utf-8", "replace")[:800]
                 except OSError:
                     pass
-                last_error = LLMError(f"HTTP {exc.code}: {detail}")
+                kind = (
+                    "rate_limit"
+                    if exc.code == 429
+                    else "unavailable"
+                    if exc.code >= 500 or exc.code == 408
+                    else "request_error"
+                )
+                last_error = LLMError(
+                    f"HTTP {exc.code}: {detail}",
+                    emitted=emitted,
+                    kind=kind,
+                )
                 if emitted or (
                     exc.code not in (408, 429) and exc.code < 500
                 ):
                     break
             except LLMError as exc:
+                if emitted:
+                    exc.emitted = True
                 last_error = exc
+            except TimeoutError as exc:
+                last_error = LLMError(
+                    f"请求超时：{exc}",
+                    emitted=emitted,
+                    kind="timeout",
+                )
             except (
                 urllib.error.URLError,
-                TimeoutError,
                 OSError,
                 http.client.HTTPException,
             ) as exc:
-                last_error = LLMError(f"连接失败：{exc}")
+                kind = (
+                    "timeout"
+                    if isinstance(getattr(exc, "reason", None), TimeoutError)
+                    else "network"
+                )
+                last_error = LLMError(
+                    f"连接失败：{exc}",
+                    emitted=emitted,
+                    kind=kind,
+                )
             except ValueError as exc:
-                last_error = LLMError(f"响应不是合法 JSON：{exc}")
+                last_error = LLMError(
+                    f"响应不是合法 JSON：{exc}",
+                    emitted=emitted,
+                    kind="invalid_response",
+                )
             if emitted:
                 break
             if attempt < self.provider.max_retries - 1:
-                time.sleep(min(2.0 * (2**attempt), 30.0))
-        raise last_error or LLMError("LLM 流式调用失败")
+                time.sleep(_retry_sleep(attempt, deadline))
+        raise last_error or LLMError("LLM 流式调用失败", emitted=True)

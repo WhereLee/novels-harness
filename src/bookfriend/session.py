@@ -44,6 +44,7 @@ class SessionStore:
         record = {
             "ts": datetime.now(timezone.utc).isoformat(),
             "type": "turn",
+            "turn_id": result.turn_id,
             "question": result.question,
             "answer": result.answer,
             "status": result.status,
@@ -115,6 +116,14 @@ class SessionStore:
             for record in self.records()
             if record.get("type") == "turn"
         ]
+
+    def turn_by_id(self, turn_id: str) -> dict[str, Any] | None:
+        if not turn_id:
+            return None
+        for record in self.turns():
+            if str(record.get("turn_id") or "") == turn_id:
+                return record
+        return None
 
     def messages(
         self,

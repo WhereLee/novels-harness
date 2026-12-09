@@ -15,14 +15,17 @@ import {
   getSessionContext,
   listSessions,
   readChapter,
+  resumeTurnStream,
   streamMessage,
 } from "../api";
+import type { StreamEvent } from "../api";
 import type {
   Ask,
   BookDetail,
   ChatMessage,
   Citation,
   ContextInfo,
+  ErrorPayload,
   ProcessStep,
   SessionMeta,
 } from "../types";
@@ -68,6 +71,27 @@ function normalizeCitationText(text: string): string {
     .replace(/^\s*\d+\t/gm, "")
     .replace(/\s+/g, "")
     .replace(/[“”‘’"'「」『』…]/g, "");
+}
+
+function errorMessage(payload: ErrorPayload): string {
+  switch (payload.kind) {
+    case "deadline":
+      return "这轮时间预算用完了。可以重试，或者把问题收窄一点。";
+    case "rate_limit":
+      return "模型服务现在有点忙，稍等一会儿再试。";
+    case "timeout":
+      return "这次等太久了，可以重试。";
+    case "network":
+      return "连接断了，可以重试。";
+    case "unavailable":
+      return "模型服务暂时不可用，可以重试。";
+    case "content_filter":
+      return "这次内容被模型过滤了，换个问法试试。";
+    case "tool_error":
+      return "查原文时出错了，可以重试。";
+    default:
+      return payload.message || "这次请求失败了。";
+  }
 }
 
 function formatTokens(value?: number): string {
@@ -338,9 +362,10 @@ const MessageRow = memo(function MessageRow({
             这条回答基于旧正文，替换后仅作历史保留。
           </div>
         )}
-        {message.status === "cancelled" && (
-          <div className="message-note">这次已停止。</div>
-        )}
+        {message.status === "cancelled" &&
+          !message.content.includes("（已停止") && (
+            <div className="message-note">这次已停止。</div>
+          )}
         {(message.status === "failed" || message.status === "error") && (
           <div className="message-note">
             这次没有答好。
@@ -597,6 +622,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
   const streamingReasoningRef = useRef("");
   const streamingTextRef = useRef("");
   const unansweredUserRef = useRef<string | null>(null);
+  const lastEventIdRef = useRef(0);
   const activeTurnRef = useRef<{
     text: string;
     fromAsk: boolean;
@@ -664,6 +690,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
             elapsedMs: turn.elapsed_ms,
             timings: turn.timings,
             protocol: turn.protocol,
+            turnId: turn.turn_id,
           });
         } else if (turn.ask) {
           const isPending =
@@ -971,12 +998,21 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
       });
     }
 
+    const turnId =
+      typeof crypto !== "undefined" && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    lastEventIdRef.current = 0;
+
     const controller = new AbortController();
     abortRef.current = controller;
-    try {
-      await streamMessage(activeSession.id, clean, controller.signal, (event) => {
-        if (controller.signal.aborted) return;
-        if (event.kind === "status") {
+    let terminal = false;
+    const handleEvent = (event: StreamEvent) => {
+      if (event.id && event.id > lastEventIdRef.current) {
+        lastEventIdRef.current = event.id;
+      }
+      if (controller.signal.aborted || terminal) return;
+      if (event.kind === "status") {
           setStatus(event.data.message);
         } else if (event.kind === "delta") {
           appendStreamText(event.data.text);
@@ -991,6 +1027,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
         } else if (event.kind === "heartbeat") {
           setStreamingElapsed(event.data.elapsed_ms);
         } else if (event.kind === "done") {
+          terminal = true;
           const data = event.data;
           unansweredUserRef.current = null;
           activeTurnRef.current = null;
@@ -1011,6 +1048,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
                 elapsedMs: data.elapsed_ms,
                 timings: data.timings,
                 protocol: data.protocol,
+                turnId: data.turn_id || turnId,
               },
             ]);
             setPendingAsk(data.ask);
@@ -1042,16 +1080,78 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
           );
           if (labMode) void refreshContext(activeSession.id);
         } else if (event.kind === "cancelled") {
+          terminal = true;
           freezeLiveTurn("cancelled");
           setStoppedText(clean);
           setStatus("");
         } else if (event.kind === "error") {
+          terminal = true;
           freezeLiveTurn("failed");
-          setError(event.data.message || "这次请求失败了。");
+          setError(errorMessage(event.data));
           setRetryText(clean);
           setStatus("");
         }
-      });
+    };
+
+    try {
+      let attempt = 0;
+      let resumed = false;
+      while (!terminal) {
+        try {
+          const result = resumed
+            ? await resumeTurnStream(
+                activeSession.id,
+                turnId,
+                lastEventIdRef.current,
+                controller.signal,
+                handleEvent,
+              )
+            : await streamMessage(
+                activeSession.id,
+                clean,
+                turnId,
+                lastEventIdRef.current,
+                controller.signal,
+                handleEvent,
+              );
+          lastEventIdRef.current = Math.max(
+            lastEventIdRef.current,
+            result.lastEventId,
+          );
+          if (result.terminal) {
+            terminal = true;
+            break;
+          }
+          throw new Error("连接中断了，请重试。");
+        } catch (exc) {
+          if (controller.signal.aborted) throw exc;
+          if (terminal) break;
+          if (
+            exc instanceof Error &&
+            exc.message === "TURN_NOT_FOUND"
+          ) {
+            clearLiveTurn();
+            lastEventIdRef.current = 0;
+            resumed = false;
+            continue;
+          }
+          if (
+            exc instanceof Error &&
+            /正在处理中|turn_id 已|消息不能为空|turn_id 格式/.test(
+              exc.message,
+            )
+          ) {
+            throw exc;
+          }
+          attempt += 1;
+          if (attempt > 3) throw exc;
+          setStatus("正在重连…");
+          await new Promise((resolve) =>
+            window.setTimeout(resolve, Math.min(1000 * attempt, 4000)),
+          );
+          resumed = true;
+        }
+      }
     } catch (exc) {
       if (exc instanceof DOMException && exc.name === "AbortError") {
         freezeLiveTurn("cancelled");
@@ -1551,7 +1651,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
 
           {stoppedText && !streaming && (
             <div className="stopped-banner">
-              <span>已停止。这个问题还没答完。</span>
+              <span>这轮停在这里，要继续吗？</span>
               <button
                 className="btn btn-quiet"
                 disabled={cancelling}

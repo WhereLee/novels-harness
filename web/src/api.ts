@@ -77,6 +77,7 @@ export type SessionDetail = {
   turns: Array<{
     question: string;
     answer: string;
+    turn_id?: string;
     status?: string;
     error?: string;
     elapsed_ms?: number;
@@ -303,7 +304,7 @@ export async function readChapter(
   );
 }
 
-export type StreamEvent =
+export type StreamEvent = { id?: number } & (
   | { kind: "status"; data: StatusPayload }
   | { kind: "delta"; data: { text: string } }
   | { kind: "narration_commit"; data: Record<string, never> }
@@ -313,37 +314,37 @@ export type StreamEvent =
   | { kind: "heartbeat"; data: { elapsed_ms: number } }
   | { kind: "done"; data: DonePayload }
   | { kind: "cancelled"; data: CancelledPayload }
-  | { kind: "error"; data: ErrorPayload };
+  | { kind: "error"; data: ErrorPayload }
+);
 
-export async function streamMessage(
-  sessionId: string,
-  text: string,
-  signal: AbortSignal,
-  onEvent: (event: StreamEvent) => void,
-): Promise<void> {
-  const response = await fetch(`/api/sessions/${sessionId}/messages`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text }),
-    signal,
-  });
-  if (!response.ok) {
-    let detail = response.statusText;
-    try {
-      const data = await response.json();
-      detail = data.detail || detail;
-    } catch {
-      // keep status text
-    }
-    throw new Error(detail);
+export type SseResult = {
+  lastEventId: number;
+  terminal: boolean;
+};
+
+async function parseError(response: Response): Promise<Error> {
+  let detail = response.statusText;
+  try {
+    const data = await response.json();
+    detail = data.detail || detail;
+  } catch {
+    // keep status text
   }
-  if (!response.body) throw new Error("浏览器不支持流式响应");
+  return new Error(detail);
+}
 
+async function readEventStream(
+  response: Response,
+  onEvent: (event: StreamEvent) => void,
+): Promise<SseResult> {
+  if (!response.body) throw new Error("浏览器不支持流式响应");
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
   let terminal = false;
+  let lastEventId = 0;
   const emit = (event: StreamEvent) => {
+    if (event.id && event.id > lastEventId) lastEventId = event.id;
     if (
       event.kind === "done" ||
       event.kind === "cancelled" ||
@@ -371,34 +372,77 @@ export async function streamMessage(
     const event = parseBlock(buffer);
     if (event) emit(event);
   }
-  if (!terminal) {
-    throw new Error("连接中断了，请重试。");
-  }
+  return { lastEventId, terminal };
+}
+
+export async function streamMessage(
+  sessionId: string,
+  text: string,
+  turnId: string,
+  lastEventId: number,
+  signal: AbortSignal,
+  onEvent: (event: StreamEvent) => void,
+): Promise<SseResult> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  if (lastEventId > 0) headers["Last-Event-ID"] = String(lastEventId);
+  const response = await fetch(`/api/sessions/${sessionId}/messages`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ text, turn_id: turnId }),
+    signal,
+  });
+  if (!response.ok) throw await parseError(response);
+  return readEventStream(response, onEvent);
+}
+
+export async function resumeTurnStream(
+  sessionId: string,
+  turnId: string,
+  lastEventId: number,
+  signal: AbortSignal,
+  onEvent: (event: StreamEvent) => void,
+): Promise<SseResult> {
+  const headers: Record<string, string> = {};
+  if (lastEventId > 0) headers["Last-Event-ID"] = String(lastEventId);
+  const response = await fetch(
+    `/api/sessions/${sessionId}/turns/${turnId}/stream`,
+    { headers, signal },
+  );
+  if (response.status === 404) throw new Error("TURN_NOT_FOUND");
+  if (!response.ok) throw await parseError(response);
+  return readEventStream(response, onEvent);
 }
 
 function parseBlock(block: string): StreamEvent | null {
   const lines = block.split("\n");
   let event = "";
+  let id: number | undefined;
   const dataLines: string[] = [];
   for (const line of lines) {
     if (line.startsWith("event:")) event = line.slice(6).trim();
+    if (line.startsWith("id:")) {
+      const parsed = Number(line.slice(3).trim());
+      if (Number.isFinite(parsed)) id = parsed;
+    }
     if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
   }
   if (!event || dataLines.length === 0) return null;
   try {
     const data = JSON.parse(dataLines.join("\n"));
-    if (event === "status") return { kind: "status", data };
-    if (event === "delta") return { kind: "delta", data };
+    if (event === "status") return { id, kind: "status", data };
+    if (event === "delta") return { id, kind: "delta", data };
     if (event === "narration_commit") {
-      return { kind: "narration_commit", data };
+      return { id, kind: "narration_commit", data };
     }
-    if (event === "delta_reset") return { kind: "delta_reset", data };
-    if (event === "reasoning") return { kind: "reasoning", data };
-    if (event === "process") return { kind: "process", data };
-    if (event === "heartbeat") return { kind: "heartbeat", data };
-    if (event === "done") return { kind: "done", data };
-    if (event === "cancelled") return { kind: "cancelled", data };
-    if (event === "error") return { kind: "error", data };
+    if (event === "delta_reset") return { id, kind: "delta_reset", data };
+    if (event === "reasoning") return { id, kind: "reasoning", data };
+    if (event === "process") return { id, kind: "process", data };
+    if (event === "heartbeat") return { id, kind: "heartbeat", data };
+    if (event === "done") return { id, kind: "done", data };
+    if (event === "cancelled") return { id, kind: "cancelled", data };
+    if (event === "error") return { id, kind: "error", data };
   } catch {
     return null;
   }

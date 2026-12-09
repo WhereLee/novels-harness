@@ -46,6 +46,18 @@ def test_session_roundtrip_restores_messages_and_state(tmp_path: Path) -> None:
     assert record["tool_trace"][0]["tool"] == "book_memory"
 
 
+def test_session_turn_id_roundtrip(tmp_path: Path) -> None:
+    store = SessionStore(tmp_path / "session.jsonl")
+    result = make_result("q1", "a1")
+    result.turn_id = "turn-12345678"
+    store.append(result)
+
+    stored = store.turn_by_id("turn-12345678")
+    assert stored is not None
+    assert stored["turn_id"] == "turn-12345678"
+    assert store.turn_by_id("missing") is None
+
+
 def test_session_resume_keeps_compaction_summary(tmp_path: Path) -> None:
     store = SessionStore(tmp_path / "session.jsonl")
     summary = {

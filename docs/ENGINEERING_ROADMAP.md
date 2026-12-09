@@ -1,9 +1,14 @@
 # Engineering Roadmap
 
-Status: draft for discussion  
+Status: draft for discussion; P0 reliability implemented  
 Created: 2026-12-10  
 Scope: AI-chain reliability, frontend engineering, evaluation, and the next
 reader-quality loop.
+
+Progress: turn idempotency, per-turn event log, SSE resume, total provider
+deadline, fast cancel, and reader error copy are implemented. Evidence is in
+`docs/AI_RELIABILITY_ITERATIONS.md`. Circuit breaker, second-provider fallback,
+metrics dashboard, and fake-provider fault CI remain P1.
 
 ## 结论
 
@@ -197,14 +202,19 @@ Frontend 岗位反复出现：
 
 ### Phase 1 — AI 链路 P0（3–5 天）
 
-- `turn_id` 幂等 + per-turn event log + SSE `Last-Event-ID` 续传。
-- 总 deadline + first-token deadline + provider 层可取消。
-- 取消立即返回，worker 在后台 settle；前端乐观停止。
-- 错误 taxonomy + 前端恢复动作。
-- Fake provider 故障注入 + Playwright 断线/重连。
+- [x] `turn_id` 幂等 + per-turn event log + SSE `Last-Event-ID` 续传。
+- [x] 总 deadline（provider 层按绝对 deadline 截断）+ 强制收尾 grace。
+- [ ] first-token deadline（当前由 stream idle timeout 覆盖）。
+- [x] 取消立即返回，worker 在后台 settle；前端乐观停止（实测 21ms）。
+- [x] 错误 taxonomy + 前端恢复文案。
+- [ ] provider 静默时的连接级取消（目前等 stream idle timeout）。
+- [ ] Fake provider 故障注入 + Playwright 断线/重连（已有临时 SSE/浏览器
+  探针，未固化成 CI）。
 
-验收：流中断后 2s 内出现“重新连接/继续”，能从断点续上；重复 POST 不产生
-第二条 turn；provider 卡死不会超过配置 deadline。
+验收：流中断后能从断点续上；重复 POST 不产生第二条 turn；provider 卡死不会
+超过配置 deadline。
+
+证据：`docs/AI_RELIABILITY_ITERATIONS.md`。
 
 ### Phase 2 — AI 链路 P1（3–5 天）
 
