@@ -319,6 +319,20 @@ answer”, and after two timeouts disables tools. Browser spot checks:
   55 chars, rich spoiler summary; the new turn stored fingerprint `26422c4d…`
   and no citations (map-only).
 
+## Reader-mode Phase 1 (2026-12-10)
+
+- Added a tiny `web/src/lib/surface.ts` mode source: default reader,
+  `?lab=1` lab. `App.tsx` passes `labMode` into `ChatView`.
+- Reader header now hides the knowledge button, context chip/panel and
+  `通用阅读模式` label. Lab keeps the current surface.
+- Browser check: default `?lab=0` opened 《射雕英雄传》 with only the title,
+  author, chapter count and conversation controls; no knowledge/context chips.
+  `?lab=1` showed the existing 库/上下文 controls. Console errors: none.
+- Reader turn: “郭靖第一次到张家口遇到谁？只回答一个人名，20字内。” ->
+  3.1s, “黄蓉。”, no tools. This only proves the surface switch; the full
+  process panel and `原文 · 10 处` audit metadata are still visible and are
+  the next reader-mode phases.
+
 ## Next iterations
 
 - Docs (README/SCOPE/ARCHITECTURE) now match the 12/12/180 defaults, 24 search
@@ -335,4 +349,6 @@ answer”, and after two timeouts disables tools. Browser spot checks:
 - If multi-hop planning still dominates, try a smaller/faster tool-planning
   model and keep the main model for final synthesis.
 - Test a much larger book (斗破/都市) for upload, search and read latency.
-- Optionally hide failed/error turns in the session UI.
+- Reader mode remaining: compact one-line process status, cap visible citations,
+  remove `原文 · N 处` audit text, and hide `新对话 0 轮` / failed turns in the
+  session list. Lab mode keeps the full trace and knowledge panel.
