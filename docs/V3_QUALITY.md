@@ -94,10 +94,14 @@ shows `quoted` as 引用 and other spans as 原文/查过.
   and avoids loading `full_text()` when all quotes were observed this turn.
 - `book_map` keeps every chapter; it no longer truncates chapter_map to 200.
 - Map build runs a best-effort second pass for chapters the main prompt skipped:
-  batches of 8 chapters × 50 opening lines, capped at 24k chars / 64 chapters
-  per build, one summary per chapter. Rebuild raised coverage from 12/41 to
-  38/41 chapters in 150s; the remaining 3 and opening-only transition summaries
-  are known gaps.
+  batches of 6 chapters with 40 opening lines + a 20-line middle sample, capped
+  at 24k chars / 64 chapters per build, one summary per chapter. Rebuild raised
+  coverage from 12/41 to 41/41 chapters in ~190s; e.g. 第14章 now includes the
+  mid-chapter 梅超风 fight instead of only the opening 归云庄 scene. The map
+  prompt now forbids deaths/corpses/culprits/reveals/endings in summaries after
+  a spoiler audit found 5/41 such lines. The five current entries (seq
+  16/27/35/36/37) were softened in place; a re-audit leaves one harmless
+  “死马血迹”. The map remains navigation, never evidence.
 - Map build input now labels every sample header and chapter with the file
   sequence number (`[seq=N]` / `N:title`), and the model must copy the chapter
   title. The builder matches by title first, because books with a “序” made the

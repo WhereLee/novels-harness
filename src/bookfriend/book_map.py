@@ -39,7 +39,8 @@ _BUILD_PROMPT = """你是《{title}》的阅读地图整理员。只根据给出
 - chapter 的 title 必须从输入原样复制，用来核对章号。
 - chapters 只写最值得导航的 12–20 章，其余程序会补；不要逐章写全书。
 - 人物最多 30 个，场景最多 40 个，只写对阅读导航有用的。
-- 这是导航地图，不是原文证据；不要写结局，不要写完整剧情梗概。
+- 这是导航地图，不是原文证据。摘要只写地点、在场人物、表面冲突；
+  不写人物死亡/尸身/凶手/身份揭露/感情归属/结局/反转，也不要写完整剧情梗概。
 - 只输出 JSON，不要 Markdown。
 """
 
@@ -445,14 +446,17 @@ def _parse_json(text: str) -> dict[str, Any]:
 
 
 _CHAPTER_SUMMARY_PROMPT = """你是《{title}》的阅读地图整理员。
-为下面每个章节写一句导航摘要，只根据给出的章节开头，不写结局，不编造。
+为下面每个章节写一句导航摘要，只根据给出的章节开头和中段样本，不写结局，不编造。
 
 输出严格 JSON：
-{"chapters": [{"seq": 2, "title": "章节标题（原样复制）", "summary": "不超过 40 字"}]}
+{"chapters": [{"seq": 2, "title": "章节标题（原样复制）", "summary": "不超过 50 字"}]}
 
 规则：
 - seq 和 title 必须从输入原样复制；不要用标题里的“第01章”数字当 seq。
-- 只写这一章开头能支持的内容；不确定就写“开头写……”而不是补剧情。
+- 只写样本能支持的地点、在场人物和表面冲突；不要补剧情。
+- 不写人物死亡/尸身/凶手/身份揭露/感情归属/结局/反转；中段样本只用
+  来判断场景，不要复述结果。
+- 不确定就概括场景，不要编造因果。
 - 只输出 JSON，不要 Markdown，不要解释。
 """
 
@@ -464,8 +468,8 @@ def _complete_chapter_summaries(
     sections: list[Any],
     usage: Usage | None,
     *,
-    batch_size: int = 8,
-    lines_per_chapter: int = 50,
+    batch_size: int = 6,
+    lines_per_chapter: int = 40,
     max_chapters: int = 64,
 ) -> int:
     """Best-effort second pass for chapters the main map call skipped."""
@@ -487,12 +491,21 @@ def _complete_chapter_summaries(
         for seq in batch:
             section = section_by_seq[seq]
             try:
-                text = book.read(
-                    seq, start=1, end=lines_per_chapter
-                ).get("text", "")
+                head = book.read(seq, start=1, end=lines_per_chapter)
+                text = str(head.get("text", ""))
+                total = int(head.get("total_lines") or 0)
+                if total > 80:
+                    mid_start = max(1, total // 2 - 10)
+                    middle = book.read(
+                        seq,
+                        start=mid_start,
+                        end=min(total, mid_start + 19),
+                    ).get("text", "")
+                    if str(middle).strip():
+                        text += "\n……（章节中段）……\n" + str(middle)
             except (KeyError, OSError):
                 continue
-            if not str(text).strip():
+            if not text.strip():
                 continue
             chunk = f"\n## [seq={seq}] {section.title}\n{text}"
             if parts and chars + len(chunk) > 24_000:

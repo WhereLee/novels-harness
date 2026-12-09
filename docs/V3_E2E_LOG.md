@@ -252,21 +252,25 @@ Added a best-effort completion pass: batches of 8 chapters, first 50 lines each,
 24k chars, one ≤40-char summary per chapter. `build_book_map(..., complete_chapters=True)`
 is used by the server endpoint.
 
-Rebuild result: 150s, 38/41 chapters now have summaries (was 12/41); fallback
-remaining at seq 27/28/36. The map question “第14章 桃花岛主” returned in 3.5s
-and honestly said “开头写江南六怪到归云庄……” — the completion summary is
-grounded in the opening, not a full plot summary. Remaining gap: 3 chapters and
-weak opening-only summaries for transition chapters.
+Rebuild result after adding a 20-line middle sample: ~190s, 41/41 chapters have
+summaries (was 12/41). 第14章 now says “六怪赴归云庄……后郭靖倚柱与梅超风相
+斗”, not just the opening. A new map question returned in 3.2s. Note: repeating
+the exact same map question in the same session reused the previous answer from
+history instead of re-querying; a new chapter question queried correctly.
+
+Spoiler audit: 5/41 summaries mentioned deaths/corpses/culprits/reveals. The
+map prompt now forbids those; the five current entries (16/27/35/36/37) were
+softened in place and the audit now leaves only “死马血迹”. The next full
+rebuild will generate safe summaries directly.
 
 ## Next iterations
 
-- Quality review (2026-12-10): README/SCOPE still advertised 80/60/900
-  defaults and the research subagent; align current docs before adding more
-  machinery.
+- Docs (README/SCOPE/ARCHITECTURE) now match the 12/12/180 defaults, 24 search
+  hits and research-off-by-default scope; keep them in sync with code.
 - Test the post-generation compression retry on an answer that goes well past
   its explicit limit (no stream cut now); check that all requested items survive.
-- Fill the 3 remaining map summaries (seq 27/28/36) and consider sampling the
-  chapter end as well as the opening for transition chapters.
+- Spot-check several new 41/41 map summaries for spoilers or invented events;
+  the middle sample improves coverage but needs an evidence audit.
 - If multi-hop planning still dominates, try a smaller/faster tool-planning
   model and keep the main model for final synthesis.
 - Test a much larger book (斗破/都市) for upload, search and read latency.
