@@ -104,7 +104,7 @@ export default function LibraryView({
         {health?.api_key_configured === false && (
           <div className="setup-banner">
             <strong>还没配置模型 key。</strong>
-            先把 <code>v2/.env</code> 里的 <code>MIMO_API_KEY</code> 填上，再重启服务。
+            先在 <code>v2/.env</code> 里填上模型 API key，再重启服务。
             现在可以先上传，但生成阅读档案和聊天会失败。
           </div>
         )}

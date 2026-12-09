@@ -43,6 +43,11 @@ function uniqueCitations(citations: Citation[] | undefined): Citation[] {
   return [...byLine.values()];
 }
 
+function readerCitations(citations: Citation[]): Citation[] {
+  const quoted = citations.filter((citation) => citation.kind === "quoted");
+  return (quoted.length > 0 ? quoted : citations).slice(0, 3);
+}
+
 function formatTokens(value?: number): string {
   if (typeof value !== "number" || Number.isNaN(value)) return "—";
   if (value >= 100_000) return `${Math.round(value / 1000)}K`;
@@ -124,12 +129,14 @@ function ProcessPanel({
   reasoning,
   running,
   forceOpen = false,
+  compact = false,
   elapsedMs,
 }: {
   steps: ProcessStep[];
   reasoning?: string;
   running: boolean;
   forceOpen?: boolean;
+  compact?: boolean;
   elapsedMs?: number;
 }) {
   const [open, setOpen] = useState(running || forceOpen);
@@ -159,6 +166,19 @@ function ProcessPanel({
     : elapsedMs;
 
   if (!steps.length && !reasoning?.trim()) return null;
+
+  if (compact) {
+    if (!running) return null;
+    const current = [...steps]
+      .reverse()
+      .find((step) => step.status === "running");
+    return (
+      <div className="status-line reader-status">
+        <span className="status-dot" />
+        {current?.label || "在翻书"}
+      </div>
+    );
+  }
 
   return (
     <section className={`process-panel ${running ? "is-running" : ""}`}>
@@ -220,9 +240,11 @@ function ProcessPanel({
 
 const MessageRow = memo(function MessageRow({
   message,
+  readerMode,
   onCitations,
 }: {
   message: ChatMessage;
+  readerMode: boolean;
   onCitations: (citations: Citation[]) => void;
 }) {
   if (message.role === "user") {
@@ -233,7 +255,10 @@ const MessageRow = memo(function MessageRow({
     );
   }
   const citations = uniqueCitations(message.citations);
-  const quoted = citations.filter((citation) => citation.kind === "quoted");
+  const visibleCitations = readerMode ? readerCitations(citations) : citations;
+  const quoted = visibleCitations.filter(
+    (citation) => citation.kind === "quoted",
+  );
   const interrupted =
     message.status === "failed" || message.status === "cancelled";
   return (
@@ -246,22 +271,27 @@ const MessageRow = memo(function MessageRow({
             reasoning={message.reasoning}
             running={false}
             forceOpen={interrupted}
+            compact={readerMode}
             elapsedMs={message.elapsedMs}
           />
         )}
         <div className={`assistant-text ${message.error ? "is-error" : ""}`}>
           <RichText text={message.content} />
         </div>
-        {citations.length > 0 && (
+        {visibleCitations.length > 0 && (
           <button
             className="citation-link"
-            onClick={() => onCitations(citations)}
+            onClick={() => onCitations(visibleCitations)}
           >
-            {quoted.length > 0
-              ? `引用 ${quoted.length} · 查过 ${
-                  citations.length - quoted.length
-                }`
-              : `原文 · ${citations.length} 处`}
+            {readerMode
+              ? quoted.length > 0
+                ? `引用 ${visibleCitations.length} 处`
+                : `原文 ${visibleCitations.length} 处`
+              : quoted.length > 0
+                ? `引用 ${quoted.length} · 查过 ${
+                    visibleCitations.length - quoted.length
+                  }`
+                : `原文 · ${visibleCitations.length} 处`}
           </button>
         )}
         {message.status === "failed" && (
@@ -315,10 +345,12 @@ function AskCard({
 function CitationDrawer({
   bookId,
   citations,
+  readerMode,
   onClose,
 }: {
   bookId: string;
   citations: Citation[];
+  readerMode: boolean;
   onClose: () => void;
 }) {
   const [index, setIndex] = useState(0);
@@ -430,7 +462,8 @@ function CitationDrawer({
         )}
         <div className="drawer-meta">
           {citation.title || `第 ${citation.chapter} 章`} · 第 {citation.line} 行起
-          {citation.kind === "quoted" ? " · 回答引用" : " · 本轮查过"}
+          {!readerMode &&
+            (citation.kind === "quoted" ? " · 回答引用" : " · 本轮查过")}
           {citations.length > 1
             ? ` · 第 ${index + 1} / ${citations.length} 处`
             : ""}
@@ -935,6 +968,12 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
   const profile = detail.profile;
   const reader = detail.reader_profile;
   const starters = starterPrompts(detail);
+  const visibleSessions = labMode
+    ? sessions
+    : sessions.filter(
+        (session) =>
+          session.message_count > 0 && session.title.trim() !== "新对话",
+      );
   const contextPercent = contextInfo
     ? Math.min(
         100,
@@ -1002,7 +1041,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
           新对话
         </button>
         <div className="session-list">
-          {sessions.map((session) => (
+          {visibleSessions.map((session) => (
             <button
               key={session.id}
               className={`session-row ${
@@ -1015,7 +1054,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
             </button>
           ))}
         </div>
-        {profile && (
+        {labMode && profile && (
           <div className="sidebar-profile">
             <div className="sidebar-kicker">这本书的阅读档案</div>
             {profile.genre && <div>{profile.genre}</div>}
@@ -1263,6 +1302,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
             <MessageRow
               key={message.id}
               message={message}
+              readerMode={!labMode}
               onCitations={setSelectedCitations}
             />
           ))}
@@ -1284,6 +1324,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
                   steps={streamingProcess}
                   reasoning={streamingReasoning}
                   running
+                  compact={!labMode}
                   elapsedMs={streamingElapsed}
                 />
                 {streamingText && (
@@ -1381,6 +1422,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
         <CitationDrawer
           bookId={book.id}
           citations={selectedCitations}
+          readerMode={!labMode}
           onClose={() => setSelectedCitations(null)}
         />
       )}
