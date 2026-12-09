@@ -10,5 +10,7 @@ __pycache__/
 data/library/
 web/node_modules/
 web/dist/
+web-next/node_modules/
+web-next/dist/
 
 *.egg-info/

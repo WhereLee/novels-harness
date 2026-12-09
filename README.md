@@ -22,9 +22,16 @@
 pip install -e ".[dev]"
 cp .env.example .env        # 填模型 API key
 
-cd web
+cd web-next
 npm install
 npm run build
+cd ..
+
+# 可选：旧 lab 界面（/legacy/?lab=1）
+cd web
+npm install
+$env:VITE_BASE='/legacy/'; npm run build   # PowerShell
+# VITE_BASE=/legacy/ npm run build         # bash
 cd ..
 
 bookfriend --host 127.0.0.1 --port 8000
@@ -39,12 +46,12 @@ bookfriend --host 127.0.0.1 --port 8000
 # 终端 1：后端
 bookfriend --port 8000
 
-# 终端 2：前端，Vite 代理 /api 到 8000
-cd web
+# 终端 2：新前端，Vite 代理 /api 到 8000
+cd web-next
 npm run dev
 ```
 
-前端开发地址是 <http://127.0.0.1:5173>。
+前端开发地址是 <http://127.0.0.1:5174>。旧 lab 界面仍可用 `cd web && npm run dev`（5173）。
 
 ## 可调预算
 
@@ -150,7 +157,7 @@ PYTHONPATH=src python -m bookfriend.evaluation --book <book_id>
 - 工具：目录、原文检索（多关键词/章内过滤/连续短语优先）、读章、统计、章节卡、Wiki、联网、提问、阅读档案更新；研究子 Agent 默认关闭，需 `BOOKFRIEND_ENABLE_RESEARCH=on`。
 - 证据护栏：读者只显示本轮可定位的 `quoted` 引用；有查过记录但没有可定位引文时显示“本轮未引用原句”，无原文观察时显示“本轮未查原文”；0 工具引文重写、未核引文去引号并就地标注、归属检查。`AnswerVerifier`/`ClaimChecker` 尚未接入 Web 对话路径（实验代码）。
 - 会话：append-only JSONL，刷新恢复，支持多会话、停止/重试、手动压缩；reader 隐藏零消息和仅取消的会话。
-- 前端：React + Vite；纸色/墨色/少量朱砂；桌面与移动端；引用抽屉显示精确引文块和上下文；知识库面板只在 lab 模式。
+- 前端：React 19 + Vite + TypeScript，`web-next/` 是新的 reader 界面，由后端挂在 `/`；阅读列 720px，纸色/墨色/少量朱砂，会话按日期分组并可搜索，引用抽屉显示精确引文块和上下文，移动端为抽屉导航。旧界面保留在 `/legacy/?lab=1`，用于 lab/知识库/完整过程面板。
 
 ## 开发守则
 
@@ -175,4 +182,5 @@ AI 链路可靠性（turn 幂等、SSE 续传、deadline、取消）见
 ## 验收
 
 产品验收以真实浏览器连续对话 + 后端 Journal/usage/trace 证据为准。现有
-pytest 只作回归参考，不是验收门槛；前端改动用 `npm run build` 检查类型和构建。
+pytest 只作回归参考，不是验收门槛；前端改动用
+`cd web-next && npm run lint && npm test && npm run build` 检查类型、测试和构建。

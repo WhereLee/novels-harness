@@ -1,6 +1,7 @@
 # Frontend Rewrite Brief
 
-Status: draft for discussion  
+Status: first pass implemented in `web-next/`; served at `/`, legacy lab at
+`/legacy/`  
 Created: 2026-12-10  
 Related: `docs/ENGINEERING_ROADMAP.md`
 
@@ -215,3 +216,69 @@ web/src/
 2. 书架和会话侧栏：桌面是否保留常驻左栏，还是默认抽屉、只留阅读？
 3. 引用抽屉：右侧抽屉 vs 底部 sheet（移动端）？
 4. 是否需要“阅读进度/目录”作为首版范围，还是放到后续？
+
+## First pass implemented (2026-12-10)
+
+The rewrite lives in `web-next/`; the backend serves it at `/`. The old app is
+preserved at `/legacy/` for lab/debug (`/legacy/?lab=1`).
+
+Direction chosen: A. paper/ink editorial + DeepSeek restraint. No blue AI-SaaS
+skin, no generic card grid, no gradient hero.
+
+Implemented:
+
+- Route structure: `/`, `/books/:bookId`, `/books/:bookId/sessions/:sessionId`.
+- Library: shelf-first when books exist; compact secondary upload; editorial
+  empty state with a large dropzone; upload metadata dialog.
+- Sessions: grouped by today/yesterday/last seven days; search; time + turns;
+  active state; mobile drawer via Radix Dialog.
+- Chat: 720px reading measure, serif body, quiet user bubble, assistant mark,
+  narration block, compact status line, source link, ask card, stopped/error
+  banners.
+- Composer: single soft surface, inline send/stop, auto-resize, desktop/mobile
+  hints.
+- Citations: Radix Dialog; quote block + context with line numbers; warning
+  plus context on mismatch; mobile bottom sheet.
+- Streaming: `useTurnStream` reducer, turn id, SSE ids, automatic resume,
+  narration commit, stop/continue, error taxonomy copy.
+- Engineering: React 19 + Vite + TypeScript strict, React Router, TanStack
+  Query, Radix Dialog, design tokens, route-level code splitting, ESLint,
+  Prettier, Vitest, `tsc --noEmit`.
+
+Visual audit fixes from the first screenshot pass:
+
+- Reading column no longer full width; 720px max.
+- Composer no longer the strongest border; one quiet surface.
+- “已停止” no longer repeats three times; one stopped message + one continue
+  action.
+- Session list has grouping/search/time; no more bare “0 轮/1 轮” wall.
+- Library shelf is above the fold when a book exists; upload is secondary.
+- Assistant mark is a vertical seal, aligned top; mobile shows a small seal
+  above the answer.
+- Font stack no longer starts with Inter; UI and reading fonts are separated.
+- Mobile harness (390/768) used to catch: hidden assistant mark, desktop
+  keyboard hint on mobile, cramped drawer.
+
+Evidence:
+
+- Library page Lighthouse: **100 accessibility / 100 best practices / 100 SEO**.
+- Chat page Lighthouse: **100 accessibility / 100 best practices** (SEO dev
+  report only).
+- Reader initial JS: ~93.9KB gzip main + 7.5KB chat chunk + 20.4KB shared
+  primitives; library chunk 2.5KB. No console errors.
+- Browser tests: new session, send, stream, stop, continue, session switching,
+  back/forward, citation drawer, mobile drawer.
+- Disconnect harness: first POST truncated after 8 SSE events; app issued
+  `GET /turns/{id}/stream` with `Last-Event-ID`, resumed, and completed the
+  answer with no duplicate bubble or console error.
+
+Still open:
+
+- Playwright/visual regression is not installed yet; the in-app browser and
+  Lighthouse are the current acceptance.
+- Lab mode/context/knowledge panel remain only in the legacy app.
+- Upload E2E, ask-card E2E, and 100+ session performance are not automated yet.
+- Long-running turns can still be 70–100s; this is an AI-chain/model issue, not
+  a layout issue.
+- Cross-turn stance can still drift on “继续” (observed one 李萍 → 洪七公
+  switch); needs a stance/policy fix.

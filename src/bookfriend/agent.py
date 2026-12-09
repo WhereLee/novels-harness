@@ -1165,6 +1165,10 @@ class BookFriendAgent:
                 tool_calls=[call.name for call in response.tool_calls],
             )
             if response.tool_calls:
+                # A valid tool call means the model recovered from a previous
+                # raw-XML output; allow one future recovery instead of
+                # failing the whole turn on a later lapse.
+                raw_tool_retry = False
                 end_process(
                     f"llm-{step}",
                     "要查：" + "、".join(

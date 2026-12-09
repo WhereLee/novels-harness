@@ -1,0 +1,51 @@
+import { lazy, Suspense } from "react";
+import { Route, Routes } from "react-router-dom";
+
+const LibraryPage = lazy(() =>
+  import("./features/library/LibraryPage").then((module) => ({
+    default: module.LibraryPage,
+  })),
+);
+const BookPage = lazy(() =>
+  import("./features/chat/BookPage").then((module) => ({
+    default: module.BookPage,
+  })),
+);
+
+function LoadingPage() {
+  return (
+    <main className="page">
+      <p className="library-kicker">书房</p>
+      <h1 className="library-title">正在打开…</h1>
+    </main>
+  );
+}
+
+function NotFound() {
+  return (
+    <main className="page">
+      <p className="library-kicker">404</p>
+      <h1 className="library-title">这一页不在书房里。</h1>
+      <p className="library-lede">回到书架，重新选一本书。</p>
+      <a className="primary-button" href="/" style={{ marginTop: 24 }}>
+        回书房
+      </a>
+    </main>
+  );
+}
+
+export function App() {
+  return (
+    <Suspense fallback={<LoadingPage />}>
+      <Routes>
+        <Route path="/" element={<LibraryPage />} />
+        <Route path="/books/:bookId" element={<BookPage />} />
+        <Route
+          path="/books/:bookId/sessions/:sessionId"
+          element={<BookPage />}
+        />
+        <Route path="*" element={<NotFound />} />
+      </Routes>
+    </Suspense>
+  );
+}

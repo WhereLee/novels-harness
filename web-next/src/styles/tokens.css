@@ -1,0 +1,60 @@
+:root {
+  color-scheme: light;
+
+  --paper: #f4efe6;
+  --paper-deep: #ece4d6;
+  --surface: #fbf8f1;
+  --surface-raised: #fffdf8;
+  --ink: #211c16;
+  --ink-soft: #4b4338;
+  --muted: #6f6455;
+  --faint: #756957;
+  --line: #ddd2c0;
+  --line-soft: #e9e0d1;
+  --accent: #9b3f2c;
+  --accent-soft: #f1ded5;
+
+  --font-reading:
+    "Source Han Serif SC", "Noto Serif CJK SC", "Songti SC", "STSong", "SimSun",
+    serif;
+  --font-ui:
+    "Source Han Sans SC", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei",
+    "Segoe UI", sans-serif;
+
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 15px;
+  --text-md: 17px;
+  --text-lg: 21px;
+  --text-xl: 30px;
+  --text-2xl: 42px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+  --space-9: 96px;
+
+  --radius-sm: 2px;
+  --radius-md: 4px;
+  --radius-lg: 8px;
+  --radius-pill: 999px;
+
+  --shadow-soft: 0 1px 2px rgb(33 28 22 / 5%), 0 10px 28px rgb(33 28 22 / 5%);
+  --shadow-drawer: 0 20px 80px rgb(33 28 22 / 14%);
+
+  --motion-fast: 120ms;
+  --motion-base: 180ms;
+  --motion-slow: 260ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --reading-width: 720px;
+  --composer-width: 760px;
+  --shell-width: 1240px;
+  --sidebar-width: 284px;
+  --topbar-height: 64px;
+}

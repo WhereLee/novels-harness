@@ -233,23 +233,30 @@ MIMO 不可达时 fallback DeepSeek 9.5s 回答；熔断后 5.3s 跳过主模型
 
 ### Phase 3 — 前端地基（3–4 天）
 
-- 设计 tokens（颜色、字阶、间距、圆角、阴影、动效）。
-- `ui/` primitives + Storybook/状态页。
-- Router + TanStack Query + `useTurnStream`。
-- Playwright + 视觉快照 + Lighthouse/axe CI。
-- 不先改视觉，先把行为和工程骨架搭好。
+- [x] 设计 tokens（颜色、字阶、间距、圆角、阴影、动效）。
+- [x] `ui/` primitives + 状态页（Modal/ErrorBoundary/icons）。
+- [x] Router + TanStack Query + `useTurnStream`。
+- [x] 布局/阅读列/composer 骨架；旧 reader 行为在新骨架上通过。
+- [ ] Storybook/状态页库。
+- [ ] Playwright + 视觉快照 + Lighthouse/axe CI（当前是手工浏览器 + Lighthouse）。
 
 验收：所有现有 reader 行为在新骨架上通过；没有视觉回归；a11y >= 95。
 
 ### Phase 4 — 前端视觉重写（5–8 天）
 
-- 书架、会话侧栏、聊天阅读列、composer、narration/tool 状态、引用抽屉、
-  空/加载/错误/断线/移动端。
-- 每个页面至少 3 轮截图自评：360 / 768 / 1440；长内容、键盘、reduced motion。
+- [x] 书架、会话侧栏、聊天阅读列、composer、narration/tool 状态、引用抽屉、
+  空/加载/错误/断线/移动端第一版。
+- [x] 390 / 768 / 桌面截图自评第一轮，修掉阅读宽度、composer 重边框、停止
+  三连、会话墙、书架主次、移动端提示和助手标记。
+- [ ] 1440 专项截图 + 长内容/键盘/reduced motion 全状态。
+- [ ] 视觉回归快照和交互 E2E。
 - 视觉方向：纸墨 editorial + DeepSeek 的克制；不做蓝色渐变 AI 皮肤。
 
 验收：用户能在 3 秒内看懂“这是什么、下一步做什么”；首屏主操作唯一；
 长回答阅读不累；停止/重试/断线不重复说话；移动端无横向溢出。
+
+证据：`docs/FRONTEND_REWRITE_BRIEF.md`。Library Lighthouse 100/100/100；
+chat a11y/best-practices 100；初始 JS ~93.9KB gzip + 按路由拆分。
 
 ### Phase 5 — 问题链（与用户讨论同步）
 

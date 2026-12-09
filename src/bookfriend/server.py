@@ -15,7 +15,7 @@ from typing import Any, Callable, MutableMapping
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -2381,6 +2381,35 @@ def send_message(
         _last_event_id(request),
     )
 
-_WEB_DIST = PROJECT_ROOT / "web" / "dist"
-if _WEB_DIST.is_dir():
-    app.mount("/", StaticFiles(directory=_WEB_DIST, html=True), name="web")
+_WEB_DIST = Path(
+    os.environ.get(
+        "BOOKFRIEND_WEB_DIST",
+        str(PROJECT_ROOT / "web-next" / "dist"),
+    )
+)
+_LEGACY_WEB_DIST = PROJECT_ROOT / "web" / "dist"
+if _LEGACY_WEB_DIST.is_dir():
+    app.mount(
+        "/legacy",
+        StaticFiles(directory=_LEGACY_WEB_DIST, html=True),
+        name="legacy-web",
+    )
+
+
+@app.get("/{full_path:path}")
+async def spa_fallback(full_path: str) -> FileResponse:
+    if full_path.startswith(("api/", "v1/", "health")):
+        raise HTTPException(status_code=404, detail="not found")
+    if _WEB_DIST.is_dir():
+        root = _WEB_DIST.resolve()
+        candidate = (_WEB_DIST / full_path).resolve()
+        try:
+            candidate.relative_to(root)
+        except ValueError:
+            raise HTTPException(status_code=404, detail="not found") from None
+        if candidate.is_file():
+            return FileResponse(candidate)
+        index = _WEB_DIST / "index.html"
+        if index.is_file():
+            return FileResponse(index)
+    raise HTTPException(status_code=404, detail="前端还没有构建")
