@@ -1064,14 +1064,6 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
       setStatus("");
       window.requestAnimationFrame(() => {
         if (document.querySelector(".drawer-layer")) return;
-        const active = document.activeElement;
-        if (
-          active &&
-          active !== document.body &&
-          active !== inputRef.current
-        ) {
-          return;
-        }
         inputRef.current?.focus();
       });
     }
