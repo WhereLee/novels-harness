@@ -438,3 +438,56 @@ Deferred for the next cycle: full evidence envelope with per-quote status,
 quote_hash revalidation against the whole corpus, Web verifier/claim check,
 `final_replace` for post-stream rewrites, exact-range highlighting, and the
 `FinalAnswerPolicy`/lab bundle refactor.
+
+## Independent subagent review #3
+
+The third reviewer (two independent agents returned similar results) found no
+P0 data-loss issue. Its P1/P2 points:
+
+- ReaderProfile legacy `overlay/boundaries/angles` could still be injected from
+  `BookProfile` after the user removed them from the reader profile.
+- Replacing the corpus left old `pending_ask`; old sessions could continue with
+  new history but old pending state.
+- Cancelled turns polluted `_last_answer` and Journal anchors; cancelled
+  citations were still stored.
+- The frontend stop path could double-increment `message_count` or accept a
+  buffered `done` after abort.
+- Reader “本轮未引用原句” conflicted with backend recalled-quote preservation.
+- Missing-fingerprint sessions are now all stale (a deliberate safety choice,
+  but old current history can be hidden).
+- Delete/send TOCTOU, corrupt `ReaderProfile` fields, empty/cancelled session
+  accumulation, async profile not refreshing the UI, lab bundle boundary, and
+  duplicated note/quote logic.
+
+### Judgment
+
+Accepted and fixed:
+
+- `BookFriendAgent._system_prompt` now excludes reader notes from `BookProfile`
+  whenever a `ReaderProfile` exists; reader preferences have one source.
+- `replace_book` clears stale `pending_ask` on changed corpora.
+- Cancelled turns are skipped by `_last_answer`/`_last_tools`, their citations
+  are cleared, and Journal digest/anchors skip cancelled/error entries.
+- The stop path ignores buffered terminal events after abort and does not
+  increment local counts when there is no active turn.
+- `ReaderProfile` version parsing and `from_dict` corruption degrade to a
+  default profile instead of 500.
+- The reader note is suppressed when the answer already says “按记忆保留”.
+
+Deferred (valid but not current-cycle priorities):
+
+- Delete/send TOCTOU and empty-session cleanup.
+- Async profile version refresh in the UI.
+- Lab build-time boundary and bundle split.
+- FinalAnswerPolicy/evidence-envelope unification.
+- A migration policy for missing fingerprints; current choice is conservative
+  stale, which can hide old current history.
+
+Verification:
+
+- `ReaderProfile.from_dict({"version": "bad", "preferences": "x"})` returns
+  version 1 and an empty list.
+- `_last_answer` skips a trailing cancelled turn and returns the previous
+  successful answer; `_last_tools` returns `[]` for the cancelled tail.
+- Normal reader turn after the abort guard: 2.8s, “黄蓉”, no console errors.
+- Citation mismatch and stale-corpus checks remain green from cycle 5.
