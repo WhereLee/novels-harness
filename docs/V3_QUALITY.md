@@ -138,7 +138,7 @@ shows `quoted` as 引用 and other spans as 原文/查过.
 
 Run: `python -m pytest -q` and `cd web && npm run build`.
 
-Current result: 323 Python tests pass; production web build passes.
+Current result: 324 Python tests pass; production web build passes.
 
 ## Resume notes
 
