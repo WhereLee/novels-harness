@@ -568,3 +568,40 @@ Browser evidence:
   row remains a previous successful session, no console errors.
 - Cancel API waits and returns settled; canonical reload replaces the local
   placeholder when the worker has already finished.
+
+## Independent subagent review #5
+
+The fifth reviewer focused on reader trust and found:
+
+- A stale/old turn with stored quotes could show `引用 1 处` and
+  `本轮未查原文` at the same time because missing `observed_spans` was
+  defaulted to 0.
+- An old cancelled-only session still displayed its planning preamble as an
+  answer under `旧对话 · 1 轮`.
+- The citation drawer opened a 21-line window and did not visually separate the
+  exact quoted sentence.
+
+### Judgment
+
+Accepted and fixed:
+
+- `get_session` now returns `observed_spans: null` when the field is absent;
+  the reader maps it to `undefined` and does not show `本轮未查原文` for legacy
+  turns. New turns still return 0 when no original span was observed.
+- Loading a cancelled turn always renders `（已停止）`, regardless of any old
+  preamble stored in the answer, and shows “这次已停止，可以重试。”
+- The citation drawer now uses a ±3/2-line context window and renders the exact
+  stored citation text in a highlighted `drawer-quote` block above the context.
+- The stale-history banner remains visible for sessions with old-corpus turns.
+
+Browser evidence:
+
+- Stale simulation on `87be2a15cf8e`: banner
+  “这个会话含旧正文历史，新提问不会带入旧轮次。” + per-answer stale note;
+  no false `本轮未查原文` after the null/undefined fix.
+- Citation drawer for the Yang Kang quote: exact quote block plus 78–84 context
+  (7 lines), instead of the old 21-line window.
+- Old cancelled transcript is normalized to `（已停止）` on load.
+
+Deferred: per-quote evidence envelope, forcing tools for factual answers,
+lab bundle separation, and `FinalAnswerPolicy`.
