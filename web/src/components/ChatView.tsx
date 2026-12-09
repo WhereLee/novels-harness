@@ -1,4 +1,12 @@
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import {
+  lazy,
+  memo,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   cancelSession,
   compactSession,
@@ -9,7 +17,6 @@ import {
   readChapter,
   streamMessage,
 } from "../api";
-import KnowledgePanel from "./KnowledgePanel";
 import type {
   Ask,
   BookDetail,
@@ -19,6 +26,8 @@ import type {
   ProcessStep,
   SessionMeta,
 } from "../types";
+
+const KnowledgePanel = lazy(() => import("./KnowledgePanel"));
 
 type Props = {
   detail: BookDetail;
@@ -1184,7 +1193,9 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
                   ? "旧对话"
                   : session.title}
               </span>
-              <span className="session-meta">{session.message_count} 轮</span>
+              <span className="session-meta">
+                {session.answered_count ?? session.message_count} 轮
+              </span>
             </button>
           ))}
         </div>
@@ -1496,11 +1507,12 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
             </div>
           )}
 
-          {stoppedText && !streaming && !cancelling && (
+          {stoppedText && !streaming && (
             <div className="stopped-banner">
               <span>已停止。这个问题还没答完。</span>
               <button
                 className="btn btn-quiet"
+                disabled={cancelling}
                 onClick={() => void runTurn(stoppedText, false, "retry")}
               >
                 继续
@@ -1532,7 +1544,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
                   : "问一个人、一段情节，或者一个你拿不准的地方…"
               }
               rows={1}
-              disabled={streaming || cancelling}
+              disabled={streaming}
             />
             <div className="composer-actions">
               {streaming ? (
@@ -1569,10 +1581,12 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
       )}
 
       {labMode && knowledgeOpen && (
-        <KnowledgePanel
-          bookId={book.id}
-          onClose={() => setKnowledgeOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <KnowledgePanel
+            bookId={book.id}
+            onClose={() => setKnowledgeOpen(false)}
+          />
+        </Suspense>
       )}
     </div>
   );

@@ -1810,7 +1810,7 @@ def send_message(
                     )
                 else:
                     result.answer = "（已停止）"
-                result.citations = []
+                    result.citations = []
                 store.append(
                     result,
                     state=state,
