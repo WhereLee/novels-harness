@@ -341,6 +341,8 @@ class JournalStore:
         anchors: list[str] = []
         seen: set[tuple[int, int]] = set()
         for entry in reversed(self.entries(session_id=session_id)):
+            if entry.status in ("cancelled", "error"):
+                continue
             for citation in entry.citations:
                 key = (citation["chapter"], citation["line"])
                 if key in seen:
@@ -361,6 +363,8 @@ class JournalStore:
     ) -> dict[str, list[str]]:
         out: dict[str, list[str]] = {}
         for entry in self.entries(session_id=session_id):
+            if entry.status in ("cancelled", "error"):
+                continue
             if corpus_fingerprint is not None:
                 entry_fingerprint = (
                     entry.corpus_fingerprint or fallback_fingerprint or ""

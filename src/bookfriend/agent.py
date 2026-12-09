@@ -312,7 +312,10 @@ class BookFriendAgent:
             prompt = build_system_prompt(
                 self.book_title,
                 (
-                    self.profile.summary(max_chars=4_000)
+                    self.profile.summary(
+                        max_chars=4_000,
+                        include_reader_notes=self.reader_profile is None,
+                    )
                     if self.profile
                     else ""
                 ),

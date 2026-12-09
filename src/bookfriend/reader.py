@@ -66,7 +66,10 @@ class ReaderProfile:
         self.notes = self._list(self.notes)
         self.reading_progress = _clean(self.reading_progress)
         self.open_questions = self._list(self.open_questions)
-        self.version = max(1, int(self.version or 1))
+        try:
+            self.version = max(1, int(self.version or 1))
+        except (TypeError, ValueError):
+            self.version = 1
         if not self.updated_at:
             self.updated_at = _now()
 
@@ -134,7 +137,10 @@ def load_reader(
         except (OSError, json.JSONDecodeError):
             data = None
         if isinstance(data, dict):
-            return ReaderProfile.from_dict(data)
+            try:
+                return ReaderProfile.from_dict(data)
+            except (TypeError, ValueError):
+                pass
 
     reader = ReaderProfile(reader_id=reader_id, book_id=book_id)
     if legacy_profile_path is not None and legacy_profile_path.is_file():

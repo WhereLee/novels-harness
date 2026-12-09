@@ -307,7 +307,8 @@ const MessageRow = memo(function MessageRow({
         )}
         {readerMode &&
           citations.length > 0 &&
-          visibleCitations.length === 0 && (
+          visibleCitations.length === 0 &&
+          !message.content.includes("按记忆保留") && (
             <span className="citation-note">本轮未引用原句</span>
           )}
         {readerMode &&
@@ -889,6 +890,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
     abortRef.current = controller;
     try {
       await streamMessage(activeSession.id, clean, controller.signal, (event) => {
+        if (controller.signal.aborted) return;
         if (event.kind === "status") {
           setStatus(event.data.message);
         } else if (event.kind === "delta") {
@@ -994,7 +996,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
       setPendingAsk(turn.askBefore);
     }
     if (turn) setStoppedText(turn.text);
-    if (activeSession) {
+    if (activeSession && turn) {
       const sessionId = activeSession.id;
       const title = turn?.text.trim().replace(/\s+/g, " ").slice(0, 28);
       void cancelSession(sessionId)

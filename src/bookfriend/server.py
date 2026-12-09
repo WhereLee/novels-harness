@@ -564,6 +564,8 @@ def _last_answer(
     fallback_fingerprint: str = "",
 ) -> str:
     for turn in reversed(store.turns()):
+        if turn.get("status") in ("cancelled", "error"):
+            continue
         if not _is_current_turn(
             turn,
             corpus_fingerprint,
@@ -585,9 +587,12 @@ def _last_tools(
     turns = store.turns()
     if not turns:
         return []
-    trace = turns[-1].get("tool_trace", [])
+    last = turns[-1]
+    if last.get("status") in ("cancelled", "error"):
+        return []
+    trace = last.get("tool_trace", [])
     if not _is_current_turn(
-        turns[-1],
+        last,
         corpus_fingerprint,
         fallback_fingerprint,
     ):
@@ -636,6 +641,8 @@ def _turn_citations(
     turn: dict[str, Any],
     meta: SessionMeta,
 ) -> list[dict[str, Any]]:
+    if turn.get("status") in ("cancelled", "error"):
+        return []
     if _turn_is_stale(record, turn, meta):
         return []
     stored = turn.get("citations")
@@ -1756,6 +1763,7 @@ def send_message(
                 # live text is discarded on reload; the process/reasoning stay
                 # available for lab inspection.
                 result.answer = "（已停止）"
+                result.citations = []
                 store.append(
                     result,
                     state=state,
