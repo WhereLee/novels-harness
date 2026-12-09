@@ -491,3 +491,6 @@ Verification:
   successful answer; `_last_tools` returns `[]` for the cancelled tail.
 - Normal reader turn after the abort guard: 2.8s, “黄蓉”, no console errors.
 - Citation mismatch and stale-corpus checks remain green from cycle 5.
+- Cancelled-only sessions are now hidden from the reader: 36 rows before the
+  stop, 36 rows after; the conversation shows `（已停止）`. A session appears
+  only after a successful answered turn (`answered_count > 0`).
