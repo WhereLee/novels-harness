@@ -91,7 +91,14 @@ class SessionStore:
             self._records_stamp = stamp
             return []
         out: list[dict[str, Any]] = []
-        for line in self.path.read_text(encoding="utf-8").splitlines():
+        try:
+            text = self.path.read_text(
+                encoding="utf-8",
+                errors="replace",
+            )
+        except OSError:
+            text = ""
+        for line in text.splitlines():
             try:
                 record = json.loads(line)
             except json.JSONDecodeError:

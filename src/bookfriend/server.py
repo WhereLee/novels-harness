@@ -152,8 +152,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 library = Library(LIBRARY_ROOT)
-_cancel_events: dict[str, threading.Event] = {}
-_turn_done_events: dict[str, threading.Event] = {}
+_cancel_events: dict[str, tuple[str, threading.Event]] = {}
+_turn_done_events: dict[str, tuple[str, threading.Event]] = {}
 _active_sessions: set[str] = set()
 _active_knowledge: set[str] = set()
 _active_book_counts: dict[str, int] = {}
@@ -1495,10 +1495,32 @@ def get_session_journal(session_id: str) -> dict[str, Any]:
     record, meta, manager = _session_or_404(session_id)
     _backfill_journal(record, meta, manager.store(meta))
     store = _journal_store(record)
-    entries = store.entries(session_id=session_id)
+    current_fingerprint = record.corpus_fingerprint
+    fallback_fingerprint = meta.corpus_fingerprint
+
+    def current_entry(entry: Any) -> bool:
+        if not current_fingerprint:
+            return True
+        fingerprint = (
+            entry.corpus_fingerprint or fallback_fingerprint or ""
+        )
+        return bool(
+            fingerprint and fingerprint == current_fingerprint
+        )
+
+    entries = [
+        entry
+        for entry in store.entries(session_id=session_id)
+        if current_entry(entry)
+    ]
     return {
         "entries": [entry.to_dict() for entry in entries],
-        "digest": store.digest(session_id, limit=8),
+        "digest": store.digest(
+            session_id,
+            limit=8,
+            corpus_fingerprint=current_fingerprint,
+            fallback_fingerprint=fallback_fingerprint,
+        ),
         "count": len(entries),
     }
 
@@ -1664,11 +1686,12 @@ def delete_session(session_id: str) -> dict[str, Any]:
 @app.post("/api/sessions/{session_id}/cancel")
 def cancel_session(session_id: str) -> dict[str, Any]:
     _session_or_404(session_id)
-    done_event = _turn_done_events.get(session_id)
-    if done_event is None:
+    cancel = _cancel_events.get(session_id)
+    done = _turn_done_events.get(session_id)
+    if cancel is None or done is None or cancel[0] != done[0]:
         return {"cancelled": False, "settled": True}
-    _cancel_events.setdefault(session_id, threading.Event()).set()
-    settled = done_event.wait(timeout=8.0)
+    cancel[1].set()
+    settled = done[1].wait(timeout=8.0)
     return {"cancelled": True, "settled": settled}
 
 
@@ -1685,13 +1708,11 @@ def send_message(
     if not _begin_session_work(session_id, record.id):
         raise HTTPException(status_code=409, detail="这个会话正在处理中")
     store = manager.store(meta)
-    cancel_event = _cancel_events.setdefault(
-        session_id,
-        threading.Event(),
-    )
-    cancel_event.clear()
+    turn_token = uuid.uuid4().hex
+    cancel_event = threading.Event()
     done_event = threading.Event()
-    _turn_done_events[session_id] = done_event
+    _cancel_events[session_id] = (turn_token, cancel_event)
+    _turn_done_events[session_id] = (turn_token, done_event)
 
     events: queue.Queue[tuple[str, Any]] = queue.Queue()
     process_snapshot: list[dict[str, Any]] = []
@@ -1899,7 +1920,15 @@ def send_message(
             )
         finally:
             _end_session_work(session_id, record.id)
-            _turn_done_events.pop(session_id, None)
+            current_done = _turn_done_events.get(session_id)
+            if current_done is not None and current_done[0] == turn_token:
+                _turn_done_events.pop(session_id, None)
+            current_cancel = _cancel_events.get(session_id)
+            if (
+                current_cancel is not None
+                and current_cancel[0] == turn_token
+            ):
+                _cancel_events.pop(session_id, None)
             done_event.set()
             events.put(("end", None))
 

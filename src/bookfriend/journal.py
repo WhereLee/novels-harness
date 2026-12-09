@@ -207,7 +207,10 @@ class JournalStore:
             return []
         out: list[JournalEntry] = []
         try:
-            lines = self.path.read_text(encoding="utf-8").splitlines()
+            lines = self.path.read_text(
+                encoding="utf-8",
+                errors="replace",
+            ).splitlines()
         except OSError:
             return []
         for line in lines:
@@ -335,7 +338,14 @@ class JournalStore:
         )
         return f"{prefix}：{label}" if label else prefix
 
-    def digest(self, session_id: str, *, limit: int = 8) -> list[str]:
+    def digest(
+        self,
+        session_id: str,
+        *,
+        limit: int = 8,
+        corpus_fingerprint: str | None = None,
+        fallback_fingerprint: str = "",
+    ) -> list[str]:
         if limit <= 0:
             return []
         anchors: list[str] = []
@@ -343,6 +353,15 @@ class JournalStore:
         for entry in reversed(self.entries(session_id=session_id)):
             if entry.status in ("cancelled", "error"):
                 continue
+            if corpus_fingerprint:
+                entry_fingerprint = (
+                    entry.corpus_fingerprint or fallback_fingerprint or ""
+                )
+                if (
+                    not entry_fingerprint
+                    or entry_fingerprint != corpus_fingerprint
+                ):
+                    continue
             for citation in entry.citations:
                 key = (citation["chapter"], citation["line"])
                 if key in seen:
