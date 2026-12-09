@@ -44,8 +44,9 @@ function uniqueCitations(citations: Citation[] | undefined): Citation[] {
 }
 
 function readerCitations(citations: Citation[]): Citation[] {
-  const quoted = citations.filter((citation) => citation.kind === "quoted");
-  return (quoted.length > 0 ? quoted : citations).slice(0, 3);
+  return citations
+    .filter((citation) => citation.kind === "quoted")
+    .slice(0, 3);
 }
 
 function formatTokens(value?: number): string {
@@ -284,15 +285,23 @@ const MessageRow = memo(function MessageRow({
             onClick={() => onCitations(visibleCitations)}
           >
             {readerMode
-              ? quoted.length > 0
-                ? `引用 ${visibleCitations.length} 处`
-                : `原文 ${visibleCitations.length} 处`
+              ? `引用 ${visibleCitations.length} 处`
               : quoted.length > 0
                 ? `引用 ${quoted.length} · 查过 ${
                     visibleCitations.length - quoted.length
                   }`
                 : `原文 · ${visibleCitations.length} 处`}
           </button>
+        )}
+        {readerMode &&
+          citations.length > 0 &&
+          visibleCitations.length === 0 && (
+            <span className="citation-note">本轮未引用原句</span>
+          )}
+        {message.staleCorpus && (
+          <div className="message-note">
+            这条回答基于旧正文，替换后仅作历史保留。
+          </div>
         )}
         {message.status === "failed" && (
           <div className="message-note">这次没有答好，可以重试。</div>
@@ -406,7 +415,12 @@ function CitationDrawer({
     let cancelled = false;
     setLoading(true);
     setError("");
-    readChapter(bookId, citation.chapter, citation.line)
+    readChapter(
+      bookId,
+      citation.chapter,
+      citation.line,
+      citation.end,
+    )
       .then((data) => {
         if (cancelled) return;
         setText(data.text);
@@ -509,6 +523,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
   const [compactNotice, setCompactNotice] = useState("");
   const [contextError, setContextError] = useState("");
   const [followScroll, setFollowScroll] = useState(true);
+  const loadGenerationRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -527,15 +542,23 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
   } | null>(null);
 
   const refreshContext = useCallback(async (sessionId: string) => {
+    const generation = loadGenerationRef.current;
     try {
-      setContextInfo(await getSessionContext(sessionId));
+      const info = await getSessionContext(sessionId);
+      if (generation === loadGenerationRef.current) {
+        setContextInfo(info);
+      }
     } catch {
-      setContextInfo(null);
+      if (generation === loadGenerationRef.current) {
+        setContextInfo(null);
+      }
     }
   }, []);
 
   const loadSession = useCallback(async (sessionId: string) => {
+    const generation = ++loadGenerationRef.current;
     const data = await getSession(sessionId);
+    if (generation !== loadGenerationRef.current) return;
     setActiveSession(data.session);
     setFollowScroll(true);
     setContextOpen(false);
@@ -557,6 +580,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
             role: "assistant",
             content: turn.answer,
             citations: turn.citations,
+            staleCorpus: turn.stale_corpus,
             status: turn.status,
             process: turn.process,
             reasoning: turn.reasoning,
@@ -616,7 +640,13 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
         if (cancelled) return;
         if (list.length) {
           setSessions(list);
-          await loadSession(list[0].id);
+          const preferred =
+            list.find(
+              (session) =>
+                session.message_count > 0 &&
+                session.title.trim() !== "新对话",
+            ) ?? list[0];
+          await loadSession(preferred.id);
         } else {
           const created = await createSession(book.id);
           if (cancelled) return;

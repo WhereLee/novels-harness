@@ -983,6 +983,13 @@ button:focus-visible,
   color: var(--accent);
 }
 
+.citation-note {
+  display: block;
+  margin-top: 10px;
+  color: var(--faint);
+  font-size: 11px;
+}
+
 .message-note {
   margin-top: 10px;
   color: var(--faint);

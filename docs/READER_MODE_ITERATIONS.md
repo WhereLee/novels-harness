@@ -43,7 +43,10 @@ Concrete reader turn:
 - Question: “用一句原文说明黄蓉第一次出场时的样子，50字内。”
 - Turn: `58af425bd3ff`, status `ok`, 53.6s, 16 process steps, 12 stored
   citations, 60-char answer.
-- Visible: `原文 3 处`; drawer showed 3 entries (chapter 7 lines 3/85/87).
+- Visible: `原文 3 处`; the drawer showed the first 3 stored citations
+  (`7:1`, `8:1`, `8:81`), which did not correspond to the actual quote line.
+  This was the evidence for the later quoted-only reader rule and
+  answer-relevance ranking.
 - Live status was `在翻书`, then `接着看`; no expandable process panel after
   completion.
 
@@ -160,10 +163,116 @@ Remaining quality risks:
 3. The chapter display fix was verified on a title question, not yet on a
    long quote answer; re-test when touching this path.
 
-### Subagent review
+### Independent subagent review #1
 
-Pending.
+The reviewer read the working tree around `fa1d22a` (before the later quote,
+cycle, and stale-state fixes), without modifying code and without pytest. It
+raised three P0s, five P1s and four P2s. Its strongest points:
+
+- Reader citations still fell back to read/search ranges and could look like
+  evidence even when they were not the answer’s quoted line.
+- Explicit quote requests were not enforced uniformly (normal/forced/no-tool
+  paths differed); any quoted text could satisfy the guard.
+- Replacing the corpus left old turns and Journal anchors in the model history.
+- Tool-phase content could stay visible until the next LLM turn, and a cancelled
+  turn could persist a planning preamble as its answer.
+- Same-fingerprint replacement wiped `memory/characters.json` and
+  `memory/scenes.json`, which would make `BookMap` rebuild from empty cards.
+- Tool budget was checked after a batch, not per call; the step timeout did not
+  watch content deltas.
+- The initial session load could open a session hidden from the reader sidebar;
+  empty sessions accumulated; cancelled first turns disappeared or kept
+  `pending_ask`.
+- Reader/lab was only a query parameter; lab code remained in the reader bundle.
+- Citation caps and quality gates were duplicated in several layers.
+- `loadSession` still lacked a stale-response guard; `stale_corpus` was not in
+  the frontend contract; `cancelSession` ignored non-2xx.
+
+### Judgment
+
+Accepted and fixed in this cycle:
+
+- Reader now shows only verified `quoted` citations; when there are observed
+  read/search spans but no quote, it shows “本轮未引用原句”. This is a direct
+  trust improvement and matches the product rule “引用是证据，不是审计日志”.
+- Quote requests now distinguish “no quote” from “unverified quote”, do not
+  demand `read_chapter` when tools are disabled, and forced final answers get a
+  residual check + honest fallback note.
+- `SessionStore.messages` filters by corpus fingerprint (with a meta fallback);
+  Journal anchors filter the same way; `stale_corpus` is typed and the reader
+  shows “这条回答基于旧正文”.
+- Same-fingerprint replacement now preserves `memory/`; a standalone script
+  confirmed characters/scenes survive.
+- Per-call tool budget enforcement; `delta_cb` now checks the tool-phase step
+  timeout; `delta_reset` fires on tool decision and on the next LLM turn.
+- Cancel persists a clean “（已停止）” turn, updates title/message_count and
+  clears `pending_ask`.
+- Initial session selection prefers a real conversation; `loadSession` has a
+  generation guard; `cancelSession` checks non-2xx; citation drawer uses the
+  citation `end` line when present.
+- `rank_spans_for_answer` now reads chapter numbers from `title`, not the
+  internal section index.
+
+Accepted but deferred (not unreasonable, just later):
+
+- Forking a new session on corpus replacement instead of filtering stale turns.
+  The current choice is filtering + visible stale marker; fork semantics need a
+  product decision.
+- Wiring `AnswerVerifier`/`ClaimChecker` into the Web path. It is a real quality
+  gap, but it changes latency/cost and needs its own budgeted design.
+- Build-time lab separation and code splitting; runtime `?lab=1` is acceptable
+  for single-user local deployment for now.
+- Splitting `agent.py` / `server.py` and unifying quality gates into one
+  `FinalAnswerPolicy`. Valid structural debt; do it as a focused refactor after
+  the reader path stabilizes.
+- Adding unit tests for the new guards. The user’s acceptance rule is browser +
+  backend evidence; we used standalone scripts for the pure functions and will
+  keep pytest out of the acceptance loop.
+
+No feedback was judged “unreasonable” in this review. The main disagreement is
+priority, not direction: the reviewer would fix session/replacement semantics
+before more surface polish; this cycle did both, but kept the fork decision
+open.
 
 ### Decision after review
 
-Pending.
+Continue. The next cycle should verify the fixes end-to-end, then call a second
+independent review. Remaining P0/P1 items from review #1: stale-history behavior
+under a real replacement, claim/verifier wiring, lab bundle boundary, and the
+duplicated final-answer policy.
+
+### Cycle 3 verification — review fixes
+
+Browser evidence:
+
+- **Reader no-quote turn**: “郭靖第一次到张家口遇到谁？只回答一个人名，20字内。”
+  -> 4.0s, “黄蓉”, and a muted `本轮未引用原句` instead of a misleading
+  `原文 N 处`.
+- **Reader quoted turn**: the stored Yang Kang answer still shows `引用 1 处`;
+  the drawer opens the quoted line. Old answers are not regenerated, so this
+  turn still says “第37章” (pre-prompt-fix); new turns use the display title.
+- **Cancel**: started a quote turn, clicked stop after 1.2s. Stored turn is
+  `status=cancelled`, `answer="（已停止）"`, 2 process steps, title updated to
+  the question, `message_count=1`, `pending_ask=null`. The reader shows
+  “（已停止）” and a retry action; the cancelled session is visible in the
+  sidebar with its question title.
+- **Initial session choice / race**: opening the book selects a real
+  conversation, not a hidden empty session. Two rapid session clicks ended on
+  the second clicked session (load-generation guard).
+- **Console errors**: none.
+
+Standalone scripts (not pytest):
+
+- Same-fingerprint replacement: `fingerprint_same=True`,
+  `characters_preserved=True`, `scenes_preserved=True`.
+- Stale history: `messages(corpus_fingerprint="new")` returned only the new
+  turn; the old-fingerprint turn was excluded.
+
+Not yet browser-verified:
+
+- A real corpus replacement followed by opening an old session and seeing the
+  “这条回答基于旧正文” note.
+- A new quote turn after the chapter-title prompt change, including the forced
+  final path.
+- Full reader journey (open -> ask five types -> citation -> refresh -> cancel
+  -> retry -> lab).

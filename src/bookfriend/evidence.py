@@ -51,6 +51,7 @@ class EvidenceSpan:
             "chapter": self.chapter,
             "title": self.title,
             "line": self.start,
+            "end": self.end,
             "text": text,
             "kind": self.kind,
             "quote_hash": quote_hash(self.text),
@@ -281,12 +282,15 @@ def _answer_overlap(span: EvidenceSpan, answer: str) -> int:
         score += size * len(answer_grams & span_grams)
     if span.title and _content_chars(span.title) in answer_text:
         score += 30
-    chapter_markers = (
-        f"第{span.chapter}章",
-        f"第{span.chapter:02d}章",
-    )
-    if any(marker in answer_text for marker in chapter_markers):
-        score += 20
+    title_chapter = re.search(r"第\s*(\d+)\s*章", span.title)
+    if title_chapter:
+        number = int(title_chapter.group(1))
+        chapter_markers = (
+            f"第{number}章",
+            f"第{number:02d}章",
+        )
+        if any(marker in answer_text for marker in chapter_markers):
+            score += 20
     return score
 
 

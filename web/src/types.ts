@@ -216,6 +216,7 @@ export type Citation = {
   chapter: number;
   title: string;
   line: number;
+  end?: number;
   text: string;
   kind?: string;
   quote_hash?: string;
@@ -239,6 +240,7 @@ export type ChatMessage = {
   ask?: Ask | null;
   status?: string;
   error?: boolean;
+  staleCorpus?: boolean;
   process?: ProcessStep[];
   reasoning?: string;
   elapsedMs?: number;

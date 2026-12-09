@@ -106,7 +106,24 @@ class SessionStore:
             if record.get("type") == "turn"
         ]
 
-    def messages(self, limit: int | None = None) -> list[dict[str, Any]]:
+    def messages(
+        self,
+        limit: int | None = None,
+        *,
+        corpus_fingerprint: str | None = None,
+        fallback_fingerprint: str = "",
+    ) -> list[dict[str, Any]]:
+        def is_current(record: dict[str, Any]) -> bool:
+            if corpus_fingerprint is None:
+                return True
+            turn_fingerprint = str(
+                record.get("corpus_fingerprint") or fallback_fingerprint or ""
+            )
+            return bool(
+                turn_fingerprint
+                and turn_fingerprint == corpus_fingerprint
+            )
+
         records = self.records()
         out: list[dict[str, Any]] = []
         start = 0
@@ -114,13 +131,15 @@ class SessionStore:
             if record.get("type") not in ("turn", "compaction"):
                 continue
             history = record.get("history")
-            if isinstance(history, list) and history:
+            if isinstance(history, list) and history and is_current(record):
                 out = [item for item in history if isinstance(item, dict)]
                 start = index + 1
         for record in records[start:]:
             if record.get("type") != "turn":
                 continue
             if record.get("status") in ("cancelled", "error"):
+                continue
+            if not is_current(record):
                 continue
             question = str(record.get("question", "")).strip()
             answer = str(record.get("answer", "")).strip()

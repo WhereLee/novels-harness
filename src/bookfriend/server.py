@@ -733,9 +733,14 @@ def _backfill_journal(
 def _journal_anchors(
     record: BookRecord,
     session_id: str,
+    fallback_fingerprint: str = "",
 ) -> dict[str, list[str]]:
     try:
-        return _journal_store(record).anchors_by_question(session_id)
+        return _journal_store(record).anchors_by_question(
+            session_id,
+            corpus_fingerprint=record.corpus_fingerprint,
+            fallback_fingerprint=fallback_fingerprint,
+        )
     except Exception:  # noqa: BLE001 - anchors are best-effort
         log.exception("bookfriend: 未处理异常")
         return {}
@@ -1423,7 +1428,10 @@ def get_session_journal(session_id: str) -> dict[str, Any]:
 def get_session_context(session_id: str) -> dict[str, Any]:
     record, meta, manager = _session_or_404(session_id)
     store = manager.store(meta)
-    history = store.messages()
+    history = store.messages(
+        corpus_fingerprint=record.corpus_fingerprint,
+        fallback_fingerprint=meta.corpus_fingerprint,
+    )
     prior_text, prior_id = _session_prior(record, meta)
     agent = _make_agent(
         record,
@@ -1468,7 +1476,10 @@ def compact_session(session_id: str) -> dict[str, Any]:
     try:
         store = manager.store(meta)
         _backfill_journal(record, meta, store)
-        history = store.messages()
+        history = store.messages(
+            corpus_fingerprint=record.corpus_fingerprint,
+            fallback_fingerprint=meta.corpus_fingerprint,
+        )
         if not history:
             return {
                 "compacted": False,
@@ -1487,7 +1498,11 @@ def compact_session(session_id: str) -> dict[str, Any]:
         compacted, compaction, usage = agent.compact_history(
             history,
             force=True,
-            memory_anchors=_journal_anchors(record, session_id),
+            memory_anchors=_journal_anchors(
+                record,
+                session_id,
+                meta.corpus_fingerprint,
+            ),
         )
         if not compaction:
             after = agent.context_snapshot(compacted)
@@ -1521,6 +1536,7 @@ def compact_session(session_id: str) -> dict[str, Any]:
                 "model": MODEL_ALIAS,
                 "usage": usage,
                 "error": compaction.get("error", ""),
+                "corpus_fingerprint": record.corpus_fingerprint,
             }
         )
         manager.save(meta)
@@ -1619,6 +1635,15 @@ def send_message(
         else:
             process_snapshot.append(step)
         events.put(("process", step))
+        # Clear a planning preamble as soon as the model commits to a tool,
+        # without waiting for the next LLM turn.  This also covers a turn that
+        # is cancelled during tool execution.
+        if (
+            step.get("kind") == "thinking"
+            and step.get("status") == "done"
+            and str(step.get("detail", "")).startswith("要查：")
+        ):
+            events.put(("delta_reset", None))
 
     def on_delta(text: str) -> None:
         nonlocal delta_seen
@@ -1639,7 +1664,10 @@ def send_message(
             # 会话锁也不会释放。
             bind_request_id(request_id)
             _backfill_journal(record, meta, store)
-            history = store.messages()
+            history = store.messages(
+                corpus_fingerprint=record.corpus_fingerprint,
+                fallback_fingerprint=meta.corpus_fingerprint,
+            )
             state = chat_state(
                 topic=record.title,
                 turn=len(store.turns()) + 1,
@@ -1669,7 +1697,11 @@ def send_message(
                 on_reasoning=on_reasoning,
                 on_process=on_process,
                 cancel_check=cancel_event.is_set,
-                memory_anchors=_journal_anchors(record, session_id),
+                memory_anchors=_journal_anchors(
+                    record,
+                    session_id,
+                    meta.corpus_fingerprint,
+                ),
             )
             agent_meta["fallback_reason"] = str(
                 getattr(getattr(agent, "client", None), "last_fallback_reason", "")
@@ -1677,15 +1709,21 @@ def send_message(
             if cancel_event.is_set():
                 result.status = "cancelled"
                 result.error = result.error or "用户停止"
-                if result.process or result.reasoning:
-                    store.append(
-                        result,
-                        state=state,
-                        corpus_fingerprint=record.corpus_fingerprint,
-                    )
-                    _append_journal(record, meta, store, result)
-                    meta.message_count = len(store.turns())
-                    manager.save(meta)
+                # Do not persist a planning preamble as the answer.  Partial
+                # live text is discarded on reload; the process/reasoning stay
+                # available for lab inspection.
+                result.answer = "（已停止）"
+                store.append(
+                    result,
+                    state=state,
+                    corpus_fingerprint=record.corpus_fingerprint,
+                )
+                _append_journal(record, meta, store, result)
+                meta.message_count = len(store.turns())
+                if meta.title == "新对话" and text:
+                    meta.title = " ".join(text.split())[:28]
+                meta.pending_ask = result.ask
+                manager.save(meta)
                 events.put(
                     (
                         "cancelled",

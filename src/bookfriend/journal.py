@@ -356,9 +356,20 @@ class JournalStore:
         session_id: str,
         *,
         max_per_entry: int = 3,
+        corpus_fingerprint: str | None = None,
+        fallback_fingerprint: str = "",
     ) -> dict[str, list[str]]:
         out: dict[str, list[str]] = {}
         for entry in self.entries(session_id=session_id):
+            if corpus_fingerprint is not None:
+                entry_fingerprint = (
+                    entry.corpus_fingerprint or fallback_fingerprint or ""
+                )
+                if (
+                    not entry_fingerprint
+                    or entry_fingerprint != corpus_fingerprint
+                ):
+                    continue
             question = entry.question.strip()
             if not question:
                 continue

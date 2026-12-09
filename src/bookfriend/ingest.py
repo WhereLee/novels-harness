@@ -340,21 +340,28 @@ def replace_book_text(
         fingerprint = corpus_fingerprint(temp_raw, sections)
         content_changed = fingerprint != previous_fingerprint
 
-        # Stage the new navigation files before touching the live book.
-        temp_memory.mkdir(parents=True, exist_ok=True)
-        write_json_atomic(temp_memory / "chapter_map.json", chapter_map)
-        write_json_atomic(temp_memory / "characters.json", [])
-        write_json_atomic(temp_memory / "scenes.json", [])
+        # Same-fingerprint replacement should keep the existing navigation
+        # (chapter cards, characters, scenes).  Swapping in empty memory would
+        # make BookMap rebuild from empty files and wipe the map.
+        preserve_memory = bool(
+            not content_changed and record.memory_root.exists()
+        )
+        if not preserve_memory:
+            temp_memory.mkdir(parents=True, exist_ok=True)
+            write_json_atomic(temp_memory / "chapter_map.json", chapter_map)
+            write_json_atomic(temp_memory / "characters.json", [])
+            write_json_atomic(temp_memory / "scenes.json", [])
 
         if record.raw_root.exists():
             record.raw_root.rename(old_raw)
         temp_raw.rename(record.raw_root)
         raw_swapped = True
 
-        if record.memory_root.exists():
-            record.memory_root.rename(old_memory)
-        temp_memory.rename(record.memory_root)
-        memory_swapped = True
+        if not preserve_memory:
+            if record.memory_root.exists():
+                record.memory_root.rename(old_memory)
+            temp_memory.rename(record.memory_root)
+            memory_swapped = True
 
         book_map_path = root / "book_map.db"
         if content_changed:

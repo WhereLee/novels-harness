@@ -536,6 +536,10 @@ class BookFriendAgent:
                 return
             if cancel_check is not None and cancel_check():
                 raise _TurnCancelled
+            if _step_budget_exceeded(
+                step_budget["started"], step_budget["timeout"]
+            ):
+                raise _StepTimeout
             if "first_delta_ms" not in timings:
                 timings["first_delta_ms"] = elapsed_ms()
             if on_delta is not None:
@@ -668,9 +672,24 @@ class BookFriendAgent:
             over_limit = bool(
                 answer_limit and len(answer) > int(answer_limit * 1.2)
             )
+            requested_quote = _wants_quote(question)
+            missing_requested_quote = bool(
+                requested_quote and not self.extract_quoted_texts(answer)
+            )
             if not misses and not over_limit:
+                if missing_requested_quote:
+                    return (
+                        answer.rstrip()
+                        + "\n\n（这轮没找到可直接引用的原句，"
+                        "以上是转述。）"
+                    )
                 return answer
             parts: list[str] = []
+            if missing_requested_quote:
+                parts.append(
+                    "用户点名要原文/原句/引用。这轮已经不能再查；不要编造"
+                    "引文；如果现有证据没有原句，直接说没找到。"
+                )
             if misses:
                 parts.append(
                     "以下引文没有在本地原文中找到：\n"
@@ -1053,20 +1072,26 @@ class BookFriendAgent:
                         and len(answer) > int(answer_limit * 1.2)
                     )
                     requested_quote = _wants_quote(question)
+                    answer_quotes = self.extract_quoted_texts(answer)
                     missing_requested_quote = bool(
-                        requested_quote
-                        and not self.extract_quoted_texts(answer)
+                        requested_quote and not answer_quotes
+                    )
+                    requested_quote_unverified = bool(
+                        requested_quote and (not answer_quotes or misses)
                     )
                     retry_quotes = bool(
                         (misses and verification_tools)
-                        or missing_requested_quote
+                        or (
+                            missing_requested_quote
+                            and verification_tools
+                        )
                     )
                     if (retry_quotes or over_limit) and not quote_retry:
                         quote_retry = True
                         last_content = ""
                         if retry_quotes:
                             log(event="quote_retry", quotes=misses[:5])
-                        if missing_requested_quote:
+                        if missing_requested_quote and verification_tools:
                             log(event="quote_request_retry")
                         if over_limit:
                             log(
@@ -1083,7 +1108,7 @@ class BookFriendAgent:
                                     for quote in misses[:5]
                                 )
                             )
-                        if missing_requested_quote:
+                        if missing_requested_quote and verification_tools:
                             parts.append(
                                 "用户点名要原文/原句/引用，但回答里没有引号"
                                 "原文。请先用 read_chapter 读包含该句的完整"
@@ -1116,10 +1141,10 @@ class BookFriendAgent:
                         log(event="quote_unverified", quotes=misses[:5])
                         answer = self._mark_unverified_quotes(answer, misses)
                     if (
-                        requested_quote
+                        requested_quote_unverified
                         and answer
-                        and not self.extract_quoted_texts(answer)
                         and "没找到可直接引用" not in answer
+                        and "暂不作为原文引用" not in answer
                     ):
                         answer = (
                             answer.rstrip()
@@ -1161,7 +1186,6 @@ class BookFriendAgent:
             }
             for call_index, call in enumerate(response.tool_calls, 1):
                 args = parse_tool_arguments(call.arguments)
-                usage.tool_calls += 1
                 log(event="tool_start", step=step, tool=call.name, args=args)
                 process_id = f"tool-{step}-{call_index}"
                 start_process(
@@ -1171,7 +1195,16 @@ class BookFriendAgent:
                     self._tool_detail(call.name, args),
                 )
                 tool_started = time.monotonic()
-                if call.name not in allowed_tools:
+                if usage.tool_calls >= tool_limit:
+                    observation = {
+                        "available": False,
+                        "blocked": True,
+                        "note": (
+                            "本轮工具调用已达上限；请用已有证据直接回答，"
+                            "不要再调用工具。"
+                        ),
+                    }
+                elif call.name not in allowed_tools:
                     observation = {
                         "available": False,
                         "blocked": True,
@@ -1181,6 +1214,7 @@ class BookFriendAgent:
                         ),
                     }
                 else:
+                    usage.tool_calls += 1
                     observation = tools.execute(call.name, args)
                 observed_spans.extend(
                     spans_from_observation(call.name, args, observation)

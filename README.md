@@ -20,7 +20,7 @@
 
 ```bash
 pip install -e ".[dev]"
-cp .env.example .env        # 填 MIMO_API_KEY
+cp .env.example .env        # 填模型 API key
 
 cd web
 npm install

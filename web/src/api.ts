@@ -81,6 +81,7 @@ export type SessionDetail = {
     elapsed_ms?: number;
     ask: SessionMeta["pending_ask"];
     citations: Citation[];
+    stale_corpus?: boolean;
     reasoning?: string;
     process?: ProcessStep[];
     timings?: Record<string, number>;
@@ -97,7 +98,12 @@ export async function getSession(sessionId: string): Promise<SessionDetail> {
 }
 
 export async function cancelSession(sessionId: string): Promise<void> {
-  await fetch(`/api/sessions/${sessionId}/cancel`, { method: "POST" });
+  const response = await fetch(`/api/sessions/${sessionId}/cancel`, {
+    method: "POST",
+  });
+  if (!response.ok) {
+    throw new Error("停止请求失败了。");
+  }
 }
 
 export async function getSessionContext(
@@ -269,9 +275,10 @@ export async function readChapter(
   bookId: string,
   seq: number,
   line: number,
+  lineEnd?: number,
 ): Promise<{ text: string; title: string }> {
   const start = Math.max(1, line - 8);
-  const end = line + 12;
+  const end = Math.max(line + 12, (lineEnd ?? line) + 4);
   return readJson<{ text: string; title: string }>(
     await fetch(
       `/api/books/${bookId}/chapters/${seq}?start=${start}&end=${end}`,
