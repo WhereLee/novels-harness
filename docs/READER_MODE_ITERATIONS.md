@@ -603,6 +603,8 @@ Browser evidence:
   (7 lines), instead of the old 21-line window.
 - Old cancelled transcript is normalized to `（已停止）` on load and at the
   `get_session` API boundary; the stored preamble no longer reaches any client.
+  Browser check on an old `旧对话` session showed only `（已停止）` and
+  “这次已停止，可以重试。” — no “我先用 Wiki…” planning text.
 - API check on `125a75f71502`: `status=cancelled`, `answer="（已停止）"`,
   `observed_spans=null`, `stale_corpus=true`.
 
