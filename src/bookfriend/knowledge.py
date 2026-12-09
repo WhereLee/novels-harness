@@ -20,7 +20,6 @@ MAX_SOURCES = 12
 MAX_QUOTE_CHARS = 500
 MAX_PRIOR_CHARS = 800
 MAX_EVIDENCE_IDS = 100
-MAX_CHECKS = 20
 MAX_REASON_CHARS = 300
 MAX_PAGE_CHARS = 120
 MAX_CLAIM_CHARS = 800
@@ -739,7 +738,6 @@ class ProbeCase:
     book_id: str
     question: str
     kind: str = "real"
-    checks: list[str] = field(default_factory=list)
     expect: dict[str, Any] = field(default_factory=dict)
     holdout: bool = False
     status: str = "active"
@@ -751,7 +749,6 @@ class ProbeCase:
         self.book_id = _as_str(self.book_id)
         self.question = _clip(self.question, MAX_QUESTION_CHARS)
         self.kind = _as_str(self.kind) or "real"
-        self.checks = _as_str_list(self.checks, MAX_CHECKS)
         raw_expect = self.expect if isinstance(self.expect, dict) else {}
         expect: dict[str, Any] = {}
         includes = _as_str_list(raw_expect.get("must_include"), 20)
@@ -791,14 +788,12 @@ class ProbeCase:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "ProbeCase":
-        checks = data.get("checks")
         expect = data.get("expect")
         return cls(
             id=str(data.get("id", "")),
             book_id=str(data.get("book_id", "")),
             question=str(data.get("question", "")),
             kind=str(data.get("kind", "real")),
-            checks=checks if isinstance(checks, list) else [],
             expect=expect if isinstance(expect, dict) else {},
             holdout=bool(data.get("holdout", False)),
             status=str(data.get("status", "active")),

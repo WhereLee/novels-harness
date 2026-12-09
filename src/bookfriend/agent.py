@@ -14,6 +14,7 @@ from novel_harness.llm import make_client
 
 from .claims import ClaimChecker
 from .context import ContextBudget, TokenEstimator
+from .evidence import EvidenceSpan, spans_from_observation
 from .knowledge import KnowledgeStore
 from .memory import BookMemory
 from .profile import BookProfile
@@ -196,7 +197,11 @@ class BookFriendAgent:
         else:
             prompt = build_system_prompt(
                 self.book_title,
-                self.profile.summary() if self.profile else "",
+                (
+                    self.profile.summary(max_chars=4_000)
+                    if self.profile
+                    else ""
+                ),
             )
         if self.reading_prior:
             prompt += (
@@ -315,6 +320,7 @@ class BookFriendAgent:
         reasoning_parts: list[str] = []
         process_steps: list[dict[str, Any]] = []
         timings: dict[str, int] = {}
+        observed_spans: list[EvidenceSpan] = []
 
         def log(**fields: Any) -> None:
             event = {
@@ -467,6 +473,7 @@ class BookFriendAgent:
                 error,
                 history=history_prefix,
                 claim_check=claim_check,
+                observed_spans=observed_spans,
             )
             timings["total_ms"] = result.elapsed_ms
             result.reasoning = "".join(reasoning_parts)
@@ -732,11 +739,7 @@ class BookFriendAgent:
                             + "\n\n（这轮没回原文核对，"
                             "上面的细节先当待核。）"
                         )
-                    misses = (
-                        []
-                        if usage.web_calls
-                        else self._unverified_quotes(answer)
-                    )
+                    misses = self._unverified_quotes(answer, observed_spans)
                     if misses and not quote_retry:
                         quote_retry = True
                         last_content = ""
@@ -808,6 +811,9 @@ class BookFriendAgent:
                 )
                 tool_started = time.monotonic()
                 observation = tools.execute(call.name, args)
+                observed_spans.extend(
+                    spans_from_observation(call.name, args, observation)
+                )
                 if (
                     isinstance(observation, dict)
                     and isinstance(observation.get("ask"), dict)
@@ -935,7 +941,7 @@ class BookFriendAgent:
         if name == "stats":
             return "在数一数"
         if name == "book_memory":
-            return "在翻人物卡"
+            return "在翻章节卡"
         if name == "wiki_search":
             query = str(args.get("query", "")).strip()
             return f"在翻知识库“{query}”" if query else "在翻知识库"
@@ -1221,6 +1227,7 @@ class BookFriendAgent:
         *,
         history: list[dict[str, Any]] | None = None,
         claim_check: bool = False,
+        observed_spans: list[EvidenceSpan] | None = None,
     ) -> QuestionResult:
         if verify and answer and not _is_refusal(answer):
             trace.append(
@@ -1229,20 +1236,31 @@ class BookFriendAgent:
                     "event": "verify_start",
                 }
             )
-            verifier = AnswerVerifier(self.client, tools, usage)
-            verification = verifier.verify(question, answer)
-            corrected = str(verification.get("corrected_answer", "")).strip()
-            trace.append(
-                {
-                    "ts_ms": int((time.monotonic() - started) * 1000),
-                    "event": "verify_end",
-                    "issues": verification.get("issues", []),
-                    "corrected": bool(corrected and corrected != answer),
-                    "error": verification.get("error", ""),
-                }
-            )
-            if corrected and not _is_refusal(corrected):
-                answer = corrected
+            try:
+                verifier = AnswerVerifier(self.client, tools, usage)
+                verification = verifier.verify(question, answer)
+                corrected = str(
+                    verification.get("corrected_answer", "")
+                ).strip()
+                trace.append(
+                    {
+                        "ts_ms": int((time.monotonic() - started) * 1000),
+                        "event": "verify_end",
+                        "issues": verification.get("issues", []),
+                        "corrected": bool(corrected and corrected != answer),
+                        "error": verification.get("error", ""),
+                    }
+                )
+                if corrected and not _is_refusal(corrected):
+                    answer = corrected
+            except Exception as exc:  # noqa: BLE001 - verification is best-effort
+                trace.append(
+                    {
+                        "ts_ms": int((time.monotonic() - started) * 1000),
+                        "event": "verify_error",
+                        "error": f"{type(exc).__name__}: {exc}"[:300],
+                    }
+                )
         rewritten = self._strip_sycophantic_opener(answer)
         if rewritten != answer:
             trace.append(
@@ -1252,12 +1270,8 @@ class BookFriendAgent:
                 }
             )
             answer = rewritten
-        if (
-            answer
-            and not usage.web_calls
-            and getattr(self, "book", None) is not None
-        ):
-            misses = self._unverified_quotes(answer)
+        if answer and getattr(self, "book", None) is not None:
+            misses = self._unverified_quotes(answer, observed_spans)
             if misses:
                 trace.append(
                     {
@@ -1272,27 +1286,35 @@ class BookFriendAgent:
         if (
             claim_check
             and answer
-            and not usage.web_calls
             and getattr(self, "book", None) is not None
         ):
-            checker = ClaimChecker(
-                self.client,
-                self.book,
-                usage,
-                memory_root=getattr(self, "memory_root", None),
-            )
-            claims = checker.check(answer)
-            if claims:
+            try:
+                checker = ClaimChecker(
+                    self.client,
+                    self.book,
+                    usage,
+                    memory_root=getattr(self, "memory_root", None),
+                )
+                claims = checker.check(answer, max_claims=8)
+                if claims:
+                    trace.append(
+                        {
+                            "ts_ms": int((time.monotonic() - started) * 1000),
+                            "event": "claim_check",
+                            "results": claims,
+                        }
+                    )
+                    note = checker.format_note(claims)
+                    if note:
+                        answer = answer.rstrip() + note
+            except Exception as exc:  # noqa: BLE001 - claim check is best-effort
                 trace.append(
                     {
                         "ts_ms": int((time.monotonic() - started) * 1000),
-                        "event": "claim_check",
-                        "results": claims,
+                        "event": "claim_check_error",
+                        "error": f"{type(exc).__name__}: {exc}"[:300],
                     }
                 )
-                note = checker.format_note(claims)
-                if note:
-                    answer = answer.rstrip() + note
         result = self._result(question, answer, status, started, usage, trace, error)
         if history is not None:
             result.history = [
@@ -1570,6 +1592,15 @@ class BookFriendAgent:
     def _has_half_phrase(answer: str) -> bool:
         return bool(_HALF_PHRASE_RE.search(answer))
 
+    @classmethod
+    def extract_quote_candidates(cls, answer: str) -> list[str]:
+        out: list[str] = []
+        for match in _QUOTE_RE.finditer(answer):
+            quote = cls._quote_candidate(answer, match)
+            if quote and quote not in out:
+                out.append(quote)
+        return out
+
     @staticmethod
     def _has_citation(answer: str) -> bool:
         if re.search(r"第\s*\d+\s*章", answer):
@@ -1592,13 +1623,13 @@ class BookFriendAgent:
         allow_short_speech: bool = False,
     ) -> str | None:
         quote = match.group(1).strip()
-        if not quote or len(quote) > 120:
+        if not quote or len(quote) > 200:
             return None
         if quote[0] in "。，！？；：、…—":
             return None
         if "\n" in quote or "**" in quote or '"' in quote:
             return None
-        if quote.count("。") + quote.count("！") + quote.count("？") > 2:
+        if quote.count("。") + quote.count("！") + quote.count("？") > 3:
             return None
         if quote.count("：") > 2 or "——" in quote:
             return None
@@ -1649,11 +1680,25 @@ class BookFriendAgent:
     def _normalize_quote(text: str) -> str:
         return "".join(text.split()).translate(_QUOTE_MARKS)
 
-    def _unverified_quotes(self, answer: str) -> list[str]:
-        text = getattr(self, "_quote_corpus", None)
+    def _unverified_quotes(
+        self,
+        answer: str,
+        observed_spans: list[EvidenceSpan] | None = None,
+    ) -> list[str]:
+        text = getattr(self.book, "_normalized_full_text", None)
         if text is None:
             text = self._normalize_quote(self.book.full_text())
-            self._quote_corpus = text
+            setattr(self.book, "_normalized_full_text", text)
+        self._quote_corpus = text
+        observed_text = self._normalize_quote(
+            "".join(span.text for span in (observed_spans or []))
+        )
+
+        def contained(parts: list[str], haystack: str) -> bool:
+            return bool(haystack) and all(
+                self._normalize_quote(part) in haystack for part in parts
+            )
+
         misses: list[str] = []
         seen: set[str] = set()
         for match in _QUOTE_RE.finditer(answer):
@@ -1667,10 +1712,11 @@ class BookFriendAgent:
             ]
             if not parts:
                 parts = [quote]
-            if all(
-                self._normalize_quote(part) in text
-                for part in parts
-            ):
+            # A quote is verified when it appears in text the model actually
+            # read this turn.  If it only exists elsewhere in the book, it is
+            # "recalled": real, but not tool-grounded.  Keep it rather than
+            # deleting a correct quote; the UI/trace can show the difference.
+            if contained(parts, observed_text) or contained(parts, text):
                 continue
             seen.add(quote)
             misses.append(quote)

@@ -64,7 +64,6 @@ def make_probe(
         book_id="book-1",
         question=f"问题 {probe_id}",
         kind=kind,
-        checks=["citation"],
         holdout=holdout,
     )
 

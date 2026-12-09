@@ -31,7 +31,6 @@ from .probe_judge import ProbeJudge
 from .profile import load_profile
 
 MAX_CANDIDATES = 3
-MIN_SELECTION_PROBES = 1
 
 
 @dataclass
@@ -144,20 +143,17 @@ def _expect_configured(probe: ProbeCase) -> bool:
 
 
 def _citation_count(tool_trace: list[dict[str, Any]]) -> int:
-    count = 0
-    for item in tool_trace:
-        if not isinstance(item, dict):
-            continue
-        tool = item.get("tool")
-        if tool == "read_chapter":
-            count += 1
-        elif tool == "search_text":
-            observation = item.get("observation")
-            if isinstance(observation, dict):
-                hits = observation.get("hits")
-                if isinstance(hits, list):
-                    count += len(hits)
-    return count
+    """Count actually-read original spans.
+
+    Search hits are candidates, not citations.  Counting them lets a broad
+    search satisfy ``min_citations`` without the model reading any context.
+    """
+
+    return sum(
+        1
+        for item in tool_trace
+        if isinstance(item, dict) and item.get("tool") == "read_chapter"
+    )
 
 
 def _check_probe(probe: ProbeCase, result: Any) -> tuple[bool, str]:
@@ -560,7 +556,6 @@ def import_probes(
             book_id=book_id,
             question=question,
             kind=str(item.get("kind") or "real"),
-            checks=item.get("checks") if isinstance(item.get("checks"), list) else [],
             expect=item.get("expect") if isinstance(item.get("expect"), dict) else {},
             holdout=bool(item.get("holdout", False)),
         )

@@ -1,0 +1,10 @@
+Metadata-Version: 2.4
+Name: novel-harness
+Version: 0.2.0
+Summary: Book Friend: an evidence-grounded novel companion
+Requires-Python: >=3.10
+Requires-Dist: fastapi>=0.110
+Requires-Dist: uvicorn>=0.29
+Requires-Dist: python-multipart>=0.0.9
+Provides-Extra: dev
+Requires-Dist: pytest>=8; extra == "dev"

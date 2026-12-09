@@ -24,7 +24,7 @@ class BookMemory:
         data = json.loads(path.read_text(encoding="utf-8"))
         return data if isinstance(data, list) else []
 
-    def query(self, kind: str, query: str = "", limit: int = 50) -> dict[str, Any]:
+    def query(self, kind: str, query: str = "", limit: int = 40) -> dict[str, Any]:
         kind = kind.strip().lower()
         query = query.strip()
         limit = max(1, min(int(limit), 40))
@@ -58,7 +58,7 @@ class BookMemory:
             },
             "characters": [
                 {"name": item.get("name"), "aliases": item.get("aliases", [])}
-                for item in self.characters
+                for item in self.characters[:limit]
             ],
             "note": "先选 kind：chapters / characters / scenes。",
         }

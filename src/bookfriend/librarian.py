@@ -29,11 +29,13 @@ from .knowledge import (
     write_json_atomic,
 )
 from .library import BookRecord, Library
+from .session import SessionStore
 from .usage import Usage
 
 MAX_BATCH_ENTRIES = 12
 MAX_SOURCE_CHARS = 24_000
 MAX_OUTPUT_TOKENS = 6_000
+MAX_ANSWER_PROMPT_CHARS = 3_000
 MAX_WIKI_ITEMS = 20
 MAX_PRIOR_ITEMS = 3
 MAX_WARNINGS = 20
@@ -208,6 +210,7 @@ class LibrarianRunner:
         self.journal = JournalStore(record.knowledge_root / "journal.jsonl")
         self.knowledge = KnowledgeStore(record.knowledge_root)
         self.state_path = record.knowledge_root / "librarian.json"
+        self._session_turns: dict[str, list[dict[str, Any]]] = {}
 
     def _load_state(self) -> dict[str, Any]:
         if not self.state_path.is_file():
@@ -267,10 +270,11 @@ class LibrarianRunner:
     def _build_sources(
         self,
         entries: list[JournalEntry],
-    ) -> tuple[list[SourceContext], dict[str, list[str]]]:
+    ) -> tuple[list[SourceContext], dict[str, list[str]], set[str]]:
         sources: list[SourceContext] = []
         by_key: dict[tuple[int, int, int], str] = {}
         entry_sources: dict[str, list[str]] = {}
+        starved: set[str] = set()
         total_chars = 0
         budget_hit = False
         for entry in entries:
@@ -335,7 +339,32 @@ class LibrarianRunner:
                     ids.append(source_id)
             if ids:
                 entry_sources[entry.id] = ids
-        return sources, entry_sources
+            elif entry.citations and budget_hit:
+                # This entry had citations but the source budget was exhausted
+                # before even one span could be kept.  Reprocess it next run
+                # instead of advancing the cursor past it.
+                starved.add(entry.id)
+        return sources, entry_sources, starved
+
+    def _answer_for(self, entry: JournalEntry) -> str:
+        if not entry.answer_truncated:
+            return entry.answer_excerpt
+        turns = self._session_turns.get(entry.session_id)
+        if turns is None:
+            path = self.record.sessions_dir / f"{entry.session_id}.jsonl"
+            if not path.is_file():
+                self._session_turns[entry.session_id] = []
+                return entry.answer_excerpt
+            try:
+                turns = SessionStore(path).turns()
+            except OSError:
+                turns = []
+            self._session_turns[entry.session_id] = turns
+        index = max(0, int(entry.turn) - 1)
+        if index >= len(turns):
+            return entry.answer_excerpt
+        answer = str(turns[index].get("answer", "") or "")
+        return answer or entry.answer_excerpt
 
     def _build_messages(
         self,
@@ -351,8 +380,12 @@ class LibrarianRunner:
                 f"turn={entry.turn} status={entry.status}"
             )
             lines.append(f"问：{_clip(entry.question, 800)}")
-            if entry.answer_excerpt:
-                lines.append(f"答：{_clip(entry.answer_excerpt, 400)}")
+            answer = self._answer_for(entry)
+            if answer:
+                clipped = _clip(answer, MAX_ANSWER_PROMPT_CHARS)
+                if len(answer) > MAX_ANSWER_PROMPT_CHARS:
+                    clipped += "…[完整回答见会话]"
+                lines.append(f"答：{clipped}")
             lines.append(
                 "来源：" + (", ".join(source_ids) if source_ids else "无")
             )
@@ -759,6 +792,17 @@ class LibrarianRunner:
                 getattr(self.record, "corpus_fingerprint", "") or ""
             )
             if current_fingerprint:
+                unknown_ids = {
+                    entry.id
+                    for entry in eligible
+                    if not entry.corpus_fingerprint
+                }
+                if unknown_ids:
+                    _append_warning(
+                        result.warnings,
+                        f"{len(unknown_ids)} 条 Journal 没有语料指纹，"
+                        "按旧数据继续；如语料已替换请先重建",
+                    )
                 stale_ids = {
                     entry.id
                     for entry in eligible
@@ -784,18 +828,54 @@ class LibrarianRunner:
                     last_journal_id=batch[-1].id,
                 )
                 return result
-            sources, entry_sources = self._build_sources(eligible)
+            sources, entry_sources, starved = self._build_sources(eligible)
+            selected_batch = batch
+            if starved:
+                first_starved = next(
+                    (
+                        index
+                        for index, entry in enumerate(batch)
+                        if entry.id in starved
+                    ),
+                    None,
+                )
+                if first_starved == 0:
+                    result.status = "noop"
+                    result.warnings.append(
+                        "原文来源预算不足，未推进 Journal 游标；下次重试"
+                    )
+                    self._save_state(state, result, advance=False)
+                    return result
+                if first_starved is not None:
+                    selected_batch = batch[:first_starved]
+                    result.remaining_entries = max(
+                        0, len(new_entries) - len(selected_batch)
+                    )
+                    _append_warning(
+                        result.warnings,
+                        f"{len(starved)} 条 Journal 来源预算不足，"
+                        "已保留给下一次整理",
+                    )
+            selected_ids = {entry.id for entry in selected_batch}
+            selected_eligible = [
+                entry for entry in eligible if entry.id in selected_ids
+            ]
+            result.processed_entries = len(selected_batch)
             if not sources:
                 result.status = "noop"
                 result.warnings.append("这一批 Journal 没有可用的原文引用")
                 self._save_state(
                     state,
                     result,
-                    advance=True,
-                    last_journal_id=batch[-1].id,
+                    advance=bool(selected_batch),
+                    last_journal_id=(
+                        selected_batch[-1].id if selected_batch else ""
+                    ),
                 )
                 return result
-            messages = self._build_messages(eligible, sources, entry_sources)
+            messages = self._build_messages(
+                selected_eligible, sources, entry_sources
+            )
             if dry_run:
                 result.status = "dry_run"
                 result.prompt = "\n\n".join(
@@ -813,8 +893,10 @@ class LibrarianRunner:
             self._save_state(
                 state,
                 result,
-                advance=True,
-                last_journal_id=batch[-1].id,
+                advance=bool(selected_batch),
+                last_journal_id=(
+                    selected_batch[-1].id if selected_batch else ""
+                ),
             )
             return result
         except Exception as exc:  # noqa: BLE001 - CLI needs a readable failure

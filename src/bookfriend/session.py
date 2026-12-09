@@ -16,11 +16,21 @@ class SessionStore:
     def __init__(self, path: Path):
         self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)
+        self._records_cache: list[dict[str, Any]] | None = None
+        self._records_stamp: tuple[int, int] | None = None
+
+    def _stamp(self) -> tuple[int, int] | None:
+        try:
+            stat = self.path.stat()
+        except OSError:
+            return None
+        return (stat.st_size, stat.st_mtime_ns)
 
     def _append_record(self, record: dict[str, Any]) -> None:
         with self.path.open("a", encoding="utf-8", newline="") as fh:
             fh.write(json.dumps(record, ensure_ascii=False) + "\n")
             fh.flush()
+        self._records_cache = None
 
     def append(
         self,
@@ -67,7 +77,12 @@ class SessionStore:
         return record
 
     def records(self) -> list[dict[str, Any]]:
+        stamp = self._stamp()
+        if self._records_cache is not None and self._records_stamp == stamp:
+            return list(self._records_cache)
         if not self.path.is_file():
+            self._records_cache = []
+            self._records_stamp = stamp
             return []
         out: list[dict[str, Any]] = []
         for line in self.path.read_text(encoding="utf-8").splitlines():
@@ -77,7 +92,9 @@ class SessionStore:
                 continue
             if isinstance(record, dict):
                 out.append(record)
-        return out
+        self._records_cache = out
+        self._records_stamp = stamp
+        return list(out)
 
     def turns(self) -> list[dict[str, Any]]:
         return [

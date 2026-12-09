@@ -5,8 +5,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_DATA_ROOT = PROJECT_ROOT / "data" / "novels"
-DEFAULT_RUNS_ROOT = PROJECT_ROOT / "runs"
 
 
 def _load_dotenv(path: Path) -> None:
@@ -25,11 +23,6 @@ def load_env() -> None:
     _load_dotenv(PROJECT_ROOT / ".env")
     _load_dotenv(Path.cwd() / ".env.deepseek")
     _load_dotenv(PROJECT_ROOT / ".env.deepseek")
-
-
-def get_data_root() -> Path:
-    raw = os.environ.get("NOVEL_DATA_ROOT", "").strip()
-    return Path(raw).expanduser() if raw else DEFAULT_DATA_ROOT
 
 
 @dataclass(frozen=True)

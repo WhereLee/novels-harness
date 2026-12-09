@@ -1,0 +1,2 @@
+[console_scripts]
+bookfriend = bookfriend.__main__:main

@@ -8,13 +8,16 @@ from fastapi.testclient import TestClient
 
 from bookfriend.agent import QuestionResult
 from bookfriend.context import ContextBudget
+from bookfriend.journal import JournalStore
 from bookfriend.knowledge import (
     KnowledgeStore,
     PriorVersion,
     ProbeCase,
     WikiEntry,
 )
-from bookfriend.library import Library
+from bookfriend.library import BookRecord, Library
+from bookfriend.session import SessionStore
+from bookfriend.sessions import SessionMeta
 from bookfriend import server
 
 
@@ -42,6 +45,104 @@ def upload_book(client: TestClient) -> dict[str, Any]:
     )
     assert response.status_code == 200, response.text
     return response.json()
+
+
+def test_book_cache_reuses_one_reader_per_fingerprint(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    book = upload_book(client)
+    record = server.library.get(book["id"])
+    assert record is not None
+
+    first = server._book_for(record)
+    second = server._book_for(record)
+
+    assert first is second
+
+
+def test_citations_mark_spans_that_the_answer_actually_quotes() -> None:
+    trace = [
+        {
+            "tool": "read_chapter",
+            "args": {"chapter": 1, "start": 1},
+            "observation": {
+                "chapter": 1,
+                "start": 1,
+                "end": 3,
+                "title": "第一章",
+                "text": "他早已自恨当年太过心急躁怒，重罚了四名无辜的弟子。",
+            },
+        },
+        {
+            "tool": "search_text",
+            "args": {"pattern": "无关"},
+            "observation": {
+                "hits": [
+                    {
+                        "chapter": 1,
+                        "line": 9,
+                        "title": "第一章",
+                        "text": "这是一条搜索命中，但没有被回答引用。",
+                    }
+                ]
+            },
+        },
+    ]
+
+    citations = server._citations_from_trace(
+        None,  # type: ignore[arg-type]
+        trace,
+        "原文说“他早已自恨当年太过心急躁怒”。",
+    )
+
+    by_chapter = {(item["chapter"], item["line"]): item for item in citations}
+    assert by_chapter[(1, 1)]["kind"] == "quoted"
+    assert by_chapter[(1, 9)]["kind"] == "search"
+
+
+def test_backfill_uses_the_session_corpus_fingerprint(tmp_path: Path) -> None:
+    root = tmp_path / "book-1"
+    root.mkdir()
+    record = BookRecord(
+        id="book-1",
+        title="测试书",
+        status="ready",
+        corpus_fingerprint="current",
+    ).bind(root)
+    meta = SessionMeta(
+        id="session-1",
+        book_id="book-1",
+        corpus_fingerprint="old",
+    )
+    store = SessionStore(record.sessions_dir / "session-1.jsonl")
+    store.append(
+        QuestionResult(
+            question="张三在哪？",
+            answer="房间里。",
+            status="ok",
+            elapsed_ms=1,
+            usage={},
+            tool_trace=[
+                {
+                    "tool": "read_chapter",
+                    "args": {"chapter": 1, "start": 1},
+                    "observation": {
+                        "chapter": 1,
+                        "start": 1,
+                        "end": 2,
+                        "text": "张三走进房间。",
+                    },
+                }
+            ],
+        )
+    )
+
+    server._backfill_journal(record, meta, store)
+
+    entries = JournalStore(record.knowledge_root / "journal.jsonl").entries()
+    assert entries[0].corpus_fingerprint == "old"
 
 
 def test_health_reports_setup_state(

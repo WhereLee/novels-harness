@@ -57,6 +57,7 @@ class AnswerVerifier:
         ]
         tool_calls = 0
         for step in range(1, max_steps + 1):
+            self._compact_messages(messages)
             response = self.client.chat(
                 messages,
                 tools=VERIFY_TOOLS,
@@ -90,6 +91,8 @@ class AnswerVerifier:
                         observation = self.tools.execute(
                             call.name, parse_tool_arguments(call.arguments)
                         )
+                        self.usage.tool_calls += 1
+                    observation = self._compact_observation(observation)
                     messages.append(
                         {
                             "role": "tool",
@@ -144,6 +147,66 @@ class AnswerVerifier:
                 "raw": response.content[:4000],
             }
         return {"corrected_answer": answer, "issues": [], "error": "max_steps"}
+
+    @classmethod
+    def _compact_observation(
+        cls,
+        observation: Any,
+        *,
+        text_limit: int = 8_000,
+        list_limit: int = 24,
+    ) -> Any:
+        if isinstance(observation, str):
+            return (
+                observation
+                if len(observation) <= text_limit
+                else observation[:text_limit] + "...[校对观察已压缩]"
+            )
+        if isinstance(observation, list):
+            return [
+                cls._compact_observation(
+                    item, text_limit=text_limit, list_limit=list_limit
+                )
+                for item in observation[:list_limit]
+            ]
+        if isinstance(observation, dict):
+            return {
+                key: cls._compact_observation(
+                    value, text_limit=text_limit, list_limit=list_limit
+                )
+                for key, value in observation.items()
+            }
+        return observation
+
+    @staticmethod
+    def _compact_messages(
+        messages: list[dict[str, Any]],
+        *,
+        max_chars: int = 180_000,
+        keep_last: int = 4,
+    ) -> None:
+        indices = [
+            index
+            for index, message in enumerate(messages)
+            if message.get("role") == "tool"
+        ]
+        total = sum(
+            len(messages[index].get("content") or "") for index in indices
+        )
+        if total <= max_chars:
+            return
+        protected = set(indices[-keep_last:])
+        for index in indices:
+            if total <= max_chars:
+                break
+            if index in protected:
+                continue
+            content = messages[index].get("content")
+            if not isinstance(content, str) or len(content) <= 2_000:
+                continue
+            new_content = content[:2_000] + "...[旧校对观察已压缩]"
+            total -= len(content) - len(new_content)
+            messages[index]["content"] = new_content
 
     @staticmethod
     def _parse(content: str) -> dict[str, Any] | None:

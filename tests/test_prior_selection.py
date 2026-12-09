@@ -12,7 +12,7 @@ from bookfriend.knowledge import (
     ProbeCase,
 )
 from bookfriend.library import BookRecord
-from bookfriend.prior_selection import PriorSelectionRunner
+from bookfriend.prior_selection import PriorSelectionRunner, _citation_count
 from novel_harness.book import Book
 
 
@@ -158,6 +158,28 @@ def setup(
         return FakeAgent(prior_id, holdout_fail=holdout_fail)
 
     return record, PriorSelectionRunner(record, factory), calls
+
+
+def test_search_hits_do_not_count_as_citations() -> None:
+    trace = [
+        {
+            "tool": "search_text",
+            "args": {"pattern": "一阳指"},
+            "observation": {
+                "hits": [
+                    {"chapter": 1, "line": 1},
+                    {"chapter": 1, "line": 2},
+                ]
+            },
+        },
+        {
+            "tool": "read_chapter",
+            "args": {"chapter": 1, "start": 1},
+            "observation": {"chapter": 1, "text": "原文"},
+        },
+    ]
+
+    assert _citation_count(trace) == 1
 
 
 def test_selection_promotes_improved_prior(tmp_path: Path) -> None:

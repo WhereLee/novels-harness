@@ -53,6 +53,38 @@ def test_append_and_read(tmp_path: Path) -> None:
     assert store.entries(session_id="session-1") == [entries[0]]
 
 
+def test_quoted_citation_survives_the_twelve_citation_cap(
+    tmp_path: Path,
+) -> None:
+    citations = [
+        {
+            "chapter": index,
+            "line": 1,
+            "title": f"第{index}章",
+            "text": "搜索命中",
+            "kind": "search",
+        }
+        for index in range(1, 13)
+    ]
+    citations.append(
+        {
+            "chapter": 99,
+            "line": 1,
+            "title": "第99章",
+            "text": "回答真正引用的原文",
+            "kind": "quoted",
+        }
+    )
+    store = JournalStore(tmp_path / "journal.jsonl")
+    store.append(make_entry(1, citations=citations))
+
+    stored = store.entries()[0].citations
+
+    assert len(stored) == 12
+    assert stored[0]["chapter"] == 99
+    assert stored[0]["kind"] == "quoted"
+
+
 def test_duplicate_id_is_idempotent(tmp_path: Path) -> None:
     store = JournalStore(tmp_path / "journal.jsonl")
     entry = make_entry(1)

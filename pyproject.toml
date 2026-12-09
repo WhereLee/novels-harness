@@ -1,7 +1,7 @@
 [project]
 name = "novel-harness"
-version = "0.1.0"
-description = "Evidence-grounded novel QA harness for model comparison"
+version = "0.2.0"
+description = "Book Friend: an evidence-grounded novel companion"
 requires-python = ">=3.10"
 dependencies = [
     "fastapi>=0.110",
@@ -11,6 +11,9 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+
+[project.scripts]
+bookfriend = "bookfriend.__main__:main"
 
 [build-system]
 requires = ["setuptools>=68"]

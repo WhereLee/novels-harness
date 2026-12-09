@@ -21,7 +21,7 @@ def test_context_budget_defaults() -> None:
     assert budget.compact_at_tokens == 520_000
     assert budget.keep_recent_tokens == 120_000
     assert budget.tool_result_tokens == 120_000
-    assert budget.compaction_summary_tokens == 12_000
+    assert budget.compaction_summary_tokens == 2_000
 
 
 def test_context_budget_reads_env_with_k_suffix(monkeypatch: Any) -> None:

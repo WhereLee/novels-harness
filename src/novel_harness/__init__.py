@@ -1,3 +1,3 @@
-"""A small, provider-agnostic harness for evidence-grounded novel QA experiments."""
+"""Shared corpus and provider adapters for Book Friend."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

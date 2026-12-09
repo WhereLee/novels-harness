@@ -63,9 +63,9 @@ class BookProfile:
         if self.overlay:
             lines.append("阅读提示：" + self.overlay.strip())
         text = "\n".join(lines)
-        if max_chars is None:
+        if max_chars is None or len(text) <= max_chars:
             return text
-        return text[:max_chars]
+        return text[: max(0, max_chars - 1)] + "…"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -209,12 +209,12 @@ def _sample_text(book: Book) -> str:
     chapters = book.chapters()
     if not chapters:
         return ""
-    max_chars = int(os.environ.get("BOOKFRIEND_PROFILE_SAMPLE_CHARS", "80000"))
+    max_chars = int(os.environ.get("BOOKFRIEND_PROFILE_SAMPLE_CHARS", "40000"))
     lines_per_chapter = int(
-        os.environ.get("BOOKFRIEND_PROFILE_LINES_PER_CHAPTER", "80")
+        os.environ.get("BOOKFRIEND_PROFILE_LINES_PER_CHAPTER", "60")
     )
     max_chapters = int(
-        os.environ.get("BOOKFRIEND_PROFILE_MAX_CHAPTERS", "0")
+        os.environ.get("BOOKFRIEND_PROFILE_MAX_CHAPTERS", "24")
     )
     if max_chapters <= 0 or max_chapters > len(chapters):
         max_chapters = len(chapters)
@@ -264,11 +264,11 @@ def _strings(value: Any, limit: int | None = None) -> list[str]:
     return out if limit is None else out[:limit]
 
 
-def _cast(value: Any) -> list[dict[str, Any]]:
+def _cast(value: Any, limit: int = 40) -> list[dict[str, Any]]:
     if not isinstance(value, list):
         return []
     out: list[dict[str, Any]] = []
-    for item in value:
+    for item in value[:limit]:
         if not isinstance(item, dict):
             continue
         name = str(item.get("name", "")).strip()
@@ -515,10 +515,10 @@ def build_profile(
         genre=str(data.get("genre", "")).strip(),
         narrative_style=str(data.get("narrative_style", "")).strip(),
         cast=_cast(data.get("cast", [])),
-        terms=_strings(data.get("terms", [])),
-        themes=_strings(data.get("themes", [])),
-        boundaries=_strings(data.get("boundaries", [])),
-        angles=_strings(data.get("angles", [])),
+        terms=_strings(data.get("terms", []), 40),
+        themes=_strings(data.get("themes", []), 40),
+        boundaries=_strings(data.get("boundaries", []), 40),
+        angles=_strings(data.get("angles", []), 40),
         overlay=str(data.get("overlay", "")).strip(),
         confidence=str(data.get("confidence", "low")).strip() or "low",
     )

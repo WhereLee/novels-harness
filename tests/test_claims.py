@@ -123,7 +123,7 @@ def test_finalize_adds_claim_note(monkeypatch: Any) -> None:
         def __init__(self, *args: Any, **kwargs: Any):
             pass
 
-        def check(self, answer: str) -> list[dict[str, Any]]:
+        def check(self, answer: str, **kwargs: Any) -> list[dict[str, Any]]:
             return [
                 {
                     "claim": "郭靖在襄阳守城",

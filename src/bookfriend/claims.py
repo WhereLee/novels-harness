@@ -227,16 +227,25 @@ class ClaimChecker:
             "chapter": claim.get("chapter"),
             "snippets": snippets,
         }
-        response = self.client.chat(
-            [
-                {"role": "system", "content": _CLAIM_PROMPT},
-                {
-                    "role": "user",
-                    "content": json.dumps(payload, ensure_ascii=False),
-                },
-            ],
-            temperature=0.0,
-        )
+        try:
+            response = self.client.chat(
+                [
+                    {"role": "system", "content": _CLAIM_PROMPT},
+                    {
+                        "role": "user",
+                        "content": json.dumps(payload, ensure_ascii=False),
+                    },
+                ],
+                temperature=0.0,
+            )
+        except Exception as exc:  # noqa: BLE001 - claim check is best-effort
+            return {
+                "claim": claim["text"],
+                "chapter": claim.get("chapter"),
+                "status": "unverified",
+                "correction": "",
+                "evidence": f"judge 调用失败：{type(exc).__name__}: {exc}"[:300],
+            }
         self.usage.add(response)
         data = self._parse(response.content)
         status = str(data.get("status", "")).lower() if data else ""

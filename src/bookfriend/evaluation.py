@@ -62,8 +62,25 @@ def _now() -> str:
 
 
 def _probe_set_hash(probes: list[Any]) -> str:
-    ids = sorted(str(getattr(probe, "id", "")) for probe in probes)
-    return hashlib.sha1("\x1f".join(ids).encode("utf-8")).hexdigest()[:16]
+    payload = [
+        {
+            "id": str(getattr(probe, "id", "")),
+            "question": str(getattr(probe, "question", "")),
+            "expect": getattr(probe, "expect", {}),
+            "holdout": bool(getattr(probe, "holdout", False)),
+            "kind": str(getattr(probe, "kind", "")),
+        }
+        for probe in sorted(
+            probes,
+            key=lambda item: str(getattr(item, "id", "")),
+        )
+    ]
+    encoded = json.dumps(
+        payload,
+        ensure_ascii=False,
+        sort_keys=True,
+    )
+    return hashlib.sha1(encoded.encode("utf-8")).hexdigest()[:16]
 
 
 def _load_previous(path: Path) -> dict[str, Any] | None:

@@ -4,9 +4,11 @@ import json
 from pathlib import Path
 from typing import Any
 
+from bookfriend.agent import QuestionResult
 from bookfriend.journal import JournalEntry, JournalStore
 from bookfriend.librarian import LibrarianRunner
 from bookfriend.library import BookRecord
+from bookfriend.session import SessionStore
 from novel_harness.book import Book
 from novel_harness.llm import LLMResponse
 
@@ -149,6 +151,107 @@ def make_runner(
         max_entries=max_entries,
     )
     return runner, record
+
+
+def test_build_sources_marks_entries_starved_by_budget(tmp_path: Path) -> None:
+    record = make_record(tmp_path)
+    second = record.raw_root / "002_第二章.txt"
+    second.write_text("第二章 其他\n郭靖离开了桃花岛。\n", encoding="utf-8")
+    manifest_path = record.raw_root / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["sections"].append(
+        {
+            "seq": 2,
+            "kind": "chapter",
+            "title": "第二章",
+            "file": second.name,
+            "chars": 20,
+        }
+    )
+    manifest_path.write_text(
+        json.dumps(manifest, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    runner = LibrarianRunner(
+        record.book(tmp_path),
+        record,
+        None,
+    )
+    runner.max_source_chars = 10
+    entries = [
+        JournalEntry(
+            id=f"session-1:{turn}",
+            book_id=record.id,
+            session_id="session-1",
+            turn=turn,
+            status="ok",
+            question="问题",
+            citations=[
+                {
+                    "chapter": chapter,
+                    "line": 1,
+                    "title": "第一章",
+                    "text": "一灯大师用一阳指替黄蓉疗伤。",
+                }
+            ],
+        )
+        for turn, chapter in ((1, 1), (2, 2))
+    ]
+
+    sources, entry_sources, starved = runner._build_sources(entries)
+
+    assert sources
+    assert entry_sources[entries[0].id]
+    assert entries[1].id in starved
+
+
+def test_librarian_reads_truncated_answer_from_session(tmp_path: Path) -> None:
+    record = make_record(tmp_path)
+    full_answer = "结论在最后。" + "铺垫。" * 600 + "这是完整回答的结尾。"
+    SessionStore(record.sessions_dir / "session-1.jsonl").append(
+        QuestionResult(
+            question="一灯用什么功夫？",
+            answer=full_answer,
+            status="ok",
+            elapsed_ms=1,
+            usage={},
+        )
+    )
+    store = JournalStore(record.knowledge_root / "journal.jsonl")
+    store.append(
+        JournalEntry(
+            id="session-1:1",
+            book_id=record.id,
+            session_id="session-1",
+            turn=1,
+            status="ok",
+            question="一灯用什么功夫？",
+            answer_excerpt=full_answer,
+            citations=[
+                {
+                    "chapter": 1,
+                    "line": 2,
+                    "title": "第一章",
+                    "text": "一灯大师用一阳指替黄蓉疗伤。",
+                }
+            ],
+        )
+    )
+    entry = store.entries()[0]
+    assert entry.answer_truncated is True
+
+    runner = LibrarianRunner(
+        record.book(tmp_path),
+        record,
+        None,
+    )
+    messages = runner._build_messages(
+        [entry],
+        [],
+        {},
+    )
+
+    assert "完整回答的结尾" in messages[1]["content"]
 
 
 def test_librarian_creates_candidates_and_advances_cursor(
@@ -343,6 +446,63 @@ def test_librarian_verifier_can_correct_claim(tmp_path: Path) -> None:
     assert result.status == "ok"
     assert result.wiki_created == 1
     assert runner.knowledge.wiki.entries()[0].claim == "段皇爷得王重阳传授先天功"
+
+
+def test_librarian_does_not_advance_past_a_starved_entry(
+    tmp_path: Path,
+) -> None:
+    client = FakeClient([valid_payload(), valid_verification()])
+    runner, record = make_runner(tmp_path, client, max_entries=2)
+    second = record.raw_root / "002_第二章.txt"
+    second.write_text("第二章 其他\n郭靖离开了桃花岛。\n", encoding="utf-8")
+    manifest_path = record.raw_root / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["sections"].append(
+        {
+            "seq": 2,
+            "kind": "chapter",
+            "title": "第二章",
+            "file": second.name,
+            "chars": 20,
+        }
+    )
+    manifest_path.write_text(
+        json.dumps(manifest, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    runner.book = Book(tmp_path, "book-1", title="测试书")
+    runner.max_source_chars = 10
+    journal = JournalStore(record.knowledge_root / "journal.jsonl")
+    for turn, chapter in ((1, 1), (2, 2)):
+        journal.append(
+            JournalEntry(
+                id=f"session-1:{turn}",
+                book_id=record.id,
+                session_id="session-1",
+                turn=turn,
+                status="ok",
+                question=f"问题 {turn}",
+                citations=[
+                    {
+                        "chapter": chapter,
+                        "line": 1,
+                        "title": "章节",
+                        "text": "一灯大师用一阳指替黄蓉疗伤。",
+                    }
+                ],
+            )
+        )
+
+    result = runner.run(max_entries=2)
+
+    state = json.loads(
+        (record.knowledge_root / "librarian.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert result.status == "ok"
+    assert state["last_journal_id"] == "session-1:1"
+    assert any("来源预算不足" in warning for warning in result.warnings)
 
 
 def test_librarian_processes_batches_and_keeps_remaining(tmp_path: Path) -> None:

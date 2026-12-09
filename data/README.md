@@ -1,13 +1,22 @@
 # Data
 
-Place split novels here:
+The product library lives here:
 
-```
-data/novels/<book>/raw/manifest.json
-data/novels/<book>/raw/000_前置.txt
-data/novels/<book>/raw/001_....txt
-...
+```text
+data/library/<book_id>/
+  book.json
+  raw/manifest.json
+  raw/001_....txt
+  profile.json
+  memory/chapter_map.json
+  sessions/<id>.jsonl
+  knowledge/journal.jsonl
+  knowledge/wiki.jsonl
+  knowledge/priors.jsonl
+  knowledge/probes.jsonl
+  knowledge/knowledge.db
 ```
 
-Or point `NOVEL_DATA_ROOT` in `.env` at another directory. The corpus is not
-committed to this repository.
+`data/library/` is intentionally ignored by git. Upload a book through the web
+UI or call `POST /api/books`; do not hand-edit the corpus unless you also plan
+to invalidate the stored citations.

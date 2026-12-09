@@ -62,8 +62,7 @@ def _normalize_citations(
 ) -> list[dict[str, Any]]:
     if not isinstance(citations, (list, tuple)):
         return []
-    out: list[dict[str, Any]] = []
-    seen: set[tuple[int, int]] = set()
+    by_key: dict[tuple[int, int], dict[str, Any]] = {}
     for item in citations:
         if not isinstance(item, dict):
             continue
@@ -75,20 +74,32 @@ def _normalize_citations(
         if chapter <= 0 or line <= 0:
             continue
         key = (chapter, line)
-        if key in seen:
-            continue
-        seen.add(key)
-        out.append(
-            {
-                "chapter": chapter,
-                "line": line,
-                "title": _clip(item.get("title", ""), MAX_CITATION_TITLE_CHARS),
-                "text": _clip(item.get("text", ""), MAX_CITATION_TEXT_CHARS),
-            }
-        )
-        if len(out) >= MAX_CITATIONS:
-            break
-    return out
+        normalized = {
+            "chapter": chapter,
+            "line": line,
+            "title": _clip(item.get("title", ""), MAX_CITATION_TITLE_CHARS),
+            "text": _clip(item.get("text", ""), MAX_CITATION_TEXT_CHARS),
+            "kind": str(item.get("kind") or "observed"),
+            "quote_hash": str(item.get("quote_hash") or ""),
+        }
+        current = by_key.get(key)
+        if current is None or (
+            normalized["kind"] == "quoted"
+            and current.get("kind") != "quoted"
+        ):
+            by_key[key] = normalized
+    # Quoted spans are the answer's actual evidence; keep them before the
+    # twelve-citation cap pushes them out with search hits.
+    ordered = sorted(
+        by_key.values(),
+        key=lambda item: (
+            0 if item["kind"] == "quoted" else 1,
+            0 if item["kind"] == "read" else 1,
+            item["chapter"],
+            item["line"],
+        ),
+    )
+    return ordered[:MAX_CITATIONS]
 
 
 def _normalize_tools(tool_names: list[str] | None) -> list[str]:
@@ -123,6 +134,8 @@ class JournalEntry:
     citations: list[dict[str, Any]] = field(default_factory=list)
     created_at: str = field(default_factory=_now)
     corpus_fingerprint: str = ""
+    answer_chars: int = 0
+    answer_truncated: bool = False
 
     def __post_init__(self) -> None:
         self.id = self.id.strip() or f"{self.session_id}:{self.turn}"
@@ -130,7 +143,13 @@ class JournalEntry:
         self.session_id = str(self.session_id).strip()
         self.status = str(self.status or "ok").strip()
         self.question = _clip(self.question, MAX_QUESTION_CHARS)
-        self.answer_excerpt = _clip(self.answer_excerpt, MAX_ANSWER_CHARS)
+        raw_answer = str(self.answer_excerpt or "")
+        if not self.answer_chars:
+            self.answer_chars = len(raw_answer)
+        self.answer_truncated = bool(
+            self.answer_truncated or len(raw_answer) >= MAX_ANSWER_CHARS
+        )
+        self.answer_excerpt = _clip(raw_answer, MAX_ANSWER_CHARS)
         self.error = _clip(self.error, MAX_ERROR_CHARS)
         self.tool_names = _normalize_tools(self.tool_names)
         self.citations = _normalize_citations(self.citations)
@@ -157,6 +176,8 @@ class JournalEntry:
             citations=raw_citations if isinstance(raw_citations, list) else [],
             created_at=str(data.get("created_at", "")),
             corpus_fingerprint=str(data.get("corpus_fingerprint", "")),
+            answer_chars=int(data.get("answer_chars", 0) or 0),
+            answer_truncated=bool(data.get("answer_truncated", False)),
         )
 
 

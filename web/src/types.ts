@@ -202,6 +202,8 @@ export type Citation = {
   title: string;
   line: number;
   text: string;
+  kind?: string;
+  quote_hash?: string;
 };
 
 export type ProcessStep = {

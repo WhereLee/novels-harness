@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from bookfriend.agent import QuestionResult
-from bookfriend.evaluation import EvalRunner
+from bookfriend.evaluation import EvalRunner, _probe_set_hash
 from bookfriend.knowledge import KnowledgeStore, PriorVersion, ProbeCase
 from bookfriend.library import BookRecord
 
@@ -99,6 +99,23 @@ def prepare(tmp_path: Path, *, holdout: bool = False) -> BookRecord:
             )
         )
     return record
+
+
+def test_probe_set_hash_changes_when_probe_content_changes() -> None:
+    first = ProbeCase(
+        id="p1",
+        book_id="book-1",
+        question="一灯用什么功夫？",
+        expect={"must_include": ["一阳指"]},
+    )
+    second = ProbeCase(
+        id="p1",
+        book_id="book-1",
+        question="一灯用什么功夫？",
+        expect={"must_include": ["先天功"]},
+    )
+
+    assert _probe_set_hash([first]) != _probe_set_hash([second])
 
 
 def test_eval_passes_with_good_agent(tmp_path: Path) -> None:

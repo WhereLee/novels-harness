@@ -25,6 +25,7 @@ class SessionMeta:
     pending_ask: dict[str, Any] | None = None
     message_count: int = 0
     prior_id: str = ""
+    corpus_fingerprint: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -40,6 +41,7 @@ class SessionMeta:
             "pending_ask",
             "message_count",
             "prior_id",
+            "corpus_fingerprint",
         }
         return cls(**{key: value for key, value in data.items() if key in allowed})
 
@@ -62,6 +64,7 @@ class SessionManager:
             id=session_id,
             book_id=self.record.id,
             title=title.strip() or "新对话",
+            corpus_fingerprint=self.record.corpus_fingerprint,
         )
         self.save(meta)
         return meta

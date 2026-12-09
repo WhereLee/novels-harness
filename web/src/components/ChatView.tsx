@@ -31,13 +31,15 @@ function newId(prefix: string): string {
 
 function uniqueCitations(citations: Citation[] | undefined): Citation[] {
   if (!citations?.length) return [];
-  const seen = new Set<string>();
-  return citations.filter((citation) => {
+  const byLine = new Map<string, Citation>();
+  for (const citation of citations) {
     const key = `${citation.chapter}:${citation.line}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+    const current = byLine.get(key);
+    if (!current || (citation.kind === "quoted" && current.kind !== "quoted")) {
+      byLine.set(key, citation);
+    }
+  }
+  return [...byLine.values()];
 }
 
 function formatTokens(value?: number): string {
@@ -230,6 +232,7 @@ const MessageRow = memo(function MessageRow({
     );
   }
   const citations = uniqueCitations(message.citations);
+  const quoted = citations.filter((citation) => citation.kind === "quoted");
   const interrupted =
     message.status === "failed" || message.status === "cancelled";
   return (
@@ -253,7 +256,9 @@ const MessageRow = memo(function MessageRow({
             className="citation-link"
             onClick={() => onCitations(citations)}
           >
-            原文 · {citations.length} 处
+            {quoted.length > 0
+              ? `引用 · ${quoted.length} 处`
+              : `原文 · ${citations.length} 处`}
           </button>
         )}
         {message.status === "failed" && (
@@ -422,6 +427,7 @@ function CitationDrawer({
         )}
         <div className="drawer-meta">
           第 {citation.chapter} 章 · 第 {citation.line} 行起
+          {citation.kind === "quoted" ? " · 回答引用" : " · 本轮查过"}
           {citations.length > 1
             ? ` · 第 ${index + 1} / ${citations.length} 处`
             : ""}

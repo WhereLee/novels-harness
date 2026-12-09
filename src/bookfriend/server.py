@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Callable, MutableMapping
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -26,6 +27,7 @@ from novel_harness.llm import make_client
 from .agent import BookFriendAgent, QuestionResult
 from .context import ContextBudget
 from .evaluation import EvalRunner
+from .evidence import citations_from_spans, mark_quoted, spans_from_tool_trace
 from .ingest import ingest_bytes
 from .internal_auth import InternalAuthMiddleware
 from .journal import JournalEntry, JournalStore
@@ -152,6 +154,21 @@ _knowledge_lock = threading.Lock()
 _jobs: dict[str, dict[str, Any]] = {}
 _jobs_lock = threading.Lock()
 MAX_JOBS = 50
+_book_cache: dict[tuple[str, str], Any] = {}
+_book_cache_lock = threading.Lock()
+
+
+def _book_for(record: BookRecord) -> Any:
+    key = (
+        record.id,
+        record.corpus_fingerprint or record.created_at,
+    )
+    with _book_cache_lock:
+        book = _book_cache.get(key)
+        if book is None:
+            book = record.book(library.root)
+            _book_cache[key] = book
+        return book
 
 
 def _begin_session_work(session_id: str) -> bool:
@@ -187,11 +204,16 @@ def _now_iso() -> str:
 def _prune_jobs_locked() -> None:
     if len(_jobs) <= MAX_JOBS:
         return
+    finished = [
+        item
+        for item in _jobs.items()
+        if item[1].get("status") != "running"
+    ]
     ordered = sorted(
-        _jobs.items(),
+        finished,
         key=lambda item: str(item[1].get("created_at", "")),
     )
-    for job_id, _job in ordered[: len(_jobs) - MAX_JOBS]:
+    for job_id, _job in ordered[: max(0, len(_jobs) - MAX_JOBS)]:
         _jobs.pop(job_id, None)
 
 
@@ -412,7 +434,7 @@ def _make_agent(
     provider = get_provider_config(model.provider)
     if not provider.api_key:
         raise RuntimeError("未配置模型 API key")
-    book = record.book(library.root)
+    book = _book_for(record)
     profile = load_profile(record.profile_path)
     max_tokens = _env_int("BOOKFRIEND_MAX_OUTPUT_TOKENS", 0) or None
     return BookFriendAgent(
@@ -459,60 +481,23 @@ def _last_tools(store: Any) -> list[str]:
 def _citations_from_trace(
     record: BookRecord,
     tool_trace: list[dict[str, Any]],
+    answer: str = "",
 ) -> list[dict[str, Any]]:
-    book = record.book(library.root)
-    citations: list[dict[str, Any]] = []
-    seen: set[tuple[int, int, str]] = set()
-    for item in tool_trace:
-        tool = item.get("tool")
-        args = item.get("args") if isinstance(item.get("args"), dict) else {}
-        observation = item.get("observation")
-        if tool == "read_chapter":
-            chapter = int(args.get("chapter", 0) or 0)
-            start = int(args.get("start", 1) or 1)
-            if not chapter:
-                continue
-            try:
-                title = book.section(chapter).title
-            except KeyError:
-                title = f"第 {chapter} 章"
-            text = ""
-            if isinstance(observation, dict):
-                text = str(observation.get("text", ""))[:500]
-            key = (chapter, start, text[:60])
-            if key not in seen:
-                seen.add(key)
-                citations.append(
-                    {
-                        "chapter": chapter,
-                        "title": title,
-                        "line": start,
-                        "text": text,
-                    }
-                )
-        elif tool == "search_text" and isinstance(observation, dict):
-            for hit in observation.get("hits", []) or []:
-                if not isinstance(hit, dict):
-                    continue
-                chapter = int(hit.get("chapter", 0) or 0)
-                line = int(hit.get("line", 0) or 0)
-                text = str(hit.get("text", ""))[:300]
-                key = (chapter, line, text[:60])
-                if chapter and key not in seen:
-                    seen.add(key)
-                    citations.append(
-                        {
-                            "chapter": chapter,
-                            "title": str(hit.get("title", "")),
-                            "line": line,
-                            "text": text,
-                        }
-                    )
-    return citations
+    spans = spans_from_tool_trace(tool_trace)
+    if answer:
+        spans = mark_quoted(
+            spans,
+            BookFriendAgent.extract_quote_candidates(answer),
+        )
+    return citations_from_spans(spans, text_limit=500)
 
 
 def _citations(record: BookRecord, result: Any) -> list[dict[str, Any]]:
-    return _citations_from_trace(record, result.tool_trace)
+    return _citations_from_trace(
+        record,
+        result.tool_trace,
+        getattr(result, "answer", ""),
+    )
 
 
 def _journal_store(record: BookRecord) -> JournalStore:
@@ -542,7 +527,9 @@ def _append_journal(
             answer_excerpt=result.answer,
             error=result.error,
             tool_names=tool_names,
-            citations=_citations_from_trace(record, result.tool_trace),
+            citations=_citations_from_trace(
+                record, result.tool_trace, result.answer
+            ),
             corpus_fingerprint=record.corpus_fingerprint,
         )
         _journal_store(record).append(entry)
@@ -586,9 +573,10 @@ def _backfill_journal(
                 citations=_citations_from_trace(
                     record,
                     turn.get("tool_trace", []),
+                    str(turn.get("answer", "")),
                 ),
                 created_at=str(turn.get("ts", "")),
-                corpus_fingerprint=record.corpus_fingerprint,
+                corpus_fingerprint=meta.corpus_fingerprint,
             )
             journal.append(entry)
     except Exception:  # noqa: BLE001 - backfill is best-effort
@@ -630,7 +618,11 @@ def _status_message(event: dict[str, Any]) -> str:
     if tool == "stats":
         return "在数一数"
     if tool == "book_memory":
-        return "在翻人物卡"
+        return "在翻章节卡"
+    if tool == "wiki_search":
+        return "在翻知识库"
+    if tool == "wiki_get":
+        return "在展开知识条目"
     if tool == "web_search":
         return "在查书外资料"
     if tool == "research":
@@ -717,7 +709,7 @@ def _build_profile_async(record: BookRecord) -> None:
         if not provider.api_key:
             return
         client = make_client(provider, model)
-        book = record.book(library.root)
+        book = _book_for(record)
         profile = build_profile(
             client,
             book,
@@ -753,7 +745,8 @@ async def create_book(
         raise HTTPException(status_code=413, detail="文件太大（上限 80MB）")
     clean_title = title.strip() or Path(file.filename or "未命名").stem
     try:
-        record = ingest_bytes(
+        record = await run_in_threadpool(
+            ingest_bytes,
             library,
             data=data,
             title=clean_title,
@@ -780,7 +773,7 @@ async def create_book(
 def get_book(book_id: str) -> dict[str, Any]:
     record = _record_or_404(book_id)
     profile = load_profile(record.profile_path)
-    book = record.book(library.root)
+    book = _book_for(record)
     return {
         "book": record.to_dict(),
         "profile": profile.to_dict() if profile else None,
@@ -909,7 +902,7 @@ def _do_consolidate(record: BookRecord, payload: KnowledgeRunIn) -> dict[str, An
     if not provider.api_key:
         raise HTTPException(status_code=400, detail="未配置模型 API key")
     client = make_client(provider, model)
-    book = record.book(library.root)
+    book = _book_for(record)
     runner = LibrarianRunner(
         book,
         record,
@@ -1062,7 +1055,7 @@ def read_chapter(
     end: int | None = None,
 ) -> dict[str, Any]:
     record = _record_or_404(book_id)
-    book = record.book(library.root)
+    book = _book_for(record)
     try:
         return book.read(seq, start=start, end=end)
     except KeyError as exc:
@@ -1115,6 +1108,7 @@ def get_session(session_id: str) -> dict[str, Any]:
                 "citations": _citations_from_trace(
                     record,
                     turn.get("tool_trace", []),
+                    str(turn.get("answer", "")),
                 ),
             }
             for turn in turns
@@ -1537,14 +1531,3 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
 _WEB_DIST = PROJECT_ROOT / "web" / "dist"
 if _WEB_DIST.is_dir():
     app.mount("/", StaticFiles(directory=_WEB_DIST, html=True), name="web")
-
-
-if __name__ == "__main__":
-    import uvicorn
-
-    uvicorn.run(
-        "bookfriend.server:app",
-        host="127.0.0.1",
-        port=8000,
-        reload=False,
-    )

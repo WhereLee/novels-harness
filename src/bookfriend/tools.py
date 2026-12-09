@@ -91,7 +91,7 @@ BOOK_TOOL_SCHEMAS: list[dict[str, Any]] = [
         "function": {
             "name": "book_memory",
             "description": (
-                "查本书的导航卡：章节一句话、人物别名/首次出场/关键章节、关键场景。"
+                "查本书的导航卡：章节一句话；如果本书提供人物/场景卡，也可以查。"
                 "只作导航，不是证据；具体情节仍要 read_chapter 回原文。"
                 "如果本书没有卡片，工具会返回 available=false，此时直接用 search_text/read_chapter。"
             ),
@@ -329,6 +329,10 @@ class BookTools:
         self.search_max_hits = int(
             os.environ.get("BOOKFRIEND_SEARCH_MAX_HITS", "60")
         )
+        self.search_hit_cap = max(
+            1,
+            int(os.environ.get("BOOKFRIEND_SEARCH_HIT_CAP", "200")),
+        )
         self.read_max_lines = int(
             os.environ.get("BOOKFRIEND_READ_MAX_LINES", "1000")
         )
@@ -349,7 +353,10 @@ class BookTools:
                 max_hits = int(
                     args.get("max_hits", self.search_max_hits)
                 )
-                max_hits = max(1, max_hits)
+                max_hits = min(
+                    self.search_hit_cap,
+                    max(1, max_hits),
+                )
                 chapter = args.get("chapter")
                 chapter = int(chapter) if chapter is not None else None
                 return self.book.search(
@@ -384,7 +391,7 @@ class BookTools:
                 result = self.memory.query(
                     kind,
                     str(args.get("query", "")),
-                    int(args.get("limit", 50)),
+                    int(args.get("limit", 40)),
                 )
                 if (
                     kind in ("characters", "character", "scenes", "scene")
@@ -457,6 +464,11 @@ class BookTools:
                 note = " ".join(str(args.get("note", "")).split()).strip()
                 if not note:
                     return {"updated": False, "note": "note 不能为空"}
+                if len(note) > 300:
+                    return {
+                        "updated": False,
+                        "note": "note 太长；请压成一句可执行的话",
+                    }
                 return self.profile_update(kind, note, action)
             if name == "ask_user":
                 question = str(args.get("question", "")).strip()
@@ -464,7 +476,9 @@ class BookTools:
                     return {"error": "question 不能为空"}
                 options = args.get("options")
                 options = (
-                    [str(item).strip() for item in options if str(item).strip()]
+                    [str(item).strip() for item in options if str(item).strip()][
+                        :4
+                    ]
                     if isinstance(options, list)
                     else []
                 )

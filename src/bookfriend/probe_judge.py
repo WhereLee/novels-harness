@@ -57,7 +57,7 @@ class ProbeJudge:
                 "content": (
                     f"问题：{probe.question}\n\n"
                     f"评分标准：{rubric}\n\n"
-                    f"回答：{str(answer or '')[:6000]}\n\n"
+                    f"回答：{str(answer or '')[:12000]}\n\n"
                     "请只输出 JSON。"
                 ),
             },
