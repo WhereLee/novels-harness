@@ -668,6 +668,20 @@ Follow-up from the final regression scan:
   are disabled, and the stopped banner remains visible with a disabled
   “继续” button.
 - The lab panel is now lazy-loaded (`KnowledgePanel-*.js`, ~9 KB); reader bundle
-  dropped from ~268 KB to ~261 KB. Remaining reviewer suggestions are
+  dropped from ~268 KB to ~261 KB.
+
+## Review coverage
+
+Eleven independent subagent review passes were launched over the reader work:
+general full-review passes, focused reader-journey and trust passes, and final
+frontend/backend targeted scans. Nine returned detailed actionable feedback;
+the last two targeted scans were still running when the stable build was
+reached. No reviewer found an unrecoverable data-loss P0 after the transaction
+and lock fixes. The remaining suggestions are structural/deliberate deferrals:
+
+- a full evidence envelope with per-quote `verified/recalled/unverified` state;
+- forcing a source check for factual no-tool answers;
+- build-time lab separation/code splitting (the lazy chunk is done);
+- `FinalAnswerPolicy` unification and remaining module splits. Remaining reviewer suggestions are
 structural (evidence envelope, forced factual tools, lab bundle, policy
 unification) rather than today-visible reader bugs.
