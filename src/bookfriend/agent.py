@@ -184,6 +184,7 @@ class BookFriendAgent:
         self.reading_prior = " ".join(str(reading_prior or "").split())
         self.reading_prior_id = str(reading_prior_id or "").strip()
         self._quote_corpus: str | None = None
+        self._last_recalled_quotes: list[str] = []
         self.last_usage: dict[str, int] = {}
 
     @property
@@ -988,13 +989,18 @@ class BookFriendAgent:
             total = int(observation.get("total", 0) or 0)
             hits = observation.get("hits")
             count = len(hits) if isinstance(hits, list) else 0
-            return f"找到 {total} 处，带回 {count} 条", "done"
+            suffix = "（已截断）" if observation.get("truncated") else ""
+            return f"找到 {total} 处，带回 {count} 条{suffix}", "done"
         if name == "read_chapter":
             chapter = observation.get("chapter")
             start = observation.get("start")
             end = observation.get("end")
             if chapter and start:
-                return f"读完第 {chapter} 章，第 {start}–{end} 行", "done"
+                suffix = "（已截断）" if observation.get("truncated") else ""
+                return (
+                    f"读完第 {chapter} 章，第 {start}–{end} 行{suffix}",
+                    "done",
+                )
             return "读完了", "done"
         if name == "list_chapters":
             chapters = observation.get("chapters")
@@ -1282,6 +1288,15 @@ class BookFriendAgent:
                     }
                 )
                 answer = self._mark_unverified_quotes(answer, misses)
+            if self._last_recalled_quotes:
+                trace.append(
+                    {
+                        "ts_ms": int((time.monotonic() - started) * 1000),
+                        "event": "quote_recalled",
+                        "stage": "finalize",
+                        "quotes": self._last_recalled_quotes[:5],
+                    }
+                )
         answer = self._dedupe_paragraphs(answer)
         if (
             claim_check
@@ -1700,6 +1715,7 @@ class BookFriendAgent:
             )
 
         misses: list[str] = []
+        recalled: list[str] = []
         seen: set[str] = set()
         for match in _QUOTE_RE.finditer(answer):
             quote = self._quote_candidate(answer, match)
@@ -1716,10 +1732,14 @@ class BookFriendAgent:
             # read this turn.  If it only exists elsewhere in the book, it is
             # "recalled": real, but not tool-grounded.  Keep it rather than
             # deleting a correct quote; the UI/trace can show the difference.
-            if contained(parts, observed_text) or contained(parts, text):
+            if contained(parts, observed_text):
+                continue
+            if contained(parts, text):
+                recalled.append(quote)
                 continue
             seen.add(quote)
             misses.append(quote)
+        self._last_recalled_quotes = recalled
         return misses
 
     @staticmethod

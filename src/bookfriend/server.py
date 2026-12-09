@@ -156,6 +156,8 @@ _jobs_lock = threading.Lock()
 MAX_JOBS = 50
 _book_cache: dict[tuple[str, str], Any] = {}
 _book_cache_lock = threading.Lock()
+_session_books: dict[str, str] = {}
+_session_books_lock = threading.Lock()
 
 
 def _book_for(record: BookRecord) -> Any:
@@ -365,10 +367,23 @@ def _record_or_404(book_id: str) -> BookRecord:
 
 
 def _session_or_404(session_id: str) -> tuple[BookRecord, SessionMeta, SessionManager]:
+    with _session_books_lock:
+        cached_book_id = _session_books.get(session_id)
+    if cached_book_id:
+        record = library.get(cached_book_id)
+        if record is not None:
+            manager = SessionManager(record)
+            meta = manager.get(session_id)
+            if meta is not None:
+                return record, meta, manager
+        with _session_books_lock:
+            _session_books.pop(session_id, None)
     for record in library.list():
         manager = SessionManager(record)
         meta = manager.get(session_id)
         if meta is not None:
+            with _session_books_lock:
+                _session_books[session_id] = record.id
             return record, meta, manager
     raise HTTPException(status_code=404, detail="找不到这个会话")
 
@@ -1067,6 +1082,8 @@ def create_session(book_id: str) -> dict[str, Any]:
     record = _record_or_404(book_id)
     manager = SessionManager(record)
     meta = manager.create()
+    with _session_books_lock:
+        _session_books[meta.id] = record.id
     try:
         active = KnowledgeStore(record.knowledge_root).priors.active(record.id)
     except Exception:  # noqa: BLE001 - prior is optional
@@ -1266,6 +1283,8 @@ def delete_session(session_id: str) -> dict[str, Any]:
     record, meta, manager = _session_or_404(session_id)
     removed = _journal_store(record).delete_session(session_id)
     deleted = manager.delete(meta.id)
+    with _session_books_lock:
+        _session_books.pop(session_id, None)
     return {"deleted": deleted, "journal_entries_removed": removed}
 
 

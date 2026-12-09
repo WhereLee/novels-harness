@@ -263,23 +263,33 @@ class Book:
             return {
                 "error": f"第 {seq} 章只有 {total_lines} 行，start={start} 超出范围"
             }
+        requested_end = None if end is None else int(end)
         if end is None:
             end = start + max_lines - 1
         end = max(start, min(int(end), total_lines, start + max_lines - 1))
         selected: list[str] = []
         chars = 0
+        stopped_by_chars = False
         for line_no in range(start, end + 1):
             text = f"{line_no:5d}\t{lines[line_no - 1]}"
             if chars + len(text) > max_chars and selected:
                 end = line_no - 1
+                stopped_by_chars = True
                 break
             selected.append(text)
             chars += len(text)
+        wanted_end = (
+            total_lines
+            if requested_end is None
+            else min(requested_end, total_lines)
+        )
         return {
             "chapter": seq,
             "title": section.title,
             "start": start,
             "end": end,
+            "requested_end": requested_end,
             "total_lines": total_lines,
+            "truncated": stopped_by_chars or end < wanted_end,
             "text": "\n".join(selected),
         }

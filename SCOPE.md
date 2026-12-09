@@ -1,101 +1,43 @@
-# SCOPE — AI 书友平台（草案 v0.1）
+# Scope
 
-> 这不是教条。任何一条被现实推翻都正常；改的时候留下理由。
->
-> 项目定位：以“书友深度讨论”为场景的 AI 应用平台作品集。
-> 根需求：求职展示；直接需求：学习；表层需求：产品。
+Project: Book Friend / 私人书房 — a close-reading companion for one novel at a
+time.
 
-## 1. 一句话
+## Priorities
 
-用户选一本书，和 AI 进行有原文依据的深度讨论；平台同时展示 Java 控制面
-（配额/计量/账本/稳定性）和 Python 数据面（agent/工具/评测）的工程能力。
+1. Quality: answers grounded in the uploaded original text, with visible quotes
+   and honest uncertainty.
+2. Performance: bounded agent loops, cached corpus/session reads, no redundant
+   entry points.
+3. Cost: avoid unnecessary model calls and duplicate context.
 
-## 2. 目标
+## Target user
 
-- **求职**：能讲清楚三个难点——配额并发、流式计量、引用/实体校验。
-- **学习**：Java 高并发 + Python agent 工程，各做一个深度点。
-- **产品**：一个人也能跑通的“书友”闭环，不是通用 chatbot。
+A reader who is genuinely interested in a novel and wants to discuss a person, a
+scene, a line, or an interpretation — not a one-glance summary.
 
-## 3. 非目标（第一版明确不做）
+## MVP scope
 
-- 通用 agent harness / 插件市场
-- 真实支付、发票、税务；只用 credits + mock payment
-- 小程序 / App；先 Web
-- 多书、多租户、复杂 RBAC
-- 创作辅助 / 写作工作台（另立项目）
-- 模型微调、向量库、全量 wiki 入库
+- One book per deployment; upload `.txt` / `.md`.
+- Chapter split, chapter map, optional reading profile.
+- Chat with original-text tools, streaming, citations, ask-user, research
+  subagent and web-search fallback.
+- Session resume, cancellation, context compaction.
+- Per-book Journal → candidate Wiki / prior → manual promotion → probe-based
+  selection and regression evaluation.
+- Knowledge dashboard and SQLite read model.
 
-## 4. 用户与核心路径
+## Non-goals for the current Python phase
 
-第一版用户：你自己 + 少量书友 + 面试官。
+- Multi-tenant auth, quota, billing, ledger (Java control plane later).
+- EPUB, OCR, multi-book cross-discussion.
+- Vector/chunk retrieval of novel text.
+- Autonomous learning from user feedback (probes are manual for now).
+- Model fine-tuning.
 
-```
-登录 → 选书 → 提问 → 流式回答（带章节/原句）
-     → 展开工具轨迹 → 继续追问 → 查看用量/配额/账本
-```
+## Near-term engineering boundaries
 
-## 5. 第一版范围（MVP）
-
-- **语料**：1 本书（射雕英雄传），raw 章节 + manifest。
-- **前端**：Web（响应式），聊天 + 引用侧栏 + 用量页。
-- **Java 控制面**：登录、会话、API Key（可选）、配额预扣/结算、
-  usage ledger、限流、SSE 代理、审计。
-- **Python Agent**：`search / read / stats / cite / verify_entity` 五个工具；
-  查证模式 + 讨论模式。
-- **数据**：Postgres（用户/会话/用量/账本）、Redis（限流/配额/缓存）、
-  MQ（用量事件；MVP 可用 Redis Stream）。
-- **评测**：20 个问题（事实/聚合/主观/多轮/实体绑定），
-  记录引用准确率、答案准确率、成本、延迟。
-- **部署**：Docker Compose + Nginx/Caddy；Prometheus/Grafana 可选。
-
-## 6. 成功指标
-
-### 工程
-
-- 目标并发下 SSE 稳定（先定 100 并发，压测后调整）。
-- p95 首 token 延迟、p99 完成延迟有记录。
-- 错误率 < 1%。
-- 压测后配额不超扣，账本对账 delta = 0。
-- 每个请求可追踪（request_id / trace_id）。
-
-### Agent
-
-- 事实题引用准确率 ≥ 95%（20 题里允许 1 题错）。
-- 实体绑定错误 ≤ 1/20。
-- 事实题不允许无引用回答。
-- 主观题必须标注“主观”，并给正反证据。
-
-### 作品集
-
-- README + 架构图 + ADR。
-- 压测报告 + 评测报告。
-- 1 次故障复盘。
-- 3 分钟 demo 视频。
-
-## 7. 里程碑（时间盒，可调）
-
-- **M1（1 周）**：骨架 + 登录 + 一本书 + search/read 工具。
-- **M2（1 周）**：流式 agent + 引用 + 会话。
-- **M3（1 周）**：配额预扣/结算 + 账本 + 限流 + 用量页。
-- **M4（1 周）**：评测集 + 引用/实体校验 + 压测 + 监控。
-- **M5（1 周）**：文档、demo、部署、面试讲稿。
-
-超时优先砍范围，不砍质量；砍掉的写进“暂不做”。
-
-## 8. 关键风险
-
-- **两语言复杂度**：只选 Java + Python，不引入 Go。
-- **计费范围膨胀**：只做 credits，不做真实支付。
-- **高并发无证据**：必须有压测报告和瓶颈分析。
-- **Agent 质量被后端掩盖**：评测和 citation verifier 不能省。
-- **产品范围膨胀**：第一版只做一本书、Web。
-
-## 9. 变更规则
-
-任何新功能先回答：
-
-1. 它服务根/直接/表层哪个目标？
-2. 它能不能进“暂不做”？
-3. 它会不会让第一版超过 5 周？
-
-答不上来，就不做。
+- Single-process Python service; in-memory job/session locks are acceptable.
+- JSONL is the source of truth; SQLite is a rebuildable read model.
+- No Redis/MQ/MySQL/Postgres dependency at this stage.
+- The only product entry point is `bookfriend` / `python -m bookfriend`.

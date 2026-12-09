@@ -67,3 +67,14 @@ def test_regex_search_still_works(tmp_path: Path) -> None:
 
     assert result["total"] == 3
     assert len(result["hits"]) == 3
+
+
+def test_read_reports_when_the_requested_range_was_truncated(
+    tmp_path: Path,
+) -> None:
+    book = make_book(tmp_path)
+    result = book.read(1, start=1, end=10, max_lines=1)
+
+    assert result["end"] == 1
+    assert result["requested_end"] == 10
+    assert result["truncated"] is True
