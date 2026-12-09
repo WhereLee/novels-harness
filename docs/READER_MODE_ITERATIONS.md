@@ -304,3 +304,90 @@ Not yet browser-verified:
   verified by simulating an old fingerprint, not by replacing the live corpus).
 - Full reader journey (open -> ask five types -> citation -> refresh -> cancel
   -> retry -> lab -> reload).
+
+## Independent subagent review #2
+
+The second reviewer read the post-cycle-3 tree and raised two P0s, four P1s and
+five P2s. Its core points:
+
+- **P0-1 no-tool factual answers have no visible evidence state.** A model can
+  answer “郭靖在张家口遇到黄蓉” from memory with zero citations, and the reader
+  cannot distinguish it from a checked answer.
+- **P0-2 quoted evidence is not strict enough.** `_QUOTE_RE` misses `『』`;
+  `_unverified_quotes` concatenated all observed spans, so fragments from
+  different chapters could look like one verified quote; `mark_quoted` could
+  label a whole search snippet quoted from an 8-char fragment; `quote_hash` was
+  generated but never used to revalidate; line-number prefixes could break
+  cross-line quotes.
+- **P1-1 missing fingerprint is inconsistent.** `SessionStore.messages` excluded
+  turns with no fingerprint, while `_turn_is_stale` treated them as current.
+  Old sessions could show citations while the model saw no history.
+- **P1-2 stale state still injected.** `_last_answer`/`_last_tools` were not
+  fingerprint-filtered (fixed after the reviewer’s snapshot).
+- **P1-3 cancel/stream inconsistency.** The client froze the streamed preamble
+  as the cancelled answer while the server stored “（已停止）”; the client
+  restored `pendingAsk` while the server cleared it; `streamMessage` did not
+  require a terminal event.
+- **P1-4 Web path still lacks verifier/claim check.**
+- **P2-1 forced/verifier rewrites can replace a streamed answer without a
+  `final_replace`/`delta_reset`.**
+- **P2-2 `get_session.messages` was unfiltered while `/context` used filtered
+  messages.**
+- **P2-3 real old sessions with title “新对话” were hidden by the reader.**
+- **P2-4 final-answer/evidence policy is duplicated across modules.**
+- **P2-5 citation drawer shows a context window, not an exact quote range;**
+  `uniqueCitations` deduped only by chapter/line.
+
+### Judgment
+
+Accepted and fixed in cycle 4:
+
+- Added a reader evidence note based on `usage.tool_calls`: a completed answer
+  with zero tool calls now shows `本轮未查原文`. This is transparent without
+  blocking value judgments.
+- Quote extraction now covers `『』`; continuous quotes must be contained in a
+  single observed span (ellipsis-separated composite quotes may use multiple
+  spans); line-number prefixes are stripped before matching; `min_len=8` is used
+  only for citation anchoring, while the “user asked for a full original
+  sentence” guard still requires 12+.
+- Missing fingerprint now means stale when the book has a current fingerprint;
+  `get_session.messages` uses the same fingerprint filter as `/context` and
+  `send_message`.
+- `_last_answer`/`_last_tools` now filter by fingerprint (this landed just after
+  the reviewer’s snapshot; both paths are now consistent).
+- Cancel now stores a clean “（已停止）” turn, preserves `pending_ask` on the
+  server, clears local session state, updates title/message_count locally after
+  the cancel succeeds, and `streamMessage` throws if no terminal event arrives.
+- Reader session filtering now uses `message_count > 0` only; old real sessions
+  with a “新对话” title show as “旧对话” instead of disappearing.
+- `uniqueCitations` keys include `end` and `quote_hash`/text prefix, so two
+  different quotes on the same line are not collapsed.
+
+Accepted but deferred:
+
+- A full `EvidenceEnvelope` with per-quote `verified/recalled/unverified` state
+  and exact `(chapter,start,end)`, plus `quote_hash` revalidation against the
+  current corpus. This is the right next structural step; it is larger than the
+  current cycle.
+- Visible status for `recalled` quotes (quotes real in the full book but not read
+  this turn). The reader currently shows no quote or only verified quotes, but
+  a recalled quote inside a mixed answer is not separately labeled.
+- Web verifier/claim check and a `final_replace` event for post-stream rewrites.
+- `FinalAnswerPolicy` unification and lab build-time separation.
+- Exact-range citation drawer (window is still shown; `end` is now passed).
+
+Cycle 4 browser evidence:
+
+- Reader old-session list: 34 rows, 7 “旧对话” rows, 0 `0 轮` rows.
+- No-tool value answer: `评价一下黄药师…` -> `本轮未查原文` visible.
+- Tool answer without quoted span: `郭靖第一次到张家口遇到谁…` -> `本轮未引用原句`, not `原文 N 处`.
+- Cancel: local sidebar row appeared immediately with the question title;
+  conversation showed `（已停止）`; server persisted `answer="（已停止）"`,
+  `message_count=1`, `pending_ask=null`.
+- Normal turn after the terminal-event check: 2.8s, “黄蓉”, no
+  “连接中断” error, no console errors.
+
+Remaining quality risk after review #2: no-tool factual answers are now labeled,
+not blocked; the system still relies on the model to choose tools for factual
+claims. The next structural fix is the evidence envelope/claim check, not more
+surface polish.
