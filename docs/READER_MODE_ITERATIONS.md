@@ -36,6 +36,7 @@ continuous conversation, backend sessions/Journal and console checks.
 | Citation drawer | 3 entries, chapter/line labels, reader mode hides audit kind |
 | Session sidebar | No `新对话 0 轮`; zero-message sessions hidden |
 | Console errors | none |
+| Lab `?lab=1` | Full `过程 16 步 · 53.6s`, `原文 · 12 处`, `新对话 0 轮` visible; citation drawer shows all 12 and the audit labels |
 
 Concrete reader turn:
 
@@ -87,6 +88,46 @@ Concrete reader turn:
   and 7 tools for a one-sentence request. Check whether search hits already
   contain enough context to answer/quote, and whether `read_chapter` should be
   called around hit lines rather than chapter starts.
+
+### Cycle 2 optimization — quote fidelity and citation ranking
+
+Implemented after the cycle-1 findings:
+
+- **Quote request enforcement**: `_wants_quote(question)` detects explicit
+  原文/原句/引用/摘录 requests. If the first answer has no quoted span, the
+  Agent retries once with a `read_chapter` instruction; if it still cannot
+  quote, it appends an honest “没找到可直接引用的原句” note instead of
+  presenting a paraphrase as a quote.
+- **Prompt rules**: tool-call turns must not write reader-facing preambles
+  (“我先查/我先定位”); explicit quote requests must use `read_chapter`, not a
+  truncated `search_text` hit.
+- **Provisional stream reset**: the server emits `delta_reset` when a new LLM
+  turn starts after any streamed delta, and the reader clears the provisional
+  body. This covers tool preambles and length/quote retries; the final LLM turn
+  is never reset.
+- **Citation ranking**: `rank_spans_for_answer` puts quoted spans first, then
+  ranks read/search spans by character n-gram overlap with the answer (plus
+  chapter/title mention). Agent and server fallback share this function.
+- **Ellipsis quote localization**: `mark_quoted` splits quotes on `……/…/...`
+  and localizes each part; `_quoted_line_spans` now picks the smallest line
+  range instead of every range that contains the quote.
+
+Browser evidence after restart:
+
+| Check | Result |
+|---|---|
+| Quote turn | 42.9s, 6 LLM calls, 5 tools, 53-char answer |
+| Answer | `“头上歪戴着一顶黑黝黝的破皮帽，脸上手上全是黑煤，早已瞧不出本来面目……眼珠漆黑，甚是灵动。”（第07章）` |
+| Length retry | fired at 335 chars, final 53 chars; no truncation |
+| Top citation | `quoted` chapter 8 (display 第07章), line 89, exact quoted line |
+| Reader button | `引用 1 处`; drawer opens at the quoted line |
+| Console errors | none |
+| Live body samples | only status text (`在翻书/接着看`); no planning preamble observed |
+
+Comparison with cycle 1: the previous run paraphrased and ended with
+“转述，原句待核” at 53.6s; this run produced a verified quote at 42.9s and the
+top citation is the actual quoted line. Remaining cost is still 6 LLM / 5 tool
+calls; the length retry accounts for two extra LLM calls.
 
 ### Subagent review
 
