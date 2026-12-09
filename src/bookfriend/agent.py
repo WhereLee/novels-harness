@@ -447,6 +447,7 @@ class BookFriendAgent:
         process_steps: list[dict[str, Any]] = []
         timings: dict[str, int] = {}
         observed_spans: list[EvidenceSpan] = []
+        search_hints: dict[int, list[tuple[int, int]]] = {}
 
         def log(**fields: Any) -> None:
             event = {
@@ -611,6 +612,7 @@ class BookFriendAgent:
             # task.  Keep the original-text tools and drop wiki/web/research
             # planning surface so the model does not wander.
             allowed_names = {
+                "book_memory",
                 "list_chapters",
                 "search_text",
                 "read_chapter",
@@ -627,9 +629,16 @@ class BookFriendAgent:
                 "先定位一次。搜索命中里带了 read_hint（chapter/start/end），"
                 "直接按 read_hint 读命中位置前后文，不要从第 1 行读起。"
                 "读到可引用的句子就回答；不要为了找更漂亮的句子反复换关键词。"
-                "如果用户问“第一次/最早/初次”，比较命中的章和行，选最早且"
-                "符合描述的那段，不要拿后面的场景代替。"
+                "如果用户问“第一次/最早/初次”，按最早出现的那一段算，"
+                "不是身份揭晓、换装或再次相遇后的场景；可先用 book_memory"
+                "确认章节，再比较命中的章和行，选最早且符合描述的那段。"
             )
+            if answer_limit and answer_limit <= 120:
+                messages[0]["content"] = (
+                    str(messages[0]["content"])
+                    + "\n用户要求很短：只写一句原文（加引号）和出处；"
+                    "不要分点、不要分析、不要多引。"
+                )
         else:
             active_tools = self.tool_schemas
         if answer_limit is not None and answer_limit <= 400:
@@ -1111,6 +1120,27 @@ class BookFriendAgent:
                     requested_quote_unverified = bool(
                         requested_quote and (not answer_quotes or misses)
                     )
+                    short_quote = ""
+                    if (
+                        quote_mode
+                        and answer_limit
+                        and answer_limit <= 120
+                        and answer_quotes
+                        and len(answer) > int(answer_limit * 1.2)
+                    ):
+                        short_quote = self._short_quote_answer(
+                            answer,
+                            observed_spans,
+                            misses,
+                        )
+                    if short_quote:
+                        log(
+                            event="quote_short_extract",
+                            chars=len(answer),
+                            limit=answer_limit,
+                        )
+                        last_content = short_quote
+                        return finish(short_quote, "ok")
                     retry_quotes = bool(
                         (misses and verification_tools)
                         or (
@@ -1227,6 +1257,41 @@ class BookFriendAgent:
                     self._tool_detail(call.name, args),
                 )
                 tool_started = time.monotonic()
+                args_for_exec = args
+                read_hint_note = ""
+                if quote_mode and call.name == "read_chapter":
+                    chapter = int(args.get("chapter", 0) or 0)
+                    start = int(args.get("start", 1) or 1)
+                    hints = search_hints.get(chapter, [])
+                    if hints:
+                        def _hint_distance(
+                            hint: tuple[int, int],
+                        ) -> int:
+                            if hint[0] - 10 <= start <= hint[1] + 10:
+                                return 0
+                            return min(
+                                abs(start - hint[0]),
+                                abs(start - hint[1]),
+                            )
+
+                        best = min(hints, key=_hint_distance)
+                        if _hint_distance(best) > 20:
+                            args_for_exec = {
+                                **args,
+                                "start": best[0],
+                                "end": best[1],
+                            }
+                            read_hint_note = (
+                                f"已按搜索命中位置读第 {chapter} 章"
+                                f"第 {best[0]}–{best[1]} 行"
+                            )
+                            log(
+                                event="read_hint_override",
+                                chapter=chapter,
+                                requested_start=start,
+                                start=best[0],
+                                end=best[1],
+                            )
                 if usage.tool_calls >= tool_limit:
                     observation = {
                         "available": False,
@@ -1247,9 +1312,40 @@ class BookFriendAgent:
                     }
                 else:
                     usage.tool_calls += 1
-                    observation = tools.execute(call.name, args)
+                    observation = tools.execute(call.name, args_for_exec)
+                    if read_hint_note and isinstance(observation, dict):
+                        observation = {
+                            **observation,
+                            "note": read_hint_note,
+                        }
+                    if (
+                        quote_mode
+                        and call.name == "search_text"
+                        and isinstance(observation, dict)
+                    ):
+                        for hit in observation.get("hits", []):
+                            hint = (
+                                hit.get("read_hint")
+                                if isinstance(hit, dict)
+                                else None
+                            )
+                            if not isinstance(hint, dict):
+                                continue
+                            hint_chapter = int(
+                                hint.get("chapter", 0) or 0
+                            )
+                            hint_start = int(hint.get("start", 0) or 0)
+                            hint_end = int(hint.get("end", 0) or 0)
+                            if hint_chapter and hint_start and hint_end:
+                                search_hints.setdefault(
+                                    hint_chapter, []
+                                ).append((hint_start, hint_end))
                 observed_spans.extend(
-                    spans_from_observation(call.name, args, observation)
+                    spans_from_observation(
+                        call.name,
+                        args_for_exec,
+                        observation,
+                    )
                 )
                 if (
                     isinstance(observation, dict)
@@ -2338,6 +2434,29 @@ class BookFriendAgent:
             misses.append(quote)
         self._last_recalled_quotes = recalled
         return misses
+
+    def _short_quote_answer(
+        self,
+        answer: str,
+        observed_spans: list[EvidenceSpan],
+        misses: list[str],
+    ) -> str:
+        """Deterministically keep one verified quote for a short quote request."""
+        quotes = [
+            quote
+            for quote in self.extract_quoted_texts(answer, min_len=8)
+            if quote not in misses
+        ]
+        if not quotes:
+            return ""
+        quote = quotes[0]
+        normalized = self._normalize_quote(quote)
+        title = ""
+        for span in observed_spans:
+            if normalized in self._normalize_quote(span.text):
+                title = span.title
+                break
+        return f"“{quote}”" + (f"（{title}）" if title else "")
 
     @staticmethod
     def _mark_unverified_quotes(answer: str, misses: list[str]) -> str:

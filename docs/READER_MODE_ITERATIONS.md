@@ -749,6 +749,26 @@ Browser result:
   and keeps both cited lines.
 
 Non-quote value/simple questions are unchanged; the fast path only applies when
-the user explicitly asks for original text/quote. Remaining reviewer suggestions are
+the user explicitly asks for original text/quote.
+
+### Quote-mode follow-up
+
+Search hits now carry `read_hint` (chapter/start/end), and quote-mode
+`read_chapter` calls that start far from the hit are automatically redirected to
+the hit window (`read_hint_override`). This prevents the common failure where
+the model reads a chapter from line 1 and misses the hit at line 89/387.
+
+Measurements for the same 黄蓉 question varied:
+
+- 13.5s / 25.6s / 20.3s in earlier runs, 83.7s and 87.4s in later runs.
+- The 87.4s run used 6 LLM / 6 tools and 2 `read_hint_override` events; it
+  quoted a real line 387 of `第07章 比武招亲` (“一个满脸煤黑……”), but that is
+  a later scene, not the first restaurant appearance. The answer is grounded
+  but still misreads “第一次出场”.
+- The book map’s chapter 7/8 summaries do not mention 黄蓉, so `book_memory`
+  cannot correct this; map navigation quality is the limiting factor for this
+  ambiguous question.
+
+This is now a content/map-quality issue, not a citation-provenance issue. Remaining reviewer suggestions are
 structural (evidence envelope, forced factual tools, lab bundle, policy
 unification) rather than today-visible reader bugs.
