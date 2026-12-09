@@ -1752,6 +1752,9 @@ def send_message(
             events.put(("delta_reset", None))
             events.put(("status", {"event": "rewrite"}))
             delta_seen = False
+            # Keep the rewrite status visible for the duration of the new
+            # turn instead of immediately replacing it with "在翻书".
+            return
         events.put(("status", event))
 
     def on_process(step: dict[str, Any]) -> None:
