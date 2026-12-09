@@ -154,6 +154,7 @@ app.add_middleware(
 library = Library(LIBRARY_ROOT)
 _cancel_events: dict[str, tuple[str, threading.Event]] = {}
 _turn_done_events: dict[str, tuple[str, threading.Event]] = {}
+_turn_state_lock = threading.Lock()
 _active_sessions: set[str] = set()
 _active_knowledge: set[str] = set()
 _active_book_counts: dict[str, int] = {}
@@ -740,14 +741,24 @@ def _backfill_journal(
             entry_id = f"{meta.id}:{index}"
             if entry_id in existing:
                 continue
+            status = str(turn.get("status", "ok"))
+            paused = status in ("cancelled", "error")
             entry = JournalEntry(
                 id=entry_id,
                 book_id=record.id,
                 session_id=meta.id,
                 turn=index,
-                status=str(turn.get("status", "ok")),
+                status=status,
                 question=question,
-                answer_excerpt=str(turn.get("answer", "")),
+                answer_excerpt=(
+                    "（已停止）"
+                    if status == "cancelled"
+                    else (
+                        ""
+                        if status == "error"
+                        else str(turn.get("answer", ""))
+                    )
+                ),
                 error=str(turn.get("error", "")),
                 tool_names=[
                     str(item.get("tool"))
@@ -755,13 +766,17 @@ def _backfill_journal(
                     if isinstance(item, dict) and item.get("tool")
                 ],
                 citations=(
-                    turn.get("citations")
-                    if isinstance(turn.get("citations"), list)
-                    and turn.get("citations")
-                    else _citations_from_trace(
-                        record,
-                        turn.get("tool_trace", []),
-                        str(turn.get("answer", "")),
+                    []
+                    if paused
+                    else (
+                        turn.get("citations")
+                        if isinstance(turn.get("citations"), list)
+                        and turn.get("citations")
+                        else _citations_from_trace(
+                            record,
+                            turn.get("tool_trace", []),
+                            str(turn.get("answer", "")),
+                        )
                     )
                 ),
                 created_at=str(turn.get("ts", "")),
@@ -1677,8 +1692,9 @@ def delete_session(session_id: str) -> dict[str, Any]:
         deleted = manager.delete(meta.id)
         with _session_books_lock:
             _session_books.pop(session_id, None)
-        _cancel_events.pop(session_id, None)
-        _turn_done_events.pop(session_id, None)
+        with _turn_state_lock:
+            _cancel_events.pop(session_id, None)
+            _turn_done_events.pop(session_id, None)
         return {"deleted": deleted, "journal_entries_removed": removed}
     finally:
         _end_session_work(session_id, record.id)
@@ -1687,8 +1703,9 @@ def delete_session(session_id: str) -> dict[str, Any]:
 @app.post("/api/sessions/{session_id}/cancel")
 def cancel_session(session_id: str) -> dict[str, Any]:
     _session_or_404(session_id)
-    cancel = _cancel_events.get(session_id)
-    done = _turn_done_events.get(session_id)
+    with _turn_state_lock:
+        cancel = _cancel_events.get(session_id)
+        done = _turn_done_events.get(session_id)
     if cancel is None or done is None or cancel[0] != done[0]:
         return {"cancelled": False, "settled": True}
     cancel[1].set()
@@ -1712,8 +1729,9 @@ def send_message(
     turn_token = uuid.uuid4().hex
     cancel_event = threading.Event()
     done_event = threading.Event()
-    _cancel_events[session_id] = (turn_token, cancel_event)
-    _turn_done_events[session_id] = (turn_token, done_event)
+    with _turn_state_lock:
+        _cancel_events[session_id] = (turn_token, cancel_event)
+        _turn_done_events[session_id] = (turn_token, done_event)
 
     events: queue.Queue[tuple[str, Any]] = queue.Queue()
     process_snapshot: list[dict[str, Any]] = []
@@ -1921,15 +1939,19 @@ def send_message(
             )
         finally:
             _end_session_work(session_id, record.id)
-            current_done = _turn_done_events.get(session_id)
-            if current_done is not None and current_done[0] == turn_token:
-                _turn_done_events.pop(session_id, None)
-            current_cancel = _cancel_events.get(session_id)
-            if (
-                current_cancel is not None
-                and current_cancel[0] == turn_token
-            ):
-                _cancel_events.pop(session_id, None)
+            with _turn_state_lock:
+                current_done = _turn_done_events.get(session_id)
+                if (
+                    current_done is not None
+                    and current_done[0] == turn_token
+                ):
+                    _turn_done_events.pop(session_id, None)
+                current_cancel = _cancel_events.get(session_id)
+                if (
+                    current_cancel is not None
+                    and current_cancel[0] == turn_token
+                ):
+                    _cancel_events.pop(session_id, None)
             done_event.set()
             events.put(("end", None))
 

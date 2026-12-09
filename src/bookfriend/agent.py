@@ -659,7 +659,8 @@ class BookFriendAgent:
                 "读到可引用的句子就回答；不要为了找更漂亮的句子反复换关键词。"
                 "如果用户问“第一次/最早/初次”，按最早出现的那一段算，"
                 "不是身份揭晓、换装或再次相遇后的场景；可先用 book_memory"
-                "确认章节，再比较命中的章和行，选最早且符合描述的那段。"
+                "确认章节，但 first_chapter 为 0/空时不要当作答案，改回"
+                " search_text 核对。再比较命中的章和行，选最早且符合描述的那段。"
             )
             if quote_only and answer_limit and answer_limit <= 120:
                 messages[0]["content"] = (

@@ -568,6 +568,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
   const [draft, setDraft] = useState("");
   const [streaming, setStreaming] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [loadingSession, setLoadingSession] = useState(false);
   const [streamingText, setStreamingText] = useState("");
   const [streamingReasoning, setStreamingReasoning] = useState("");
   const [streamingProcess, setStreamingProcess] = useState<ProcessStep[]>([]);
@@ -624,6 +625,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
 
   const loadSession = useCallback(async (sessionId: string) => {
     const generation = ++loadGenerationRef.current;
+    setLoadingSession(true);
     const data = await getSession(sessionId);
     if (generation !== loadGenerationRef.current) return;
     setActiveSession(data.session);
@@ -721,6 +723,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
     if (lastVisible?.status === "cancelled") {
       setStoppedText(lastVisible.question);
     }
+    setLoadingSession(false);
     if (labMode) void refreshContext(sessionId);
   }, [labMode, refreshContext]);
 
@@ -871,17 +874,20 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
   };
 
   const chooseSession = async (session: SessionMeta) => {
-    if (streaming || cancelling) return;
+    if (streaming || cancelling || loadingSession) return;
     setSidebarOpen(false);
+    setLoadingSession(true);
     try {
       await loadSession(session.id);
     } catch (exc) {
+      setLoadingSession(false);
       setError(exc instanceof Error ? exc.message : "会话加载失败。");
     }
   };
 
   const startNewSession = async () => {
-    if (streaming || cancelling) return;
+    if (streaming || cancelling || loadingSession) return;
+    setLoadingSession(true);
     try {
       const created = await createSession(book.id);
       setSessions((current) => [created, ...current]);
@@ -896,6 +902,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
       setSidebarOpen(false);
       inputRef.current?.focus();
     } catch (exc) {
+      setLoadingSession(false);
       setError(exc instanceof Error ? exc.message : "新对话创建失败。");
     }
   };

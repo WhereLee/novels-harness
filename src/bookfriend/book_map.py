@@ -80,7 +80,7 @@ def _as_chapter_list(value: Any) -> list[int]:
         chapter = _as_int(item)
         if chapter > 0 and chapter not in out:
             out.append(chapter)
-    return out
+    return sorted(out)
 
 
 class BookMap:
@@ -384,12 +384,16 @@ class BookMap:
             rows = conn.execute(
                 "SELECT * FROM entities "
                 "WHERE name LIKE ? OR aliases_json LIKE ? OR description LIKE ? "
-                "ORDER BY first_chapter, name LIMIT ?",
-                (like, like, like, limit),
+                "OR instr(?, name) > 0 "
+                "ORDER BY CASE WHEN first_chapter = 0 THEN 1 ELSE 0 END, "
+                "first_chapter, name LIMIT ?",
+                (like, like, like, query, limit),
             ).fetchall()
         else:
             rows = conn.execute(
-                "SELECT * FROM entities ORDER BY first_chapter, name LIMIT ?",
+                "SELECT * FROM entities "
+                "ORDER BY CASE WHEN first_chapter = 0 THEN 1 ELSE 0 END, "
+                "first_chapter, name LIMIT ?",
                 (limit,),
             ).fetchall()
         out: list[dict[str, Any]] = []
@@ -416,22 +420,32 @@ class BookMap:
             rows = conn.execute(
                 "SELECT * FROM scenes "
                 "WHERE title LIKE ? OR summary LIKE ? OR keywords_json LIKE ? "
+                "OR instr(?, title) > 0 "
                 "ORDER BY title LIMIT ?",
-                (like, like, like, limit),
+                (like, like, like, query, limit),
             ).fetchall()
         else:
             rows = conn.execute(
                 "SELECT * FROM scenes ORDER BY title LIMIT ?",
                 (limit,),
             ).fetchall()
-        return [
+        out = [
             {
                 "title": row["title"],
-                "chapters": _json_list(row["chapters_json"]),
+                "chapters": _as_chapter_list(
+                    _json_list(row["chapters_json"])
+                ),
                 "summary": row["summary"],
             }
             for row in rows
         ]
+        out.sort(
+            key=lambda item: (
+                item["chapters"][0] if item["chapters"] else 10**9,
+                item["title"],
+            )
+        )
+        return out
 
 
 def _json_list(value: Any) -> list[Any]:
