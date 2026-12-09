@@ -725,6 +725,30 @@ deliberate deferrals:
 - a full evidence envelope with per-quote `verified/recalled/unverified` state;
 - forcing a source check for factual no-tool answers;
 - build-time lab separation/code splitting (the lazy chunk is done);
-- `FinalAnswerPolicy` unification and remaining module splits. Remaining reviewer suggestions are
+- `FinalAnswerPolicy` unification and remaining module splits.
+
+## Round 2 — quote fast path
+
+The remaining performance pain was explicit quote requests: 43–86s, 6–10 LLM
+calls, 5–8 tools for one sentence. Added a `quote_mode`:
+
+- `_wants_quote(question)` now switches a `tool_mode=all` turn to a
+  locate-and-read tool set: `list_chapters`, `search_text`, `read_chapter`.
+- The system prompt gets a turn-level note: locate once, read around the hit,
+  answer when a quote is available; don't keep changing keywords.
+- `question_start` records `quote_mode` for evidence.
+
+Browser result:
+
+- “引用一句原文说明杨康是怎么死的，100字内，可以剧透。”
+  -> **14.4s**, 4 LLM calls, 4 tools, 106 chars, 2 quoted citations.
+  Top cited lines are 103 and 81 of `第36章 大军西征`; the answer quotes
+  “过了一会，杨康全身一阵扭曲，就此不动。” and the “第三条鲨鱼” exchange.
+- Previous runs: 42.9s / 86.3s, 6–10 LLM calls, 5–8 tools.
+- The answer is 6 chars over the 100-char request (within the 1.2x tolerance)
+  and keeps both cited lines.
+
+Non-quote value/simple questions are unchanged; the fast path only applies when
+the user explicitly asks for original text/quote. Remaining reviewer suggestions are
 structural (evidence envelope, forced factual tools, lab bundle, policy
 unification) rather than today-visible reader bugs.
