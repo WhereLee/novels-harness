@@ -68,25 +68,29 @@ Product invariants used for the review:
 - **Archived Wiki/prior cannot regenerate after replacement** (`librarian.py`):
   stable IDs are book_id+claim/content, so an archived item with the same ID is
   skipped forever even when the new corpus supports it.
-- **Session/Journal anchors after replacement are only partly fixed**: new turns
-  store a fingerprint and stale citations are hidden, but session meta remains
-  creation-time, and `_journal_anchors` is not yet filtered by fingerprint.
+- **Session/Journal anchors after replacement are mostly fixed**: history and
+  Journal anchors now filter by corpus fingerprint (with meta fallback), stale
+  citations are hidden, and the reader shows “这条回答基于旧正文”. Session meta
+  still stores only its creation-time fingerprint; a fork-new-session policy is
+  still undecided.
 - **Verifier/claim check is not wired into the Web path** (`server.py`): the
   verifier implementation now has a tool whitelist, but `send_message` does not
   pass `verify=True`/`claim_check=True`, and both paths lack cancel/deadline.
-- **Tool-phase budget is incomplete** (`agent.py`, `llm.py`): the 45s timeout
-  watches reasoning callbacks only; tool execution, provider retries/backoff and
-  fallback can exceed the turn budget, and cancel is not checked during retry
-  sleep.
-- **Frontend session races** (`ChatView.tsx`): `loadSession` has no
-  generation/abort guard; failed/cancelled user messages can be hidden then
-  reappear on refresh, and cancel ignores non-2xx responses.
+- **Tool-phase budget is partly fixed** (`agent.py`, `llm.py`): per-call tool
+  budget and the 45s step timeout now apply to content deltas as well as
+  reasoning; provider retry/backoff sleep and the final-answer call still lack a
+  hard deadline, and cancel is not checked during retry sleep.
+- **Frontend session races are partly fixed** (`ChatView.tsx`): `loadSession`
+  now has a generation guard, cancel checks non-2xx, and `stale_corpus` is typed
+  and displayed. Failed/cancelled turn duplication and retry edge cases still
+  need a browser pass.
 - **Replacement backup cleanup**: rollback is best-effort; if a restore rename
   fails, old backups are retained but the API cannot surface their paths.
 
 ## Selected P2/P3
 
-- Same corpus fingerprint upload still archives Wiki/prior/profile.
+- Same corpus fingerprint upload preserves profile/book_map/memory, but Wiki/
+  prior archival behavior still needs a product decision.
 - `BookMap`/`KnowledgeDB` trust mtimes and can commit empty tables after a
   partial read.
 - Librarian source budget can starve entries that reuse an existing source.
@@ -98,7 +102,6 @@ Product invariants used for the review:
 - HMAC middleware buffers full uploads and protects static assets.
 - Internal auth and static asset deployment behavior need documentation.
 - `JournalEntry.answer_truncated` off-by-one; `SessionStore` append lacks fsync.
-- `LibraryView` hardcodes `MIMO_API_KEY` in a hint.
 
 ## Test gaps worth adding
 
