@@ -204,8 +204,37 @@ research filter, and the hard length cap:
 
 This is down from 123–161s stopped runs on the same topic.
 
+The long multi-hop run remained unstable: with search gating and the read
+nudge it reached 3 reads, then still spent 44s+ invoking research; a later run
+spent 111s / 2866 tokens on the final draft after the 1500-char request, and was
+stopped at 165.9s. Two more safeguards are now in place:
+
+- research is off by default (`BOOKFRIEND_ENABLE_RESEARCH=on` opts in);
+- explicit word limits cut the streamed answer at 1.1x (sentence boundary) and
+  finalize the partial answer, instead of generating another ~1200 tokens;
+- main-turn caps lowered 80 steps / 60 tools / 900s -> 12 / 12 / 180s via
+  `BOOKFRIEND_MAX_STEPS`, `BOOKFRIEND_MAX_TOOL_CALLS`,
+  `BOOKFRIEND_TIME_BUDGET_S`.
+
+These need a fresh E2E run; the last long run was stopped during research, not
+during the final answer. The compact 300-char run already completed in 50.8s
+with 5 tools and no research, which is the target shape.
+
+Post-cap sanity check (黄蓉第一次正式出场，80 字内):
+
+- 17.3s, 5 LLM calls, 4 tools, 73 chars;
+- search gate fired after the third search; the model then read one range and
+  answered;
+- no research, no retry, length limit obeyed.
+
+The app remains healthy after the cap/gating changes; long multi-hop is the
+remaining stress case, but now bounded by 12 tools / 180s and streamed length
+cuts.
+
 ## Next iterations
 
+- Re-run the long multi-hop question with research off and the streaming cut;
+  confirm it reaches a ≤1500-char answer in <90s.
 - Validate phrase-first search on the long multi-hop question; expect fewer
   wrong-chapter reads.
 - Validate the read nudge/force on the multi-hop question and a shorter

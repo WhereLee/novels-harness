@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import time
 from dataclasses import dataclass, field
@@ -27,6 +28,10 @@ from .verify import AnswerVerifier
 
 class _TurnCancelled(Exception):
     """Raised from a streaming callback when the user stops the turn."""
+
+
+class _AnswerLimitReached(Exception):
+    """Raised when a streamed answer exceeds an explicit reader limit."""
 
 
 _REFUSAL_MARKERS = (
@@ -70,6 +75,17 @@ def _requested_char_limit(text: str) -> int | None:
     if "一句话" in text:
         return 100
     return None
+
+
+def _trim_answer_to_limit(text: str, limit: int) -> str:
+    value = text.strip()
+    if len(value) <= limit:
+        return value
+    cut = value[:limit]
+    boundary = max(cut.rfind(char) for char in "。！？!?\n")
+    if boundary >= int(limit * 0.5):
+        return cut[: boundary + 1].rstrip()
+    return cut.rstrip() + "…"
 
 _QUOTE_MARKS = str.maketrans("", "", "“”‘’\"'「」『』")
 
@@ -156,9 +172,9 @@ class BookFriendAgent:
         provider: ProviderConfig,
         model: ModelSpec,
         *,
-        max_steps: int = 80,
-        max_tool_calls: int = 60,
-        time_budget_s: float = 900.0,
+        max_steps: int = 12,
+        max_tool_calls: int = 12,
+        time_budget_s: float = 180.0,
         max_tokens: int | None = None,
         temperature: float = 0.5,
         budget: ContextBudget | None = None,
@@ -198,6 +214,14 @@ class BookFriendAgent:
             if schema.get("function", {}).get("name") != "research"
             or depth < max_depth
         ]
+        if os.environ.get(
+            "BOOKFRIEND_ENABLE_RESEARCH", "off"
+        ).strip().lower() not in ("1", "on", "true", "yes"):
+            self.tool_schemas = [
+                schema
+                for schema in self.tool_schemas
+                if schema.get("function", {}).get("name") != "research"
+            ]
         if mode == "research":
             allowed = {
                 "list_chapters",
@@ -432,6 +456,9 @@ class BookFriendAgent:
                 push_process(step)
                 return
 
+        answer_limit = _requested_char_limit(user_content)
+        answer_buffer: list[str] = []
+
         def reasoning_cb(text: str) -> None:
             if not text:
                 return
@@ -451,6 +478,13 @@ class BookFriendAgent:
                 return
             if cancel_check is not None and cancel_check():
                 raise _TurnCancelled
+            answer_buffer.append(text)
+            if (
+                answer_limit is not None
+                and sum(len(part) for part in answer_buffer)
+                > int(answer_limit * 1.1)
+            ):
+                raise _AnswerLimitReached
             if "first_delta_ms" not in timings:
                 timings["first_delta_ms"] = elapsed_ms()
             if on_delta is not None:
@@ -502,7 +536,6 @@ class BookFriendAgent:
             tool_mode = "all"
         tools_forbidden = tool_mode == "none"
         verification_tools = tool_mode == "all"
-        answer_limit = _requested_char_limit(user_content)
         if tool_mode == "none":
             active_tools: list[dict[str, Any]] = []
         elif tool_mode == "map_only":
@@ -608,6 +641,7 @@ class BookFriendAgent:
                     "证据够了，开始组织回答",
                 )
                 llm_started = time.monotonic()
+                answer_buffer.clear()
                 try:
                     response = self.client.chat(
                         messages,
@@ -617,6 +651,25 @@ class BookFriendAgent:
                         extra_body=extra_body,
                         on_delta=delta_cb,
                         on_reasoning=reasoning_cb,
+                    )
+                except _AnswerLimitReached:
+                    answer = _trim_answer_to_limit(
+                        "".join(answer_buffer),
+                        answer_limit or 0,
+                    )
+                    log(
+                        event="answer_limit",
+                        step=step,
+                        chars=len(answer),
+                        limit=answer_limit,
+                        forced=True,
+                    )
+                    claim_check = False
+                    if not answer:
+                        return finish("", "failed", "回答超过字数上限")
+                    return finish(
+                        answer + "\n\n（已到字数上限，先到这里。）",
+                        "ok",
                     )
                 except _TurnCancelled:
                     log(event="cancelled", step=step, in_stream=True)
@@ -677,6 +730,7 @@ class BookFriendAgent:
                 f"第 {step} 轮",
             )
             llm_started = time.monotonic()
+            answer_buffer.clear()
             try:
                 response = self.client.chat(
                     messages,
@@ -687,6 +741,24 @@ class BookFriendAgent:
                     extra_body=extra_body,
                     on_delta=delta_cb,
                     on_reasoning=reasoning_cb,
+                )
+            except _AnswerLimitReached:
+                answer = _trim_answer_to_limit(
+                    "".join(answer_buffer),
+                    answer_limit or 0,
+                )
+                log(
+                    event="answer_limit",
+                    step=step,
+                    chars=len(answer),
+                    limit=answer_limit,
+                )
+                claim_check = False
+                if not answer:
+                    return finish("", "failed", "回答超过字数上限")
+                return finish(
+                    answer + "\n\n（已到字数上限，先到这里。）",
+                    "ok",
                 )
             except _TurnCancelled:
                 log(event="cancelled", step=step, in_stream=True)
@@ -921,6 +993,10 @@ class BookFriendAgent:
             )
 
             step_ask: dict[str, Any] | None = None
+            allowed_tools = {
+                str(schema.get("function", {}).get("name"))
+                for schema in active_tools
+            }
             for call_index, call in enumerate(response.tool_calls, 1):
                 args = parse_tool_arguments(call.arguments)
                 usage.tool_calls += 1
@@ -933,7 +1009,17 @@ class BookFriendAgent:
                     self._tool_detail(call.name, args),
                 )
                 tool_started = time.monotonic()
-                observation = tools.execute(call.name, args)
+                if call.name not in allowed_tools:
+                    observation = {
+                        "available": False,
+                        "blocked": True,
+                        "note": (
+                            f"{call.name} 本轮已关闭；请用剩余工具，"
+                            "或直接基于已有证据回答。"
+                        ),
+                    }
+                else:
+                    observation = tools.execute(call.name, args)
                 observed_spans.extend(
                     spans_from_observation(call.name, args, observation)
                 )
@@ -1014,10 +1100,16 @@ class BookFriendAgent:
             reads_total += reads
             if reads_total >= 3 and not read_nudged and not force_next:
                 read_nudged = True
+                active_tools = [
+                    schema
+                    for schema in active_tools
+                    if schema.get("function", {}).get("name") != "research"
+                ]
                 log(
                     event="tool_nudge",
                     reason="reads_without_answer",
                     reads=reads_total,
+                    disabled=["research"],
                 )
                 messages.append(
                     {
@@ -1047,16 +1139,23 @@ class BookFriendAgent:
                 )
             if searches_since_read >= 2 and not search_nudged and not force_next:
                 search_nudged = True
+                disabled = {"search_text", "stats"}
+                active_tools = [
+                    schema
+                    for schema in active_tools
+                    if schema.get("function", {}).get("name") not in disabled
+                ]
                 log(
                     event="tool_nudge",
                     reason="search_without_read",
                     searches=searches_since_read,
+                    disabled=sorted(disabled),
                 )
                 messages.append(
                     {
                         "role": "user",
                         "content": (
-                            "你已经泛搜了 2 次。不要再 search_text；"
+                            "你已经泛搜了 2 次。search_text/stats 暂时关闭；"
                             "从命中里选最相关的一章，用 read_chapter 读原文，"
                             "读完再回答。"
                         ),
@@ -1139,6 +1238,8 @@ class BookFriendAgent:
     ) -> tuple[str, str]:
         if not isinstance(observation, dict):
             return "查完了", "done"
+        if observation.get("blocked"):
+            return "这个工具本轮已关闭", "done"
         if observation.get("error"):
             return f"没查成：{observation['error']}", "error"
         if name == "search_text":

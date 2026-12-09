@@ -148,11 +148,28 @@ shows `quoted` as 引用 and other spans as 原文/查过.
   over 1.2x the limit triggers one retry that combines quote cleanup with
   compression. The prompt treats the number as a hard cap. A 2845-token first
   draft was rewritten to 1089 chars this way.
+- With an explicit limit, streaming content is cut at 1.1x (preferring a
+  sentence boundary) and the partial answer is finalized. This prevents a
+  model from generating 2800+ answer tokens after the reader asked for 1500.
+- Main-turn hard caps default to 12 steps / 12 tool calls / 180s (`BOOKFRIEND_MAX_STEPS`,
+  `BOOKFRIEND_MAX_TOOL_CALLS`, `BOOKFRIEND_TIME_BUDGET_S` override them); the
+  research child is 8/6/90s. Previously 80/60/900s let a wandering turn run for
+  minutes before any limit applied.
 - After 3 `read_chapter` calls the agent nudges “answer if you have enough”;
   at 5 reads it removes tools and forces a final answer.
-- Research subagents are capped at 8 steps / 6 tools / 90s (was 30/24/300s) and
-  are removed from the tool list for requests of ≤400 characters. A compact
-  300-char question otherwise invoked research and hung past 80s.
+- After two `search_text`/`stats` calls without a read, those tools are removed
+  for the rest of the turn, not just nudged. The model had been ignoring the
+  nudge and issuing six broad searches plus a useless wiki lookup on the
+  三次饶命 question; it must then `read_chapter` or answer.
+- Removed tools are also rejected at execution time. The model ignored the
+  absent schema and still emitted `search_text` calls, so `allowed_tools` is now
+  checked before `BookTools.execute`; blocked calls return a note instead of
+  running.
+- Research subagents are off by default (`BOOKFRIEND_ENABLE_RESEARCH=on` to
+  opt in); the model repeatedly chose them on multi-hop questions and added
+  30–90s per call with little benefit. When enabled they are capped at 8 steps /
+  6 tools / 90s (was 30/24/300s), removed for requests of ≤400 characters, and
+  removed after the main agent has read 3 passages.
 - `BOOKFRIEND_READ_MAX_CHARS` docs/default aligned at 60000.
 - `min_citations` counts `read_chapter` spans only; search hits are candidates,
   not citations.
