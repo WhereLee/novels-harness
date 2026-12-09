@@ -152,10 +152,80 @@ above is the acceptance path.
   or fake-provider CI fault suite yet.
 - `LLMError.kind` is best-effort; local tool exceptions are not yet classified.
 
+## P1 — circuit breaker, fallback, metrics
+
+### Circuit breaker
+
+- `novel_harness.llm._CircuitBreaker`: per primary provider/model, thread-safe.
+- Default: open after 3 consecutive failures; cooldown 60s.
+- Env:
+  - `BOOKFRIEND_CIRCUIT_FAILURES=3`
+  - `BOOKFRIEND_CIRCUIT_COOLDOWN_S=60`
+- When open, the primary is skipped and the fallback is used immediately. The
+  breaker records a half-open probe after cooldown; success closes it, failure
+  re-opens it.
+- State is in-process and resets on restart. That is intentional for this
+  single-user app.
+
+### Cross-provider fallback
+
+- `BOOKFRIEND_FALLBACK_MODEL` (example `deepseek-flash`).
+- `make_resilient_client()` wraps the primary protocol client and a second
+  provider/model client. It only falls back before any token was emitted, so a
+  half-written answer is never spliced with a second model.
+- The fallback is best-effort: unknown alias or missing API key leaves the
+  primary untouched.
+- `last_protocol` / `last_fallback_reason` flow into the done payload and trace.
+
+### Metrics
+
+- `src/bookfriend/metrics.py` keeps a bounded rolling window of turn metrics:
+  status, elapsed, TTFT, LLM calls, tool calls, quoted citations, chars,
+  prompt/completion tokens, retry count, fallback reason, error kind.
+- `GET /api/metrics` returns totals, p50/p95 latency/TTFT, average calls,
+  LLM counters, circuit states, and the last 20 turns.
+- Counters include primary attempts/failures, fallback attempts/success/failure,
+  circuit-open skips, and protocol fallback outcomes.
+- `/api/health` now exposes `fallback_model`.
+
+### Evidence
+
+Real cross-provider fallback test:
+
+- Started a second server with `MIMO_BASE_URL` pointing at an unreachable port,
+  `MIMO_TIMEOUT=2`, `MIMO_MAX_RETRIES=1`, and
+  `BOOKFRIEND_FALLBACK_MODEL=deepseek-flash`.
+- First turn: primary timed out twice, protocol fallback failed twice, DeepSeek
+  fallback answered `第36章 大军西征` in **9.5s**. Metrics:
+  `fallback_turns=1`, `fallback_attempts=2`, `fallback_success=2`,
+  `primary_failures=2`, `protocol_fallback_failures=2`.
+- Second turn: the breaker had 3 failures and was **open**. It skipped the
+  primary (`circuit_open=1`) and answered via fallback in **5.3s**. Metrics:
+  `primary_attempts=3`, `fallback_success=4`, circuit state
+  `mimo/mimo-v2.6-flash: open`.
+- This proves both the breaker and the fallback, not just the happy path.
+
+### Tests added
+
+- `tests/test_resilient_client.py`: primary failure → fallback; emitted error
+  does not fallback; open circuit skips primary; cooldown probe; no-alias
+  returns primary.
+- `tests/test_metrics.py`: totals, percentiles, fallback/error counters.
+
+### Remaining P1
+
+- A fake-provider fault suite for 429/500/half-stream/malformed SSE should be
+  committed to CI rather than run ad hoc.
+- Replace the in-process metrics window with a small persistent dashboard if
+  the product needs history across restarts.
+- Provider-level cancel still cannot close a completely silent socket; it
+  checks on the next line/stream timeout.
+- Fallback capability parity (tool calling, context window, cost) needs a
+  policy rather than “whatever alias is configured”.
+
 ## Next
 
-1. Circuit breaker + second model/provider fallback.
-2. Structured metrics: TTFT, total, retries, fallback, tokens, cost.
-3. Fake provider fault suite (timeout, 429, 500, half stream, malformed SSE).
-4. Provider-level cancel that can close a silent HTTP connection.
-5. Durable turn state across server restarts, if the product needs it.
+1. Fake provider fault suite (timeout, 429, 500, half stream, malformed SSE).
+2. Provider-level cancel that can close a silent HTTP connection.
+3. Durable turn state across server restarts, if the product needs it.
+4. Frontend foundation + visual rewrite (the main next track).

@@ -218,13 +218,18 @@ Frontend 岗位反复出现：
 
 ### Phase 2 — AI 链路 P1（3–5 天）
 
-- circuit breaker + 第二模型 fallback。
-- 结构化 metric + lab trace 摘要（TTFT、重试、fallback、token、成本）。
-- 评测 baseline：10–15 个问题，按事实/引用/人物判断/比较/情节/元问题分类。
-- 安全：网页内容隔离、日志脱敏、kill switch。
+- [x] circuit breaker + 第二模型 fallback。
+- [x] 结构化 metric（`GET /api/metrics`：TTFT、p50/p95、重试、fallback、
+  token、circuit 状态、最近 20 轮）。
+- [ ] 评测 baseline：10–15 个问题，按事实/引用/人物判断/比较/情节/元问题分类。
+- [ ] 安全：网页内容隔离、日志脱敏、kill switch。
+- [ ] fake provider 故障注入固化成 CI。
 
 验收：主 provider 返回 429/500/断流时，用户看到明确状态，且有一次可用的
 fallback；trace 能回答“这次为什么慢/为什么失败”。
+
+证据：`docs/AI_RELIABILITY_ITERATIONS.md`（真实跨 provider fallback：主
+MIMO 不可达时 fallback DeepSeek 9.5s 回答；熔断后 5.3s 跳过主模型）。
 
 ### Phase 3 — 前端地基（3–4 天）
 

@@ -53,6 +53,9 @@ npm run dev
 ```text
 BOOKFRIEND_PROTOCOL=responses           # 或 chat_completions
 BOOKFRIEND_PROTOCOL_FALLBACK=chat_completions
+BOOKFRIEND_FALLBACK_MODEL=              # 例如 deepseek-flash；空则不跨模型 fallback
+BOOKFRIEND_CIRCUIT_FAILURES=3           # 连续失败多少次后熔断主模型
+BOOKFRIEND_CIRCUIT_COOLDOWN_S=60        # 熔断冷却时间
 BOOKFRIEND_MAX_STEPS=12
 BOOKFRIEND_MAX_TOOL_CALLS=12
 BOOKFRIEND_TIME_BUDGET_S=180

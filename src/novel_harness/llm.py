@@ -4,6 +4,7 @@ import http.client
 import json
 import os
 import random
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -11,7 +12,12 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from .config import ModelSpec, ProviderConfig
+from .config import (
+    ModelSpec,
+    ProviderConfig,
+    get_model,
+    get_provider_config,
+)
 
 
 class LLMError(RuntimeError):
@@ -289,6 +295,89 @@ def _retry_sleep(attempt: int, deadline: float | None) -> float:
     if remaining <= 0:
         return 0.0
     return min(jittered, remaining)
+
+
+_COUNTER_LOCK = threading.Lock()
+_COUNTERS: dict[str, int] = {
+    "primary_attempts": 0,
+    "primary_failures": 0,
+    "fallback_attempts": 0,
+    "fallback_success": 0,
+    "fallback_failures": 0,
+    "circuit_open": 0,
+    "protocol_fallback_attempts": 0,
+    "protocol_fallback_success": 0,
+    "protocol_fallback_failures": 0,
+}
+
+
+def _inc_counter(name: str, amount: int = 1) -> None:
+    with _COUNTER_LOCK:
+        _COUNTERS[name] = _COUNTERS.get(name, 0) + amount
+
+
+def llm_counters() -> dict[str, int]:
+    with _COUNTER_LOCK:
+        return dict(_COUNTERS)
+
+
+class _CircuitBreaker:
+    def __init__(self, threshold: int, cooldown_s: float):
+        self.threshold = max(1, threshold)
+        self.cooldown_s = max(0.0, cooldown_s)
+        self.failures = 0
+        self.opened_at = 0.0
+        self._lock = threading.Lock()
+
+    def allow(self) -> bool:
+        with self._lock:
+            if self.failures < self.threshold:
+                return True
+            return time.monotonic() - self.opened_at >= self.cooldown_s
+
+    def success(self) -> None:
+        with self._lock:
+            self.failures = 0
+            self.opened_at = 0.0
+
+    def failure(self) -> None:
+        with self._lock:
+            self.failures += 1
+            if self.failures >= self.threshold:
+                self.opened_at = time.monotonic()
+
+
+_BREAKER_LOCK = threading.Lock()
+_BREAKERS: dict[str, _CircuitBreaker] = {}
+
+
+def _breaker_for(key: str) -> _CircuitBreaker:
+    with _BREAKER_LOCK:
+        breaker = _BREAKERS.get(key)
+        if breaker is None:
+            breaker = _CircuitBreaker(
+                threshold=int(
+                    os.environ.get("BOOKFRIEND_CIRCUIT_FAILURES", "3") or 3
+                ),
+                cooldown_s=float(
+                    os.environ.get("BOOKFRIEND_CIRCUIT_COOLDOWN_S", "60")
+                    or 60
+                ),
+            )
+            _BREAKERS[key] = breaker
+        return breaker
+
+
+def circuit_snapshot() -> dict[str, dict[str, Any]]:
+    with _BREAKER_LOCK:
+        return {
+            key: {
+                "failures": breaker.failures,
+                "open": breaker.failures >= breaker.threshold,
+                "opened_at": breaker.opened_at,
+            }
+            for key, breaker in _BREAKERS.items()
+        }
 
 
 class ResponsesClient:
@@ -843,6 +932,106 @@ class ResponsesClient:
         raise last_error or LLMError("Responses 流式调用失败", emitted=True)
 
 
+class ResilientClient:
+    """Primary model/provider, then a configured fallback, with a breaker."""
+
+    def __init__(
+        self,
+        primary: Any,
+        fallback: Any,
+        *,
+        primary_key: str,
+        fallback_key: str,
+        breaker: _CircuitBreaker,
+    ):
+        self.primary = primary
+        self.fallback = fallback
+        self.primary_key = primary_key
+        self.fallback_key = fallback_key
+        self.last_protocol = str(getattr(primary, "protocol", ""))
+        self.last_fallback_reason = ""
+        self._breaker = breaker
+
+    @property
+    def protocol(self) -> str:
+        return str(getattr(self.primary, "protocol", ""))
+
+    def _fallback(self, kwargs: dict[str, Any]) -> LLMResponse:
+        _inc_counter("fallback_attempts")
+        try:
+            response = self.fallback.chat(**kwargs)
+        except LLMError as exc:
+            _inc_counter("fallback_failures")
+            raise LLMError(
+                (
+                    f"主模型不可用（{self.last_fallback_reason}）；"
+                    f"备模型也失败（{exc}）"
+                ),
+                emitted=exc.emitted,
+                kind=exc.kind,
+            ) from exc
+        _inc_counter("fallback_success")
+        self.last_protocol = str(
+            getattr(self.fallback, "last_protocol", "")
+            or getattr(self.fallback, "protocol", "")
+        )
+        return response
+
+    def chat(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        tools: list[dict[str, Any]] | None = None,
+        tool_choice: str | dict[str, Any] | None = None,
+        max_tokens: int | None = None,
+        temperature: float = 0.2,
+        extra_body: dict[str, Any] | None = None,
+        on_delta: Callable[[str], None] | None = None,
+        on_reasoning: Callable[[str], None] | None = None,
+        deadline: float | None = None,
+    ) -> LLMResponse:
+        kwargs = {
+            "messages": messages,
+            "tools": tools,
+            "tool_choice": tool_choice,
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+            "extra_body": extra_body,
+            "on_delta": on_delta,
+            "on_reasoning": on_reasoning,
+            "deadline": deadline,
+        }
+        if not self._breaker.allow():
+            _inc_counter("circuit_open")
+            self.last_fallback_reason = f"circuit_open:{self.primary_key}"
+            if self.fallback is None:
+                raise LLMError(
+                    f"主模型熔断中：{self.primary_key}",
+                    kind="circuit_open",
+                )
+            return self._fallback(kwargs)
+
+        _inc_counter("primary_attempts")
+        try:
+            response = self.primary.chat(**kwargs)
+        except LLMError as exc:
+            if exc.emitted:
+                raise
+            _inc_counter("primary_failures")
+            self._breaker.failure()
+            self.last_fallback_reason = f"{exc.kind}: {str(exc)[:200]}"
+            if self.fallback is None:
+                raise
+            return self._fallback(kwargs)
+        self._breaker.success()
+        self.last_fallback_reason = ""
+        self.last_protocol = str(
+            getattr(self.primary, "last_protocol", "")
+            or getattr(self.primary, "protocol", "")
+        )
+        return response
+
+
 class FallbackClient:
     """Try the primary protocol, fall back before any token has been shown."""
 
@@ -896,9 +1085,16 @@ class FallbackClient:
                 fallback_extra.pop("reasoning", None)
                 fallback_extra["thinking"] = {"type": "disabled"}
             kwargs["extra_body"] = fallback_extra or None
-            return self.fallback.chat(
-                messages, **kwargs, on_reasoning=on_reasoning
-            )
+            _inc_counter("protocol_fallback_attempts")
+            try:
+                response = self.fallback.chat(
+                    messages, **kwargs, on_reasoning=on_reasoning
+                )
+            except LLMError:
+                _inc_counter("protocol_fallback_failures")
+                raise
+            _inc_counter("protocol_fallback_success")
+            return response
 
 
 def make_client(
@@ -927,6 +1123,52 @@ def make_client(
     if fallback and primary.protocol == "responses":
         return FallbackClient(primary, ChatClient(provider, model))
     return primary
+
+
+def make_resilient_client(
+    provider: ProviderConfig,
+    model: ModelSpec,
+    fallback_alias: str = "",
+) -> Any:
+    """Primary client plus an optional cross-model fallback.
+
+    The fallback is intentionally best-effort: an unknown alias or a missing
+    API key must not prevent the primary model from working.
+    """
+
+    primary = make_client(provider, model)
+    alias = str(fallback_alias or "").strip()
+    if not alias:
+        return primary
+    try:
+        fallback_model = get_model(alias)
+    except Exception:  # noqa: BLE001 - fallback config is optional
+        return primary
+    if (
+        fallback_model.provider == model.provider
+        and fallback_model.model == model.model
+    ):
+        return primary
+    try:
+        fallback_provider = get_provider_config(fallback_model.provider)
+    except Exception:  # noqa: BLE001 - fallback config is optional
+        return primary
+    if not fallback_provider.api_key:
+        return primary
+    fallback = make_client(
+        fallback_provider,
+        fallback_model,
+        fallback=False,
+    )
+    primary_key = f"{model.provider}/{model.model}"
+    fallback_key = f"{fallback_model.provider}/{fallback_model.model}"
+    return ResilientClient(
+        primary,
+        fallback,
+        primary_key=primary_key,
+        fallback_key=fallback_key,
+        breaker=_breaker_for(primary_key),
+    )
 
 
 def web_search_tools(provider: str) -> list[dict[str, Any]]:

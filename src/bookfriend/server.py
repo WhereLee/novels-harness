@@ -25,7 +25,7 @@ from novel_harness.config import (
     get_provider_config,
     load_env,
 )
-from novel_harness.llm import make_client
+from novel_harness.llm import make_client, make_resilient_client
 from .agent import BookFriendAgent, QuestionResult
 from .book_map import build_book_map, write_book_map
 from .context import ContextBudget
@@ -50,6 +50,7 @@ from .logging_setup import (
     new_request_id,
     reset_request_id,
 )
+from .metrics import MetricsStore, TurnMetrics
 from .prior_selection import PriorSelectionRunner
 from .probe_judge import ProbeJudge
 from .profile import build_profile, load_profile, save_profile
@@ -162,6 +163,7 @@ MAX_TURN_RUNTIMES = max(
 )
 
 library = Library(LIBRARY_ROOT)
+_metrics = MetricsStore()
 _active_sessions: set[str] = set()
 _active_knowledge: set[str] = set()
 _active_book_counts: dict[str, int] = {}
@@ -278,6 +280,68 @@ def _last_event_id(request: Request) -> int:
         return max(0, int(raw))
     except ValueError:
         return 0
+
+
+_RETRY_EVENTS = frozenset(
+    {
+        "quote_retry",
+        "quote_request_retry",
+        "length_retry",
+        "source_retry",
+        "step_timeout",
+        "turn_deadline",
+        "planning_retry",
+        "half_retry",
+        "raw_tool_retry",
+        "forced_quality_retry",
+    }
+)
+
+
+def _record_turn_metrics(
+    session_id: str,
+    turn_id: str,
+    result: QuestionResult,
+    *,
+    fallback_reason: str = "",
+    error_kind: str = "",
+) -> None:
+    try:
+        quoted = sum(
+            1
+            for citation in (result.citations or [])
+            if citation.get("kind") == "quoted"
+        )
+        retries = sum(
+            1
+            for event in (result.trace or [])
+            if event.get("event") in _RETRY_EVENTS
+        )
+        _metrics.record(
+            TurnMetrics(
+                ts=datetime.now(timezone.utc).isoformat(),
+                session_id=session_id,
+                turn_id=turn_id,
+                status=result.status,
+                elapsed_ms=int(result.elapsed_ms or 0),
+                ttft_ms=int(result.timings.get("first_delta_ms", 0) or 0),
+                llm_calls=int(result.usage.get("llm_calls", 0) or 0),
+                tool_calls=int(result.usage.get("tool_calls", 0) or 0),
+                quoted=quoted,
+                chars=len(result.answer or ""),
+                prompt_tokens=int(
+                    result.usage.get("prompt_tokens", 0) or 0
+                ),
+                completion_tokens=int(
+                    result.usage.get("completion_tokens", 0) or 0
+                ),
+                retries=retries,
+                fallback_reason=fallback_reason,
+                error_kind=error_kind,
+            )
+        )
+    except Exception:  # noqa: BLE001 - metrics must never break a turn
+        log.exception("bookfriend: metrics record failed")
 
 
 def _begin_knowledge_run(book_id: str) -> bool:
@@ -589,10 +653,16 @@ def _make_agent(
         legacy_profile_path=record.profile_path,
     )
     max_tokens = _env_int("BOOKFRIEND_MAX_OUTPUT_TOKENS", 4_096) or None
+    client = make_resilient_client(
+        provider,
+        model,
+        os.environ.get("BOOKFRIEND_FALLBACK_MODEL", ""),
+    )
     return BookFriendAgent(
         book,
         provider,
         model,
+        client=client,
         max_steps=_env_int("BOOKFRIEND_MAX_STEPS", 12),
         max_tool_calls=_env_int("BOOKFRIEND_MAX_TOOL_CALLS", 12),
         time_budget_s=_env_float("BOOKFRIEND_TIME_BUDGET_S", 180.0),
@@ -940,12 +1010,18 @@ def health() -> dict[str, Any]:
             if protocol == "responses"
             else ""
         ),
+        "fallback_model": os.environ.get("BOOKFRIEND_FALLBACK_MODEL", ""),
         "api_key_configured": bool(provider.api_key),
         "web_built": _WEB_DIST.is_dir(),
         "library": str(LIBRARY_ROOT),
         "context": ContextBudget.from_env().to_dict(),
         "max_output_tokens": provider.max_output_tokens,
     }
+
+
+@app.get("/api/metrics")
+def metrics_snapshot() -> dict[str, object]:
+    return _metrics.snapshot()
 
 
 @app.get("/health")
@@ -2170,6 +2246,15 @@ def send_message(
                             "usage": result.usage,
                         },
                     )
+                    _record_turn_metrics(
+                        session_id,
+                        turn_id,
+                        result,
+                        fallback_reason=str(
+                            agent_meta.get("fallback_reason", "")
+                        ),
+                        error_kind="cancelled",
+                    )
                     return
 
                 store.append(
@@ -2192,6 +2277,14 @@ def send_message(
                         fallback_reason=str(
                             agent_meta.get("fallback_reason", "")
                         ),
+                    ),
+                )
+                _record_turn_metrics(
+                    session_id,
+                    turn_id,
+                    result,
+                    fallback_reason=str(
+                        agent_meta.get("fallback_reason", "")
                     ),
                 )
             except Exception as exc:
@@ -2238,6 +2331,15 @@ def send_message(
                         "request_id": request_id,
                         "kind": str(getattr(exc, "kind", "unknown")),
                     },
+                )
+                _record_turn_metrics(
+                    session_id,
+                    turn_id,
+                    failed,
+                    fallback_reason=str(
+                        agent_meta.get("fallback_reason", "")
+                    ),
+                    error_kind=str(getattr(exc, "kind", "unknown")),
                 )
             finally:
                 try:
