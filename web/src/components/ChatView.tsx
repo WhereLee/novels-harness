@@ -609,10 +609,6 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
             content: turn.answer,
             citations: turn.citations,
             staleCorpus: turn.stale_corpus,
-            toolCalls:
-              typeof turn.usage?.tool_calls === "number"
-                ? turn.usage.tool_calls
-                : undefined,
             observedSpans: turn.observed_spans,
             status: turn.status,
             process: turn.process,
@@ -918,10 +914,6 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
                 role: "assistant",
                 content: data.answer || "（这次没有返回内容）",
                 citations: data.citations,
-                toolCalls:
-                  typeof data.usage?.tool_calls === "number"
-                    ? data.usage.tool_calls
-                    : undefined,
                 observedSpans: data.observed_spans,
                 status: data.status,
                 process: data.process,
