@@ -124,6 +124,66 @@ class FakeClient:
         )
 
 
+class SequenceClient:
+    def __init__(self, contents: list[str]):
+        self.contents = contents
+        self.calls: list[list[dict[str, Any]]] = []
+
+    def chat(self, messages: list[dict[str, Any]], **kwargs: Any) -> LLMResponse:
+        self.calls.append(messages)
+        content = (
+            self.contents.pop(0)
+            if self.contents
+            else '{"chapters": [], "characters": [], "scenes": []}'
+        )
+        return LLMResponse(
+            content=content,
+            tool_calls=[],
+            annotations=[],
+            prompt_tokens=10,
+            completion_tokens=10,
+            finish_reason="stop",
+        )
+
+
+def test_build_book_map_completes_missing_chapter_summaries(
+    tmp_path: Path,
+) -> None:
+    book = make_book(tmp_path)
+    first = {
+        "chapters": [
+            {"seq": 1, "title": "第一章 开端", "summary": "张三出场"}
+        ],
+        "characters": [],
+        "scenes": [],
+    }
+    second = {
+        "chapters": [
+            {"seq": 2, "title": "第二章 转折", "summary": "李四离开"}
+        ]
+    }
+    client = SequenceClient(
+        [
+            json.dumps(first, ensure_ascii=False),
+            json.dumps(second, ensure_ascii=False),
+        ]
+    )
+    usage = Usage()
+
+    result = build_book_map(
+        client,
+        book,
+        title="测试书",
+        usage=usage,
+        complete_chapters=True,
+    )
+
+    by_seq = {item["seq"]: item for item in result["chapters"]}
+    assert by_seq[2]["summary"] == "李四离开"
+    assert result["summary_batches"] == 1
+    assert usage.llm_calls == 2
+
+
 def test_book_map_keeps_every_chapter_for_large_books(
     tmp_path: Path,
 ) -> None:

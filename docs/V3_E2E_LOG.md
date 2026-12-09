@@ -242,6 +242,22 @@ Final long stress run (1500-char 三次饶命, research off, hard caps):
 - the 180s cap was not reached. This is quality-preserving but still the most
   expensive shape; simple/compact questions are 3–50s.
 
+## Map coverage audit (2026-12-10)
+
+Current `chapter_map.json`: 12 chapters have LLM summaries, 29 still use the
+opening-line fallback (most of chapters 3–41). The aligned titles are correct,
+but “use the map” on a fallback chapter returns raw opening text.
+
+Added a best-effort completion pass: batches of 8 chapters, first 50 lines each,
+24k chars, one ≤40-char summary per chapter. `build_book_map(..., complete_chapters=True)`
+is used by the server endpoint.
+
+Rebuild result: 150s, 38/41 chapters now have summaries (was 12/41); fallback
+remaining at seq 27/28/36. The map question “第14章 桃花岛主” returned in 3.5s
+and honestly said “开头写江南六怪到归云庄……” — the completion summary is
+grounded in the opening, not a full plot summary. Remaining gap: 3 chapters and
+weak opening-only summaries for transition chapters.
+
 ## Next iterations
 
 - Quality review (2026-12-10): README/SCOPE still advertised 80/60/900
@@ -249,9 +265,9 @@ Final long stress run (1500-char 三次饶命, research off, hard caps):
   machinery.
 - Test the post-generation compression retry on an answer that goes well past
   its explicit limit (no stream cut now); check that all requested items survive.
+- Fill the 3 remaining map summaries (seq 27/28/36) and consider sampling the
+  chapter end as well as the opening for transition chapters.
 - If multi-hop planning still dominates, try a smaller/faster tool-planning
   model and keep the main model for final synthesis.
-- Consider a two-pass map build (all chapter summaries first, then cast/scenes)
-  so navigation covers every chapter instead of falling back to opening lines.
 - Test a much larger book (斗破/都市) for upload, search and read latency.
 - Optionally hide failed/error turns in the session UI.

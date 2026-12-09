@@ -1061,6 +1061,7 @@ def _do_build_book_map(
         author=record.author,
         usage=usage,
         max_chapters=max(1, int(payload.max_chapters)),
+        complete_chapters=True,
     )
     write_book_map(record.root, data)
     record.save()
@@ -1070,6 +1071,7 @@ def _do_build_book_map(
         "characters": len(data.get("characters", [])),
         "scenes": len(data.get("scenes", [])),
         "sample_chars": data.get("sample_chars", 0),
+        "summary_batches": data.get("summary_batches", 0),
         "usage": usage.as_dict(),
     }
 

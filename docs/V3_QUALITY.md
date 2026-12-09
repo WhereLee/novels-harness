@@ -93,6 +93,11 @@ shows `quoted` as 引用 and other spans as 原文/查过.
 - Quote verification now returns immediately when there are no quote candidates
   and avoids loading `full_text()` when all quotes were observed this turn.
 - `book_map` keeps every chapter; it no longer truncates chapter_map to 200.
+- Map build runs a best-effort second pass for chapters the main prompt skipped:
+  batches of 8 chapters × 50 opening lines, capped at 24k chars / 64 chapters
+  per build, one summary per chapter. Rebuild raised coverage from 12/41 to
+  38/41 chapters in 150s; the remaining 3 and opening-only transition summaries
+  are known gaps.
 - Map build input now labels every sample header and chapter with the file
   sequence number (`[seq=N]` / `N:title`), and the model must copy the chapter
   title. The builder matches by title first, because books with a “序” made the
@@ -238,6 +243,30 @@ Run: `python -m pytest -q` and `cd web && npm run build`.
 Last recorded automated result: 324 Python tests passed before the E2E-only
 phase. The E2E changes are validated through the browser/Journal loop; pytest
 was intentionally not re-run in this phase.
+
+## Quality audit (2026-12-10)
+
+Reviewed README / SCOPE / ARCHITECTURE and the E2E changes against the product
+order (quality → performance → cost) and the evaluation rubric.
+
+Findings:
+
+- README/SCOPE still advertised 80/60/900 budgets, 60 search hits and the
+  research subagent as default. Those drifted from the code; now aligned.
+- A 1.1x streamed-answer cut had been added for latency. Review + external
+  practice both warn that truncation can remove requested items/evidence, so it
+  was removed. Explicit limits are now prompt + one post-generation compression
+  retry, under the 4096 output cap.
+- Phrase-first search, quote-line anchoring, map title matching, search/read
+  gates and execution-time tool rejection are kept: they improved evidence and
+  reduced retrieval thrash without changing what counts as evidence.
+- Research stays opt-in. The main loop produced a 931-char, fully cited
+  three-instance answer without it in 143s; simple/compact turns are 4–50s.
+- Remaining quality gaps: 29/41 chapter summaries are still opening-line
+  fallbacks; tool-phase planning can dominate multi-hop latency; failed turns
+  remain visible in the session list; larger books are untested.
+
+The next changes should target those gaps, not add more global heuristics.
 
 ## Resume notes
 

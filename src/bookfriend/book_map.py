@@ -444,6 +444,104 @@ def _parse_json(text: str) -> dict[str, Any]:
     return data
 
 
+_CHAPTER_SUMMARY_PROMPT = """你是《{title}》的阅读地图整理员。
+为下面每个章节写一句导航摘要，只根据给出的章节开头，不写结局，不编造。
+
+输出严格 JSON：
+{"chapters": [{"seq": 2, "title": "章节标题（原样复制）", "summary": "不超过 40 字"}]}
+
+规则：
+- seq 和 title 必须从输入原样复制；不要用标题里的“第01章”数字当 seq。
+- 只写这一章开头能支持的内容；不确定就写“开头写……”而不是补剧情。
+- 只输出 JSON，不要 Markdown，不要解释。
+"""
+
+
+def _complete_chapter_summaries(
+    client: Any,
+    book: Book,
+    chapter_map: dict[int, dict[str, Any]],
+    sections: list[Any],
+    usage: Usage | None,
+    *,
+    batch_size: int = 8,
+    lines_per_chapter: int = 50,
+    max_chapters: int = 64,
+) -> int:
+    """Best-effort second pass for chapters the main map call skipped."""
+
+    section_by_seq = {int(section.seq): section for section in sections}
+    title_to_seq = {
+        _clip(section.title, 200): int(section.seq) for section in sections
+    }
+    missing = [
+        seq
+        for seq in section_by_seq
+        if not (chapter_map.get(seq) or {}).get("summary")
+    ][: max(0, max_chapters)]
+    batches = 0
+    for offset in range(0, len(missing), batch_size):
+        batch = missing[offset : offset + batch_size]
+        parts: list[str] = []
+        chars = 0
+        for seq in batch:
+            section = section_by_seq[seq]
+            try:
+                text = book.read(
+                    seq, start=1, end=lines_per_chapter
+                ).get("text", "")
+            except (KeyError, OSError):
+                continue
+            if not str(text).strip():
+                continue
+            chunk = f"\n## [seq={seq}] {section.title}\n{text}"
+            if parts and chars + len(chunk) > 24_000:
+                break
+            parts.append(chunk)
+            chars += len(chunk)
+        if not parts:
+            continue
+        batches += 1
+        response = client.chat(
+            [
+                {
+                    "role": "system",
+                    "content": _CHAPTER_SUMMARY_PROMPT.replace(
+                        "{title}", book.title
+                    ),
+                },
+                {"role": "user", "content": "章节样本：\n" + "".join(parts)},
+            ],
+            temperature=0.2,
+            max_tokens=2_500,
+        )
+        if usage is not None:
+            usage.add(response)
+        try:
+            data = _parse_json(response.content)
+        except (ValueError, json.JSONDecodeError):
+            continue
+        raw = data.get("chapters")
+        if not isinstance(raw, list):
+            continue
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            raw_title = _clip(item.get("title"), 200)
+            seq = title_to_seq.get(raw_title) or _as_int(item.get("seq"))
+            if seq not in batch:
+                continue
+            summary = _clip(item.get("summary"), 120)
+            if not summary:
+                continue
+            chapter_map[seq] = {
+                "seq": seq,
+                "title": section_by_seq[seq].title,
+                "summary": summary,
+            }
+    return batches
+
+
 def build_book_map(
     client: Any,
     book: Book,
@@ -452,6 +550,7 @@ def build_book_map(
     author: str = "",
     usage: Usage | None = None,
     max_chapters: int = 24,
+    complete_chapters: bool = False,
 ) -> dict[str, Any]:
     sample = _sample_text(
         book,
@@ -532,6 +631,19 @@ def build_book_map(
                 "title": section_by_seq[seq].title,
                 "summary": _clip(item.get("summary"), 200),
             }
+
+    summary_batches = 0
+    if complete_chapters:
+        try:
+            summary_batches = _complete_chapter_summaries(
+                client,
+                book,
+                chapter_map,
+                sections,
+                usage,
+            )
+        except Exception:
+            summary_batches = 0
 
     # Keep every chapter navigable; fall back to the ingest-time opening line.
     chapter_rows: list[dict[str, Any]] = []
@@ -614,6 +726,7 @@ def build_book_map(
         "scenes": scenes,
         "sample_chars": len(sample),
         "max_chapters": max_chapters,
+        "summary_batches": summary_batches,
     }
 
 
