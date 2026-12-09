@@ -146,6 +146,7 @@ export type BookRecord = {
   created_at: string;
   updated_at: string;
   profile_version: number;
+  reader_version?: number;
 };
 
 export type CastMember = {
@@ -176,9 +177,23 @@ export type ChapterInfo = {
   chars: number;
 };
 
+export type ReaderProfile = {
+  reader_id: string;
+  book_id: string;
+  preferences: string[];
+  boundaries: string[];
+  angles: string[];
+  notes: string[];
+  reading_progress: string;
+  open_questions: string[];
+  version: number;
+  updated_at: string;
+};
+
 export type BookDetail = {
   book: BookRecord;
   profile: BookProfile | null;
+  reader_profile?: ReaderProfile | null;
   chapters: ChapterInfo[];
 };
 

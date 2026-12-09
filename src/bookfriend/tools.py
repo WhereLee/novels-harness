@@ -10,6 +10,7 @@ from novel_harness.book import Book
 from novel_harness.config import ModelSpec, ProviderConfig
 from novel_harness.llm import ChatClient, web_search_tools
 
+from .book_map import BookMap
 from .knowledge import KnowledgeStore
 from .memory import BookMemory
 from .usage import Usage
@@ -315,6 +316,7 @@ class BookTools:
         web: WebSearcher,
         usage: Usage,
         memory: BookMemory | None = None,
+        book_map: BookMap | None = None,
         knowledge: KnowledgeStore | None = None,
         research_runner: Any | None = None,
         profile_update: Callable[[str, str, str], dict[str, Any]] | None = None,
@@ -323,6 +325,7 @@ class BookTools:
         self.web = web
         self.usage = usage
         self.memory = memory
+        self.book_map = book_map
         self.knowledge = knowledge
         self.research_runner = research_runner
         self.profile_update = profile_update
@@ -382,17 +385,18 @@ class BookTools:
                     return {"error": "pattern 不能为空"}
                 return self.book.stats(pattern)
             if name == "book_memory":
-                if self.memory is None:
+                kind = str(args.get("kind", "all"))
+                limit = int(args.get("limit", 40))
+                query = str(args.get("query", ""))
+                if self.book_map is not None:
+                    result = self.book_map.query(kind, query, limit)
+                elif self.memory is not None:
+                    result = self.memory.query(kind, query, limit)
+                else:
                     return {
                         "available": False,
                         "note": "本书没有人物/场景卡；请直接用 search_text 和 read_chapter 查原文。",
                     }
-                kind = str(args.get("kind", "all"))
-                result = self.memory.query(
-                    kind,
-                    str(args.get("query", "")),
-                    int(args.get("limit", 40)),
-                )
                 if (
                     kind in ("characters", "character", "scenes", "scene")
                     and not result.get("results")

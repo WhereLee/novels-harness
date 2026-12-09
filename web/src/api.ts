@@ -226,6 +226,15 @@ export async function consolidateKnowledgeAsync(
   );
 }
 
+export async function buildBookMapAsync(
+  bookId: string,
+  maxChapters = 24,
+): Promise<KnowledgeJob> {
+  return postKnowledgeJob(`/api/books/${bookId}/book-map/build`, {
+    max_chapters: maxChapters,
+  });
+}
+
 export async function selectPriorAsync(
   bookId: string,
   maxCandidates = 3,

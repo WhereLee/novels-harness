@@ -68,6 +68,7 @@ BOOKFRIEND_AUTO_PROFILE=on              # 上传后后台生成阅读档案；of
 BOOKFRIEND_PROFILE_SAMPLE_CHARS=40000
 BOOKFRIEND_PROFILE_LINES_PER_CHAPTER=60
 BOOKFRIEND_PROFILE_MAX_CHAPTERS=24
+BOOKFRIEND_USE_PRIOR=off                 # 阅读先验选择是实验，默认不注入新会话
 ```
 
 上下文预算按 token，不按字符。聊天头部的“上下文”可以查看当前估算用量，并手动“压缩到现在”；压缩只改模型上下文，原始会话仍保留。
@@ -88,8 +89,10 @@ data/library/<book_id>/
   book.json              # 元数据、状态、语料指纹
   raw/manifest.json      # 章节清单
   raw/001_....txt        # 原始章节
-  profile.json           # 阅读档案：书的信息 + 用户长期偏好
-  memory/chapter_map.json # 章节导航卡（人物/场景卡可选，当前默认不生成）
+  profile.json           # 书的自动阅读档案（题材/风格/人物/术语）
+  readers/<id>.json      # 读者偏好、边界、进度、未解决问题（默认 local）
+  book_map.db            # SQLite 阅读地图：章节/人物/场景（按需构建）
+  memory/chapter_map.json # 章节导航卡（人物/场景 JSON 是 book_map 的源数据）
   sessions/<id>.jsonl    # 会话日志（完整对话，可恢复）
   sessions/<id>.json     # 会话元数据
   knowledge/
@@ -112,7 +115,8 @@ data/library/<book_id>/
 - **引用有来源**：`read_chapter` / `search_text` 的 span 会记录为 `observed`；回答里真正引用的句子标记为 `quoted`。
 - **引文核对**：回答中的引文会先对照本轮读过的 span，再对照全书；全书存在但本轮没读过的，保留为“回忆引用”，不会被误删。
 - **Journal**：每轮记录问题、回答摘要、工具、引用坐标、语料指纹；Librarian 从 Journal + 原文提炼候选 Wiki / 先验。
-- **知识飞轮**：Librarian 只写 candidate；人工在知识库面板启用；先验选择在 selection probes 上比较 baseline / active / candidates，通过 holdout 和成本约束后才晋升；回归评测带 probe set hash，集合变了就不做跨版本否决。
+- **知识沉淀 + 回归评测**：Librarian 只写 candidate；人工在知识库面板启用。阅读先验选择是实验功能，比较 baseline / active / candidates，并通过 holdout 和成本约束；默认 `BOOKFRIEND_USE_PRIOR=off`，不注入新会话。回归评测带 probe set hash，集合变了就不做跨版本否决。
+- **阅读地图**：知识库里的“建阅读地图”会把章节、人物、场景整理成 `book_map.db`（SQLite）；它只作导航，不是证据。
 
 知识整理也可以无头运行（server 停止时更安全）：
 
@@ -126,7 +130,9 @@ PYTHONPATH=src python -m bookfriend.evaluation --book <book_id>
 ## 当前实现
 
 - 主 Agent：工具循环、上下文压缩、流式输出、错误重试。
-- 上传后切章和建原文索引；阅读档案后台生成，失败不影响聊天。
+- 上传后切章和建原文索引；书的阅读档案后台生成，失败不影响聊天。
+- 读者偏好单独存在 `readers/<id>.json`，和书的自动档案分开。
+- 阅读地图按需构建到 `book_map.db`，Agent 的 `book_memory` 优先查 SQLite 地图。
 - 稳定前缀缓存：固定规则 → 阅读偏好 → 历史；usage 记录 `cached_tokens` / `cache_miss_tokens`。
 - 协议：默认 OpenAI Responses（无状态 `input` + `function_call_output`），流式 reasoning 和工具事件驱动过程面板；Chat Completions 只作应急回退。
 - 过程面板：流式时默认展开，步骤追加，完成后折叠，刷新可恢复；停止/错误保持展开。

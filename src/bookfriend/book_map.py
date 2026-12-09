@@ -1,0 +1,571 @@
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+from pathlib import Path
+from typing import Any
+
+from novel_harness.book import Book
+
+from .profile import _sample_text
+from .usage import Usage
+
+_CHAPTER_LIMIT = 200
+_CHARACTER_LIMIT = 40
+_SCENE_LIMIT = 80
+
+_BUILD_PROMPT = """你是《{title}》的阅读地图整理员。只根据给出的章节样本，输出导航用的 JSON。
+
+输出严格 JSON：
+{
+  "chapters": [{"seq": 1, "summary": "一句话，不改写原文事实"}],
+  "characters": [
+    {"name": "人物名", "aliases": ["别名"], "first_chapter": 1,
+     "key_chapters": [1, 2], "description": "一句人物定位"}
+  ],
+  "scenes": [
+    {"title": "场景名", "chapters": [1, 2], "summary": "一句场景概括",
+     "keywords": ["关键词"]}
+  ]
+}
+
+规则：
+- 只用样本里出现过的章节、人物、场景；不要编造。
+- seq 必须是真实章号；不确定就省略。
+- 人物最多 40 个，场景最多 80 个，只写对阅读导航有用的。
+- 这是导航地图，不是原文证据；不要写结局，不要写完整剧情梗概。
+- 只输出 JSON，不要 Markdown。
+"""
+
+
+def _clip(text: Any, limit: int) -> str:
+    value = " ".join(str(text or "").split())
+    if len(value) <= limit:
+        return value
+    return value[: max(0, limit - 1)] + "…"
+
+
+def _as_int(value: Any, default: int = 0) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _as_list(value: Any, limit: int) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    out: list[str] = []
+    for item in value:
+        text = " ".join(str(item or "").split())
+        if text and text not in out:
+            out.append(text)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _as_chapter_list(value: Any) -> list[int]:
+    if not isinstance(value, list):
+        return []
+    out: list[int] = []
+    for item in value:
+        chapter = _as_int(item)
+        if chapter > 0 and chapter not in out:
+            out.append(chapter)
+    return out
+
+
+class BookMap:
+    """SQLite-backed navigation map for a book.
+
+    JSON memory files remain the source of truth; this is a derived read model
+    that can be rebuilt from them. It gives the agent fast structured lookups
+    without turning novel text into vector chunks.
+    """
+
+    def __init__(self, book_root: Path, memory_root: Path | None = None):
+        self.book_root = Path(book_root)
+        self.memory_root = Path(memory_root or (self.book_root / "memory"))
+        self.path = self.book_root / "book_map.db"
+        self._lock = threading.RLock()
+
+    def _connect(self) -> sqlite3.Connection:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(self.path, timeout=30)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
+        self._ensure_schema(conn)
+        return conn
+
+    @staticmethod
+    def _ensure_schema(conn: sqlite3.Connection) -> None:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS meta (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS chapters (
+                seq INTEGER PRIMARY KEY,
+                title TEXT NOT NULL,
+                summary TEXT NOT NULL,
+                chars INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS entities (
+                name TEXT PRIMARY KEY,
+                aliases_json TEXT NOT NULL,
+                first_chapter INTEGER NOT NULL,
+                key_chapters_json TEXT NOT NULL,
+                description TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS scenes (
+                title TEXT PRIMARY KEY,
+                chapters_json TEXT NOT NULL,
+                summary TEXT NOT NULL,
+                keywords_json TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_entities_name ON entities(name);
+            CREATE INDEX IF NOT EXISTS idx_scenes_title ON scenes(title);
+            """
+        )
+
+    def _read_memory(self, name: str) -> list[dict[str, Any]]:
+        path = self.memory_root / name
+        if not path.is_file():
+            return []
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return []
+        return [item for item in data if isinstance(item, dict)] if isinstance(data, list) else []
+
+    def _mtimes(self) -> dict[str, int]:
+        out: dict[str, int] = {}
+        for name in ("chapter_map.json", "characters.json", "scenes.json"):
+            try:
+                out[name] = (self.memory_root / name).stat().st_mtime_ns
+            except OSError:
+                out[name] = 0
+        return out
+
+    def sync(self, *, force: bool = False) -> bool:
+        with self._lock:
+            conn = self._connect()
+            try:
+                mtimes = self._mtimes()
+                row = conn.execute(
+                    "SELECT value FROM meta WHERE key = 'input_mtimes'"
+                ).fetchone()
+                stored: dict[str, int] | None = None
+                if row is not None:
+                    try:
+                        stored = json.loads(str(row["value"]))
+                    except (TypeError, json.JSONDecodeError):
+                        stored = None
+                if not force and stored == mtimes:
+                    return False
+                self._rebuild_locked(conn, mtimes)
+                return True
+            finally:
+                conn.close()
+
+    def _rebuild_locked(
+        self,
+        conn: sqlite3.Connection,
+        mtimes: dict[str, int],
+    ) -> None:
+        chapters = self._read_memory("chapter_map.json")
+        characters = self._read_memory("characters.json")
+        scenes = self._read_memory("scenes.json")
+        conn.execute("DELETE FROM chapters")
+        conn.execute("DELETE FROM entities")
+        conn.execute("DELETE FROM scenes")
+        for item in chapters:
+            seq = _as_int(item.get("seq"))
+            if seq <= 0:
+                continue
+            conn.execute(
+                "INSERT OR REPLACE INTO chapters(seq, title, summary, chars) "
+                "VALUES (?, ?, ?, ?)",
+                (
+                    seq,
+                    _clip(item.get("title"), 200),
+                    _clip(item.get("summary"), 400),
+                    _as_int(item.get("chars")),
+                ),
+            )
+        for item in characters:
+            name = _clip(item.get("name"), 120)
+            if not name:
+                continue
+            conn.execute(
+                "INSERT OR REPLACE INTO entities"
+                "(name, aliases_json, first_chapter, key_chapters_json, description) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (
+                    name,
+                    json.dumps(
+                        _as_list(item.get("aliases", []), 12),
+                        ensure_ascii=False,
+                    ),
+                    _as_int(item.get("first_chapter")),
+                    json.dumps(
+                        _as_chapter_list(item.get("key_chapters", [])),
+                        ensure_ascii=False,
+                    ),
+                    _clip(item.get("description"), 600),
+                ),
+            )
+        for item in scenes:
+            title = _clip(item.get("title"), 120)
+            if not title:
+                continue
+            conn.execute(
+                "INSERT OR REPLACE INTO scenes"
+                "(title, chapters_json, summary, keywords_json) "
+                "VALUES (?, ?, ?, ?)",
+                (
+                    title,
+                    json.dumps(
+                        _as_chapter_list(item.get("chapters", [])),
+                        ensure_ascii=False,
+                    ),
+                    _clip(item.get("summary"), 600),
+                    json.dumps(
+                        _as_list(item.get("keywords", []), 12),
+                        ensure_ascii=False,
+                    ),
+                ),
+            )
+        conn.execute(
+            "INSERT OR REPLACE INTO meta(key, value) VALUES ('input_mtimes', ?)",
+            (json.dumps(mtimes),),
+        )
+        conn.commit()
+
+    def query(self, kind: str, query: str = "", limit: int = 40) -> dict[str, Any]:
+        kind = kind.strip().lower()
+        query = query.strip()
+        limit = max(1, min(int(limit), 40))
+        self.sync()
+        conn = self._connect()
+        try:
+            if kind == "chapters":
+                rows = self._query_chapters(conn, query, limit)
+                return {
+                    "kind": "chapters",
+                    "query": query,
+                    "results": rows,
+                    "note": "章节卡只作导航；具体情节回原文。",
+                }
+            if kind in ("characters", "character"):
+                rows = self._query_entities(conn, query, limit)
+                return {
+                    "kind": "characters",
+                    "query": query,
+                    "results": rows,
+                    "note": "人物卡只作导航；具体情节回原文。",
+                }
+            if kind in ("scenes", "scene"):
+                rows = self._query_scenes(conn, query, limit)
+                return {
+                    "kind": "scenes",
+                    "query": query,
+                    "results": rows,
+                    "note": "场景卡只作导航；具体情节回原文。",
+                }
+            chapter_count = conn.execute(
+                "SELECT COUNT(*) AS n FROM chapters"
+            ).fetchone()["n"]
+            entity_count = conn.execute(
+                "SELECT COUNT(*) AS n FROM entities"
+            ).fetchone()["n"]
+            scene_count = conn.execute(
+                "SELECT COUNT(*) AS n FROM scenes"
+            ).fetchone()["n"]
+            characters = self._query_entities(conn, "", limit)
+            return {
+                "kind": "all",
+                "counts": {
+                    "chapters": int(chapter_count or 0),
+                    "characters": int(entity_count or 0),
+                    "scenes": int(scene_count or 0),
+                },
+                "characters": [
+                    {"name": item["name"], "aliases": item["aliases"]}
+                    for item in characters
+                ],
+                "note": "先选 kind：chapters / characters / scenes。",
+            }
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _query_chapters(
+        conn: sqlite3.Connection,
+        query: str,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        if query:
+            like = f"%{query}%"
+            rows = conn.execute(
+                "SELECT seq, title, summary FROM chapters "
+                "WHERE title LIKE ? OR summary LIKE ? "
+                "ORDER BY seq LIMIT ?",
+                (like, like, limit),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT seq, title, summary FROM chapters ORDER BY seq LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    @staticmethod
+    def _query_entities(
+        conn: sqlite3.Connection,
+        query: str,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        if query:
+            like = f"%{query}%"
+            rows = conn.execute(
+                "SELECT * FROM entities "
+                "WHERE name LIKE ? OR aliases_json LIKE ? OR description LIKE ? "
+                "ORDER BY first_chapter, name LIMIT ?",
+                (like, like, like, limit),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM entities ORDER BY first_chapter, name LIMIT ?",
+                (limit,),
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for row in rows:
+            out.append(
+                {
+                    "name": row["name"],
+                    "aliases": _json_list(row["aliases_json"]),
+                    "first_chapter": int(row["first_chapter"] or 0),
+                    "key_chapters": _json_list(row["key_chapters_json"]),
+                    "description": row["description"],
+                }
+            )
+        return out
+
+    @staticmethod
+    def _query_scenes(
+        conn: sqlite3.Connection,
+        query: str,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        if query:
+            like = f"%{query}%"
+            rows = conn.execute(
+                "SELECT * FROM scenes "
+                "WHERE title LIKE ? OR summary LIKE ? OR keywords_json LIKE ? "
+                "ORDER BY title LIMIT ?",
+                (like, like, like, limit),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM scenes ORDER BY title LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [
+            {
+                "title": row["title"],
+                "chapters": _json_list(row["chapters_json"]),
+                "summary": row["summary"],
+            }
+            for row in rows
+        ]
+
+
+def _json_list(value: Any) -> list[Any]:
+    try:
+        data = json.loads(str(value))
+    except (TypeError, json.JSONDecodeError):
+        return []
+    return data if isinstance(data, list) else []
+
+
+def _parse_json(text: str) -> dict[str, Any]:
+    raw = str(text or "").strip()
+    if raw.startswith("```"):
+        lines = raw.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip().startswith("```"):
+            lines = lines[:-1]
+        raw = "\n".join(lines).strip()
+    start = raw.find("{")
+    end = raw.rfind("}")
+    if start < 0 or end <= start:
+        raise ValueError("模型没有输出 JSON 对象")
+    data = json.loads(raw[start : end + 1])
+    if not isinstance(data, dict):
+        raise ValueError("模型输出不是 JSON 对象")
+    return data
+
+
+def build_book_map(
+    client: Any,
+    book: Book,
+    *,
+    title: str,
+    author: str = "",
+    usage: Usage | None = None,
+    max_chapters: int = 24,
+) -> dict[str, Any]:
+    sample = _sample_text(
+        book,
+        max_chapters_override=max_chapters,
+    )
+    if not sample.strip():
+        raise ValueError("这本书没有可用于建图的正文")
+
+    prompt = (
+        f"书名：{title}\n作者：{author or '未知'}\n"
+        f"章节标题：{'；'.join(c.title for c in book.chapters())}\n"
+        f"\n正文样本：\n{sample}"
+    )
+    response = client.chat(
+        [
+            {"role": "system", "content": _BUILD_PROMPT.replace("{title}", title)},
+            {"role": "user", "content": prompt},
+        ],
+        temperature=0.2,
+    )
+    if usage is not None:
+        usage.add(response)
+    data = _parse_json(response.content)
+
+    valid_chapters = {int(section.seq) for section in book.chapters() if section.seq}
+    chapter_map: dict[int, dict[str, Any]] = {}
+    raw_chapters = data.get("chapters")
+    if isinstance(raw_chapters, list):
+        for item in raw_chapters:
+            if not isinstance(item, dict):
+                continue
+            seq = _as_int(item.get("seq"))
+            if seq not in valid_chapters:
+                continue
+            chapter_map[seq] = {
+                "seq": seq,
+                "title": next(
+                    (
+                        section.title
+                        for section in book.chapters()
+                        if section.seq == seq
+                    ),
+                    f"第 {seq} 章",
+                ),
+                "summary": _clip(item.get("summary"), 200),
+            }
+
+    # Keep every chapter navigable; fall back to the ingest-time opening line.
+    chapter_rows: list[dict[str, Any]] = []
+    for section in book.chapters():
+        if section.seq is None:
+            continue
+        existing = chapter_map.get(int(section.seq))
+        if existing is not None and existing.get("summary"):
+            chapter_rows.append(existing)
+            continue
+        try:
+            first = book.read(int(section.seq), start=1, end=3).get("text", "")
+        except (KeyError, OSError):
+            first = ""
+        chapter_rows.append(
+            {
+                "seq": int(section.seq),
+                "title": section.title,
+                "summary": _clip(first, 160),
+            }
+        )
+
+    characters: list[dict[str, Any]] = []
+    raw_characters = data.get("characters")
+    if isinstance(raw_characters, list):
+        for item in raw_characters:
+            if not isinstance(item, dict):
+                continue
+            name = _clip(item.get("name"), 120)
+            if not name:
+                continue
+            first = _as_int(item.get("first_chapter"))
+            if first and first not in valid_chapters:
+                first = 0
+            key_chapters = [
+                chapter
+                for chapter in _as_chapter_list(item.get("key_chapters", []))
+                if chapter in valid_chapters
+            ]
+            characters.append(
+                {
+                    "name": name,
+                    "aliases": _as_list(item.get("aliases", []), 12),
+                    "first_chapter": first,
+                    "key_chapters": key_chapters,
+                    "description": _clip(item.get("description"), 300),
+                }
+            )
+            if len(characters) >= _CHARACTER_LIMIT:
+                break
+
+    scenes: list[dict[str, Any]] = []
+    raw_scenes = data.get("scenes")
+    if isinstance(raw_scenes, list):
+        for item in raw_scenes:
+            if not isinstance(item, dict):
+                continue
+            scene_title = _clip(item.get("title"), 120)
+            if not scene_title:
+                continue
+            chapters = [
+                chapter
+                for chapter in _as_chapter_list(item.get("chapters", []))
+                if chapter in valid_chapters
+            ]
+            scenes.append(
+                {
+                    "title": scene_title,
+                    "chapters": chapters,
+                    "summary": _clip(item.get("summary"), 400),
+                    "keywords": _as_list(item.get("keywords", []), 12),
+                }
+            )
+            if len(scenes) >= _SCENE_LIMIT:
+                break
+
+    return {
+        "chapters": chapter_rows[:_CHAPTER_LIMIT],
+        "characters": characters,
+        "scenes": scenes,
+        "sample_chars": len(sample),
+        "max_chapters": max_chapters,
+    }
+
+
+def write_book_map(book_root: Path, payload: dict[str, Any]) -> BookMap:
+    memory_root = Path(book_root) / "memory"
+    memory_root.mkdir(parents=True, exist_ok=True)
+    for name, key in (
+        ("chapter_map.json", "chapters"),
+        ("characters.json", "characters"),
+        ("scenes.json", "scenes"),
+    ):
+        data = payload.get(key)
+        if not isinstance(data, list):
+            data = []
+        (memory_root / name).write_text(
+            json.dumps(data, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+    book_map = BookMap(book_root, memory_root)
+    book_map.sync(force=True)
+    return book_map

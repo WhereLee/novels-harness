@@ -29,6 +29,18 @@ Python service (FastAPI, single process)
 line-based search, chunked reads, stats, and a cached full text for quote
 checks. Original text is the only evidence.
 
+### Navigation
+
+`book_map.db` is a SQLite navigation model for chapters, characters and scenes,
+rebuilt from `memory/*.json`. It can be built on demand from a bounded chapter
+sample. It is navigation, never evidence.
+
+### Reader memory
+
+`readers/<reader_id>.json` stores per-reader preferences, boundaries, angles,
+reading progress and open questions. It is separate from `profile.json`, which
+describes the book.
+
 ### Conversation
 
 `SessionStore` is an append-only JSONL turn log. It stores the complete answer,
@@ -60,20 +72,26 @@ source mtimes change. Writes always go through the JSONL stores.
    paragraph dedupe, optional claim check.
 6. Persist the turn to Session and Journal, emit SSE events.
 
-## Knowledge flywheel
+## Knowledge sedimentation + evaluation
 
 ```text
 Journal + original text
     → Librarian (candidate wiki / prior, source-budget aware)
     → manual wiki promotion
-    → PriorSelection (baseline / active / candidates; selection + holdout)
-    → active_prior.json
-    → new session pins active prior
+    → optional PriorSelection (experiment; off by default)
     → EvalRunner (regression gate, probe-set hash)
 ```
 
-The flywheel is human-in-the-loop. Probes are maintained manually; there is no
-automatic user-feedback ingestion.
+This is **not an autonomous flywheel**. It is a human-in-the-loop curation and
+regression loop. The product's default long-term memory is:
+
+- structured book map (`book_map.db`) for navigation;
+- per-reader preferences (`readers/<id>.json`);
+- evidence-linked Wiki, promoted manually;
+- Journal anchors for compaction.
+
+Book-level prior selection remains an experiment behind
+`BOOKFRIEND_USE_PRIOR=on`.
 
 ## Design boundaries
 

@@ -25,6 +25,7 @@ from novel_harness.config import (
 )
 from novel_harness.llm import make_client
 from .agent import BookFriendAgent, QuestionResult
+from .book_map import build_book_map, write_book_map
 from .context import ContextBudget
 from .evaluation import EvalRunner
 from .evidence import citations_from_spans, mark_quoted, spans_from_tool_trace
@@ -46,10 +47,15 @@ from .prior_selection import PriorSelectionRunner
 from .probe_judge import ProbeJudge
 from .profile import (
     BookProfile,
-    apply_profile_note,
     build_profile,
     load_profile,
     save_profile,
+)
+from .reader import (
+    ReaderProfile,
+    apply_reader_note,
+    load_reader,
+    save_reader,
 )
 from .sessions import SessionManager, SessionMeta
 from .state import chat_state
@@ -347,6 +353,10 @@ class KnowledgeRunIn(BaseModel):
     max_entries: int = 12
 
 
+class BookMapRunIn(BaseModel):
+    max_chapters: int = 24
+
+
 class SelectionRunIn(BaseModel):
     max_candidates: int = 3
 
@@ -392,23 +402,24 @@ def _profile_updater(
     record: BookRecord,
 ) -> Callable[[str, str, str], dict[str, Any]]:
     def update(kind: str, note: str, action: str) -> dict[str, Any]:
-        current = load_profile(record.profile_path) or BookProfile(
-            title=record.title,
-            author=record.author,
+        current = load_reader(
+            record.root,
+            record.id,
+            legacy_profile_path=record.profile_path,
         )
-        updated = apply_profile_note(current, kind, note, action)
+        updated = apply_reader_note(current, kind, note, action)
         if updated is None:
             return {
                 "updated": False,
                 "version": current.version,
                 "note": (
-                    "档案里没找到这条，可能已经删了或写法不同。"
+                    "阅读偏好里没找到这条，可能已经删了或写法不同。"
                     if action == "remove"
-                    else "这条已经在档案里了。"
+                    else "这条已经在阅读偏好里了。"
                 ),
             }
-        save_profile(record.profile_path, updated)
-        record.profile_version = updated.version
+        save_reader(record.root, updated)
+        record.reader_version = updated.version
         record.save()
         return {
             "updated": True,
@@ -451,6 +462,11 @@ def _make_agent(
         raise RuntimeError("未配置模型 API key")
     book = _book_for(record)
     profile = load_profile(record.profile_path)
+    reader_profile = load_reader(
+        record.root,
+        record.id,
+        legacy_profile_path=record.profile_path,
+    )
     max_tokens = _env_int("BOOKFRIEND_MAX_OUTPUT_TOKENS", 0) or None
     return BookFriendAgent(
         book,
@@ -467,6 +483,7 @@ def _make_agent(
         reading_prior_id=reading_prior_id,
         book_title=record.title,
         profile=profile,
+        reader_profile=reader_profile,
         memory_root=record.memory_root,
         knowledge=KnowledgeStore(record.knowledge_root),
         profile_update=_profile_updater(record),
@@ -710,6 +727,19 @@ def _auto_profile_enabled() -> bool:
     )
 
 
+def _use_prior() -> bool:
+    """Whether new sessions should pin the book-level reading prior.
+
+    The prior-selection loop is an experiment, not the product's main memory.
+    Keep it opt-in so reader preferences and the book map are the defaults.
+    """
+
+    return (
+        os.environ.get("BOOKFRIEND_USE_PRIOR", "off").strip().lower()
+        not in ("", "0", "off", "none", "false")
+    )
+
+
 def _build_profile_async(record: BookRecord) -> None:
     """上传后后台生成阅读档案。
 
@@ -788,12 +818,40 @@ async def create_book(
 def get_book(book_id: str) -> dict[str, Any]:
     record = _record_or_404(book_id)
     profile = load_profile(record.profile_path)
+    reader = load_reader(
+        record.root,
+        record.id,
+        legacy_profile_path=record.profile_path,
+    )
     book = _book_for(record)
     return {
         "book": record.to_dict(),
         "profile": profile.to_dict() if profile else None,
+        "reader_profile": reader.to_dict(),
         "chapters": book.describe().get("chapters", []),
     }
+
+
+@app.post("/api/books/{book_id}/book-map/build")
+def build_book_map_endpoint(
+    book_id: str,
+    payload: BookMapRunIn,
+    async_mode: bool = Query(False, alias="async"),
+) -> dict[str, Any]:
+    record = _record_or_404(book_id)
+    if async_mode:
+        return _submit_job(
+            book_id,
+            "book_map",
+            "这本书正在建阅读地图",
+            lambda: _do_build_book_map(record, payload),
+        )
+    return _run_knowledge_sync(
+        book_id,
+        "这本书正在建阅读地图",
+        "建阅读地图失败",
+        lambda: _do_build_book_map(record, payload),
+    )
 
 
 @app.get("/api/books/{book_id}/knowledge/overview")
@@ -909,6 +967,37 @@ def knowledge_wiki_archive(
         raise HTTPException(status_code=404, detail="找不到这条 Wiki") from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def _do_build_book_map(
+    record: BookRecord,
+    payload: BookMapRunIn,
+) -> dict[str, Any]:
+    model = get_model(MODEL_ALIAS)
+    provider = get_provider_config(model.provider)
+    if not provider.api_key:
+        raise HTTPException(status_code=400, detail="未配置模型 API key")
+    client = make_client(provider, model)
+    book = _book_for(record)
+    usage = Usage()
+    data = build_book_map(
+        client,
+        book,
+        title=record.title,
+        author=record.author,
+        usage=usage,
+        max_chapters=max(1, int(payload.max_chapters)),
+    )
+    write_book_map(record.root, data)
+    record.save()
+    return {
+        "status": "ok",
+        "chapters": len(data.get("chapters", [])),
+        "characters": len(data.get("characters", [])),
+        "scenes": len(data.get("scenes", [])),
+        "sample_chars": data.get("sample_chars", 0),
+        "usage": usage.as_dict(),
+    }
 
 
 def _do_consolidate(record: BookRecord, payload: KnowledgeRunIn) -> dict[str, Any]:
@@ -1084,14 +1173,17 @@ def create_session(book_id: str) -> dict[str, Any]:
     meta = manager.create()
     with _session_books_lock:
         _session_books[meta.id] = record.id
-    try:
-        active = KnowledgeStore(record.knowledge_root).priors.active(record.id)
-    except Exception:  # noqa: BLE001 - prior is optional
-        log.exception("bookfriend: 未处理异常")
-        active = None
-    if active is not None:
-        meta.prior_id = active.id
-        manager.save(meta)
+    if _use_prior():
+        try:
+            active = KnowledgeStore(record.knowledge_root).priors.active(
+                record.id
+            )
+        except Exception:  # noqa: BLE001 - prior is optional
+            log.exception("bookfriend: 未处理异常")
+            active = None
+        if active is not None:
+            meta.prior_id = active.id
+            manager.save(meta)
     return meta.to_dict()
 
 

@@ -37,7 +37,12 @@ class BookProfile:
         if not self.updated_at:
             self.updated_at = datetime.now(timezone.utc).isoformat()
 
-    def summary(self, *, max_chars: int | None = None) -> str:
+    def summary(
+        self,
+        *,
+        max_chars: int | None = None,
+        include_reader_notes: bool = True,
+    ) -> str:
         lines: list[str] = []
         if self.genre:
             lines.append(f"题材：{self.genre}")
@@ -56,11 +61,11 @@ class BookProfile:
             lines.append("术语：" + "、".join(self.terms))
         if self.themes:
             lines.append("主题：" + "、".join(self.themes))
-        if self.boundaries:
+        if include_reader_notes and self.boundaries:
             lines.append("边界：" + "、".join(self.boundaries))
-        if self.angles:
+        if include_reader_notes and self.angles:
             lines.append("可聊的角度：" + "、".join(self.angles))
-        if self.overlay:
+        if include_reader_notes and self.overlay:
             lines.append("阅读提示：" + self.overlay.strip())
         text = "\n".join(lines)
         if max_chars is None or len(text) <= max_chars:
@@ -205,7 +210,11 @@ _PROFILE_PROMPT = """你是这本书的阅读助理。根据章节标题和正�
 """
 
 
-def _sample_text(book: Book) -> str:
+def _sample_text(
+    book: Book,
+    *,
+    max_chapters_override: int | None = None,
+) -> str:
     chapters = book.chapters()
     if not chapters:
         return ""
@@ -216,6 +225,8 @@ def _sample_text(book: Book) -> str:
     max_chapters = int(
         os.environ.get("BOOKFRIEND_PROFILE_MAX_CHAPTERS", "24")
     )
+    if max_chapters_override is not None:
+        max_chapters = max(1, int(max_chapters_override))
     if max_chapters <= 0 or max_chapters > len(chapters):
         max_chapters = len(chapters)
     if len(chapters) <= max_chapters:

@@ -670,6 +670,7 @@ def test_session_pins_active_prior_and_agent_receives_it(
         )
     )
     knowledge.priors.promote("prior-1")
+    monkeypatch.setenv("BOOKFRIEND_USE_PRIOR", "on")
 
     new_session = client.post(
         f"/api/books/{book['id']}/sessions"

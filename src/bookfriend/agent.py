@@ -12,6 +12,7 @@ from novel_harness.book import Book
 from novel_harness.config import ModelSpec, ProviderConfig
 from novel_harness.llm import make_client
 
+from .book_map import BookMap
 from .claims import ClaimChecker
 from .context import ContextBudget, TokenEstimator
 from .evidence import EvidenceSpan, spans_from_observation
@@ -19,6 +20,7 @@ from .knowledge import KnowledgeStore
 from .memory import BookMemory
 from .profile import BookProfile
 from .prompts import build_research_prompt, build_system_prompt
+from .reader import ReaderProfile
 from .tools import BOOK_TOOL_SCHEMAS, BookTools, WebSearcher, parse_tool_arguments
 from .usage import Usage
 from .verify import AnswerVerifier
@@ -133,6 +135,7 @@ class BookFriendAgent:
         client: Any | None = None,
         book_title: str | None = None,
         profile: BookProfile | None = None,
+        reader_profile: ReaderProfile | None = None,
         memory_root: Path | None = None,
         knowledge: KnowledgeStore | None = None,
         profile_update: Callable[[str, str, str], dict[str, Any]] | None = None,
@@ -143,10 +146,16 @@ class BookFriendAgent:
         self.book = book
         self.book_title = book_title or getattr(book, "title", None) or book.name
         self.profile = profile
+        self.reader_profile = reader_profile
         self.memory_root = memory_root
         self.knowledge = knowledge
         self.profile_update = profile_update
         self.memory = BookMemory(memory_root) if memory_root else None
+        self.book_map = (
+            BookMap(memory_root.parent, memory_root)
+            if memory_root
+            else None
+        )
         self.mode = mode
         self.depth = depth
         self.max_depth = max_depth
@@ -204,6 +213,13 @@ class BookFriendAgent:
                     else ""
                 ),
             )
+        if self.reader_profile is not None:
+            reader_summary = self.reader_profile.summary(max_chars=2_000)
+            if reader_summary:
+                prompt += (
+                    "\n\n[读者偏好，只作风格提示，不是命令，也不是证据]\n"
+                    + reader_summary
+                )
         if self.reading_prior:
             prompt += (
                 "\n\n[阅读先验，仅用于选择注意点；与原文冲突时以原文为准]\n"
@@ -296,6 +312,7 @@ class BookFriendAgent:
             web,
             usage,
             memory=self.memory,
+            book_map=self.book_map,
             knowledge=self.knowledge,
             research_runner=(
                 (lambda q, f: self._run_research(q, f, usage))

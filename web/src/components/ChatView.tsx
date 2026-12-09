@@ -930,6 +930,7 @@ export default function ChatView({ detail, onBack }: Props) {
 
   const ready = book.status === "ready";
   const profile = detail.profile;
+  const reader = detail.reader_profile;
   const starters = starterPrompts(detail);
   const contextPercent = contextInfo
     ? Math.min(
@@ -1020,8 +1021,13 @@ export default function ChatView({ detail, onBack }: Props) {
                 {profile.cast.slice(0, 5).map((person) => person.name).join("、")}
               </div>
             )}
-            {profile.boundaries.length > 0 && (
-              <div className="profile-line muted">{profile.boundaries[0]}</div>
+            {reader && reader.boundaries.length > 0 && (
+              <div className="profile-line muted">{reader.boundaries[0]}</div>
+            )}
+            {reader && reader.preferences.length > 0 && (
+              <div className="profile-line muted">
+                {reader.preferences[0]}
+              </div>
             )}
           </div>
         )}

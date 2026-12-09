@@ -35,6 +35,7 @@ class BookRecord:
     created_at: str = field(default_factory=_now)
     updated_at: str = field(default_factory=_now)
     profile_version: int = 0
+    reader_version: int = 0
     corpus_fingerprint: str = ""
 
     @property
@@ -104,6 +105,7 @@ class BookRecord:
             "created_at",
             "updated_at",
             "profile_version",
+            "reader_version",
             "corpus_fingerprint",
         }
         record = cls(

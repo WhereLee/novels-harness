@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   archiveWiki,
+  buildBookMapAsync,
   consolidateKnowledgeAsync,
   getKnowledgeJob,
   getKnowledgeOverview,
@@ -262,6 +263,17 @@ export default function KnowledgePanel({
         </div>
 
         <div className="knowledge-actions">
+          <button
+            className="btn btn-quiet"
+            disabled={Boolean(busy)}
+            onClick={() =>
+              void runAction("book_map", "建阅读地图", () =>
+                buildBookMapAsync(bookId),
+              )
+            }
+          >
+            {busy === "book_map" ? "建图中…" : "建阅读地图"}
+          </button>
           <button
             className="btn btn-quiet"
             disabled={Boolean(busy)}

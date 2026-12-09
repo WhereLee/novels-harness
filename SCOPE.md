@@ -23,9 +23,11 @@ scene, a line, or an interpretation — not a one-glance summary.
 - Chat with original-text tools, streaming, citations, ask-user, research
   subagent and web-search fallback.
 - Session resume, cancellation, context compaction.
-- Per-book Journal → candidate Wiki / prior → manual promotion → probe-based
-  selection and regression evaluation.
-- Knowledge dashboard and SQLite read model.
+- Per-book Journal → candidate Wiki / prior → manual promotion; optional
+  probe-based strategy experiments and regression evaluation.
+- Structured book map (`book_map.db`) for chapter/character/scene navigation.
+- Per-reader preferences separate from the book profile.
+- Knowledge dashboard and SQLite read models.
 
 ## Non-goals for the current Python phase
 
