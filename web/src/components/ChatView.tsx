@@ -292,7 +292,9 @@ const MessageRow = memo(function MessageRow({
     (citation) => citation.kind === "quoted",
   );
   const interrupted =
-    message.status === "failed" || message.status === "cancelled";
+    message.status === "failed" ||
+    message.status === "error" ||
+    message.status === "cancelled";
   return (
     <div className="message-row assistant">
       <div className="assistant-mark">书</div>
@@ -349,7 +351,7 @@ const MessageRow = memo(function MessageRow({
         {message.status === "cancelled" && (
           <div className="message-note">这次已停止。</div>
         )}
-        {message.status === "failed" && (
+        {(message.status === "failed" || message.status === "error") && (
           <div className="message-note">
             这次没有答好。
             {message.errorDetail
@@ -722,6 +724,9 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
     const lastVisible = visibleTurns[visibleTurns.length - 1];
     if (lastVisible?.status === "cancelled") {
       setStoppedText(lastVisible.question);
+    } else if (lastVisible?.status === "error") {
+      setRetryText(lastVisible.question);
+      setError("这次没有答好。");
     }
     setLoadingSession(false);
     if (labMode) void refreshContext(sessionId);
@@ -1057,7 +1062,18 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
       setStreaming(false);
       clearLiveTurn();
       setStatus("");
-      window.requestAnimationFrame(() => inputRef.current?.focus());
+      window.requestAnimationFrame(() => {
+        if (document.querySelector(".drawer-layer")) return;
+        const active = document.activeElement;
+        if (
+          active &&
+          active !== document.body &&
+          active !== inputRef.current
+        ) {
+          return;
+        }
+        inputRef.current?.focus();
+      });
     }
   };
 
@@ -1129,7 +1145,8 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
     ? sessions
     : sessions.filter(
         (session) =>
-          (session.answered_count ?? session.message_count) > 0,
+          (session.answered_count ?? session.message_count) > 0 ||
+          session.id === activeSession?.id,
       );
   const contextPercent = contextInfo
     ? Math.min(

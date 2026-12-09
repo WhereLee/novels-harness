@@ -1,8 +1,10 @@
 # Reader Mode Development Plan
 
 Branch: `feat/reader-mode` (pushed to origin).
-Status: reader surface, compact process, quoted-only citations, and session
-cleanup implemented; full browser acceptance still pending.
+Status: reader surface, compact process, quoted-only citations, session cleanup
+and quote fast path implemented. Browser acceptance passed for
+open/ask/citation/refresh/cancel/retry/lab; real corpus replacement and map
+first-appearance coverage remain pending.
 Dependency: `docs/READER_MODE_RESET.md`.
 
 Coding guardrails: `docs/CODING_PREFERENCES.md`.
@@ -18,8 +20,8 @@ engine, hide the lab.
 - [x] Reader/lab surface switch via `?lab=1`; default is reader.
 - [x] Reader header hides knowledge, context chip, and mode label.
 - [x] Compact process status instead of the full process panel.
-- [x] Reader shows only verified quoted citations; no quoted means “本轮未引用原句”.
-- [x] Session list hides zero-message / `新对话` entries; initial load prefers a real conversation.
+- [x] Reader shows only verified quoted citations; observed citations without a quote show “本轮未引用原句”; no observed original spans show “本轮未查原文”.
+- [x] Session list hides zero-message and cancelled-only entries; old real sessions show as “旧对话”; initial load prefers an answered conversation.
 - [x] Setup banner copy no longer hardcodes `MIMO_API_KEY`.
 - [x] Browser acceptance for open/ask/citation/refresh/cancel/retry/lab; a real
   corpus replacement followed by an old-session check is still pending.

@@ -80,6 +80,9 @@ _QUOTE_REQUEST_RE = re.compile(
 _QUOTE_REFUSAL_RE = re.compile(
     r"(?:不要|不用|不必|别|无需|不需).{0,8}(?:引用|原文|原句|原话)"
 )
+_START_REQUEST_RE = re.compile(
+    r"(?:开头|章首|第一段|最前|起首|开篇|开始那|这一段开头)"
+)
 _CHAR_LIMIT_PREFIX_RE = re.compile(
     r"(?:控制在|限制在|不超过|最多|限于|压缩到|精简到|回答|写|用|只)"
     r"\s*(\d{1,6})\s*字(?:以内|内|以下|左右|之内|上下)?"
@@ -738,20 +741,41 @@ class BookFriendAgent:
             160 chars or with an unverified quote.
             """
 
-            if (
+            budget_exhausted = bool(
                 quote_mode
                 and quote_budget_s
                 and time.monotonic() - started >= quote_budget_s
-            ):
-                return answer
+            )
             misses = self._unverified_quotes(answer, observed_spans)
             over_limit = bool(
                 answer_limit and len(answer) > int(answer_limit * 1.2)
             )
             requested_quote = _wants_quote(question)
             missing_requested_quote = bool(
-                requested_quote and not self.extract_quoted_texts(answer)
+                requested_quote
+                and not self.extract_quoted_texts(
+                    answer,
+                    min_len=8,
+                )
             )
+            if budget_exhausted:
+                if misses:
+                    answer = self._mark_unverified_quotes(answer, misses)
+                if (
+                    missing_requested_quote
+                    and "没找到可直接引用" not in answer
+                ):
+                    answer = (
+                        answer.rstrip()
+                        + "\n\n（这轮没找到可直接引用的原句，"
+                        "以上是转述。）"
+                    )
+                if over_limit and "略超" not in answer:
+                    answer = (
+                        answer.rstrip()
+                        + f"\n\n（为保留证据略超 {answer_limit} 字。）"
+                    )
+                return answer
             if not misses and not over_limit:
                 if missing_requested_quote:
                     return (
@@ -1160,7 +1184,10 @@ class BookFriendAgent:
                         and len(answer) > int(answer_limit * 1.2)
                     )
                     requested_quote = _wants_quote(question)
-                    answer_quotes = self.extract_quoted_texts(answer)
+                    answer_quotes = self.extract_quoted_texts(
+                        answer,
+                        min_len=8,
+                    )
                     missing_requested_quote = bool(
                         requested_quote and not answer_quotes
                     )
@@ -1333,6 +1360,7 @@ class BookFriendAgent:
                                 not requested_end
                                 or requested_end <= 100
                             )
+                            and not _START_REQUEST_RE.search(question)
                         )
                         if (
                             chapter_start_read
@@ -2468,6 +2496,20 @@ class BookFriendAgent:
         for match in _QUOTE_RE.finditer(answer):
             quote = self._quote_candidate(answer, match)
             if quote is None or quote in seen:
+                continue
+            seen.add(quote)
+            candidates.append(quote)
+        for match in _QUOTE_RE.finditer(answer):
+            quote = self._quote_candidate(
+                answer,
+                match,
+                allow_short_speech=True,
+            )
+            if (
+                quote is None
+                or len(quote) >= 12
+                or quote in seen
+            ):
                 continue
             seen.add(quote)
             candidates.append(quote)
