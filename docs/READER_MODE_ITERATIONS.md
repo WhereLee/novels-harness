@@ -391,3 +391,48 @@ Remaining quality risk after review #2: no-tool factual answers are now labeled,
 not blocked; the system still relies on the model to choose tools for factual
 claims. The next structural fix is the evidence envelope/claim check, not more
 surface polish.
+
+## Cycle 5 — evidence labels and quote hardening
+
+Implemented after review #2:
+
+- Reader now shows `本轮未查原文` for completed answers whose stored
+  `usage.tool_calls` is exactly 0. Legacy turns with no usage data are left
+  unlabeled instead of being falsely marked.
+- Reader continues to show `本轮未引用原句` only when there are observed
+  citations but no verified quoted span.
+- Quote extraction covers `『』`; continuous quotes must be contained in one
+  observed read span, while ellipsis-separated quotes may use multiple spans;
+  `read_chapter` line-number prefixes are stripped before matching.
+- Citation anchoring can use 8+ character quotes, but the explicit “give me a
+  full original sentence” guard still requires 12+.
+- Missing fingerprint now means stale when the book has a current fingerprint;
+  `get_session.messages`, `/context`, and `send_message` use the same filter.
+- `_last_answer`/`_last_tools` ignore stale turns, so old `ai_last_stance` no
+  longer leaks into new answers.
+- Cancel: client shows `（已停止）`, immediately adds the question title to the
+  local sidebar, server stores `answer="（已停止）"`, preserves `pending_ask`,
+  and clears stale pending asks on corpus replacement.
+- `streamMessage` throws if the stream ends without `done/cancelled/error`.
+- Old real sessions with title `新对话` now appear as `旧对话`; zero-message
+  sessions remain hidden.
+- Citation drawer checks the stored citation text against the current fetched
+  window and shows “引用与当前正文不一致，可能来自旧正文” on mismatch.
+- `uniqueCitations` dedupes by chapter/line/end/quote_hash, not chapter/line
+  alone.
+
+Browser evidence:
+
+- 34 reader session rows, 7 `旧对话`, 0 `0 轮`.
+- No-tool value answer -> `本轮未查原文`.
+- Tool answer without a quoted span -> `本轮未引用原句`.
+- Cancel -> local sidebar row + `（已停止）` immediately; server persisted 1
+  turn and cleared pending ask.
+- Normal turn after terminal-event check -> 2.8s, “黄蓉”, no console errors.
+- Citation drawer opened a quoted line without a false mismatch; mismatch code
+  is in place for simulated stale text.
+
+Deferred for the next cycle: full evidence envelope with per-quote status,
+quote_hash revalidation against the whole corpus, Web verifier/claim check,
+`final_replace` for post-stream rewrites, exact-range highlighting, and the
+`FinalAnswerPolicy`/lab bundle refactor.
