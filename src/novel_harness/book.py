@@ -91,13 +91,30 @@ class Book:
             )
         return self._full_text
 
-    def describe(self) -> dict:
+    def describe(
+        self,
+        *,
+        start: int = 1,
+        limit: int | None = None,
+    ) -> dict:
+        chapters = self.chapters()
+        total = len(chapters)
+        start = max(1, int(start))
+        if limit is None:
+            selected = chapters[start - 1 :]
+        else:
+            limit = max(1, int(limit))
+            selected = chapters[start - 1 : start - 1 + limit]
         return {
             "book": self.title,
             "chapters": [
                 {"seq": s.seq, "title": s.title, "chars": s.chars}
-                for s in self.chapters()
+                for s in selected
             ],
+            "total_chapters": total,
+            "start": start,
+            "returned": len(selected),
+            "truncated": start - 1 + len(selected) < total,
         }
 
     def search(

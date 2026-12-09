@@ -69,6 +69,16 @@ def test_regex_search_still_works(tmp_path: Path) -> None:
     assert len(result["hits"]) == 3
 
 
+def test_describe_can_page_large_directories(tmp_path: Path) -> None:
+    book = make_book(tmp_path)
+    result = book.describe(start=2, limit=1)
+
+    assert result["total_chapters"] == 2
+    assert result["start"] == 2
+    assert result["returned"] == 1
+    assert result["chapters"][0]["seq"] == 2
+
+
 def test_read_reports_when_the_requested_range_was_truncated(
     tmp_path: Path,
 ) -> None:

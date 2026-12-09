@@ -93,6 +93,8 @@ shows `quoted` as 引用 and other spans as 原文/查过.
 - Quote verification now returns immediately when there are no quote candidates
   and avoids loading `full_text()` when all quotes were observed this turn.
 - `book_map` keeps every chapter; it no longer truncates chapter_map to 200.
+- `list_chapters` supports `start/limit` paging (default 80) and reports
+  `total_chapters`; large books no longer dump the whole directory into context.
 - Book/session/profile/reader writes are atomic; the background profile builder
   checks the latest corpus fingerprint before saving, so a replace cannot be
   overwritten by a stale profile thread.

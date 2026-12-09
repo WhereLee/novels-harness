@@ -22,8 +22,17 @@ BOOK_TOOL_SCHEMAS: list[dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "list_chapters",
-            "description": "列出本书所有章节、章号、标题和字数。",
-            "parameters": {"type": "object", "properties": {}},
+            "description": (
+                "列出章节目录、章号、标题和字数。"
+                "长篇用 start/limit 分页；默认返回前 80 章，返回里会带 total_chapters。"
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "start": {"type": "integer"},
+                    "limit": {"type": "integer"},
+                },
+            },
         },
     },
     {
@@ -346,7 +355,9 @@ class BookTools:
     def execute(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         try:
             if name == "list_chapters":
-                return self.book.describe()
+                start = int(args.get("start", 1))
+                limit = int(args.get("limit", 80))
+                return self.book.describe(start=start, limit=limit)
             if name == "search_text":
                 pattern = str(args.get("pattern", "")).strip()
                 if not pattern:
