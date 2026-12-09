@@ -3,6 +3,8 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shutil
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -248,6 +250,139 @@ def _write_book_files(
     record.corpus_fingerprint = _corpus_fingerprint(raw, sections)
     record.save()
     return record
+
+
+def _write_raw_bundle(
+    raw: Path,
+    chapters: list[ChapterDraft],
+    *,
+    source_file: str,
+    encoding: str,
+) -> tuple[list[dict], list[dict], int]:
+    raw.mkdir(parents=True, exist_ok=True)
+    sections: list[dict] = []
+    chapter_map: list[dict] = []
+    total_chars = 0
+    for seq, chapter in enumerate(chapters, 1):
+        body = "\n".join(chapter.lines).strip("\n")
+        if not body:
+            continue
+        body += "\n"
+        filename = _safe_filename(chapter.title, seq)
+        (raw / filename).write_text(body, encoding="utf-8")
+        sections.append(
+            {
+                "seq": seq,
+                "kind": "chapter",
+                "title": chapter.title,
+                "file": filename,
+                "chars": len(body),
+            }
+        )
+        chapter_map.append(
+            {
+                "seq": seq,
+                "title": chapter.title,
+                "summary": " ".join(body.split())[:160],
+            }
+        )
+        total_chars += len(body)
+    if not sections:
+        raise ValueError("切章后没有正文")
+    manifest = {
+        "book": "",
+        "author": "",
+        "source": source_file,
+        "encoding": encoding,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "sections": sections,
+    }
+    (raw / "manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return sections, chapter_map, total_chars
+
+
+def replace_book_text(
+    record: BookRecord,
+    *,
+    data: bytes,
+    title: str | None = None,
+    author: str | None = None,
+    source_file: str = "",
+) -> BookRecord:
+    """Replace one book's original text in place.
+
+    Sessions and reader preferences survive. Journal entries keep their old
+    corpus fingerprint, so Librarian skips them as stale. Wiki/priors must be
+    archived by the caller after this returns.
+    """
+
+    text, encoding = decode_text(data)
+    chapters = split_chapters(text)
+    root = record.root
+    temp_raw = root / f".raw-next-{uuid.uuid4().hex[:8]}"
+    old_raw = root / f".raw-old-{uuid.uuid4().hex[:8]}"
+    sections: list[dict] = []
+    chapter_map: list[dict] = []
+    total_chars = 0
+    try:
+        sections, chapter_map, total_chars = _write_raw_bundle(
+            temp_raw,
+            chapters,
+            source_file=source_file,
+            encoding=encoding,
+        )
+        manifest_path = temp_raw / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["book"] = (title or record.title).strip()
+        manifest["author"] = (
+            author if author is not None else record.author
+        ).strip()
+        manifest_path.write_text(
+            json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        fingerprint = _corpus_fingerprint(temp_raw, sections)
+
+        if record.raw_root.exists():
+            record.raw_root.rename(old_raw)
+        temp_raw.rename(record.raw_root)
+
+        memory = record.memory_root
+        memory.mkdir(parents=True, exist_ok=True)
+        (memory / "chapter_map.json").write_text(
+            json.dumps(chapter_map, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        (memory / "characters.json").write_text("[]\n", encoding="utf-8")
+        (memory / "scenes.json").write_text("[]\n", encoding="utf-8")
+        (root / "book_map.db").unlink(missing_ok=True)
+        record.profile_path.unlink(missing_ok=True)
+        record.profile_version = 0
+
+        if title is not None and title.strip():
+            record.title = title.strip()
+        if author is not None:
+            record.author = author.strip()
+        record.status = "ready"
+        record.chapter_count = len(sections)
+        record.char_count = total_chars
+        record.corpus_fingerprint = fingerprint
+        record.save()
+        return record
+    except Exception:
+        # Restore the old raw directory if the swap had already happened.
+        if not record.raw_root.exists() and old_raw.exists():
+            old_raw.rename(record.raw_root)
+        elif record.raw_root.exists() and old_raw.exists():
+            shutil.rmtree(record.raw_root, ignore_errors=True)
+            old_raw.rename(record.raw_root)
+        raise
+    finally:
+        shutil.rmtree(temp_raw, ignore_errors=True)
+        shutil.rmtree(old_raw, ignore_errors=True)
 
 
 def ingest_bytes(

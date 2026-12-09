@@ -29,7 +29,7 @@ from .book_map import build_book_map, write_book_map
 from .context import ContextBudget
 from .evaluation import EvalRunner
 from .evidence import citations_from_spans, mark_quoted, spans_from_tool_trace
-from .ingest import ingest_bytes
+from .ingest import ingest_bytes, replace_book_text
 from .internal_auth import InternalAuthMiddleware
 from .journal import JournalEntry, JournalStore
 from .knowledge import KnowledgeStore
@@ -374,6 +374,19 @@ def _record_or_404(book_id: str) -> BookRecord:
     if record is None:
         raise HTTPException(status_code=404, detail="找不到这本书")
     return record
+
+
+def _invalidate_knowledge(record: BookRecord) -> None:
+    """Archive book-level knowledge whose source coordinates changed."""
+
+    knowledge = KnowledgeStore(record.knowledge_root)
+    for entry in knowledge.wiki.entries():
+        if entry.status != "archived":
+            knowledge.wiki.archive(entry.id, "语料已替换")
+    for prior in knowledge.priors.entries(book_id=record.id):
+        if prior.status != "archived":
+            knowledge.priors.archive(prior.id, "语料已替换")
+    KnowledgeDB(record.knowledge_root).sync()
 
 
 def _session_or_404(session_id: str) -> tuple[BookRecord, SessionMeta, SessionManager]:
@@ -812,6 +825,45 @@ async def create_book(
         daemon=True,
     ).start()
     return record.to_dict()
+
+
+@app.post("/api/books/{book_id}/replace")
+async def replace_book(
+    book_id: str,
+    file: UploadFile = File(...),
+    title: str = Form(""),
+    author: str = Form(""),
+) -> dict[str, Any]:
+    record = _record_or_404(book_id)
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="文件是空的")
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="文件太大（上限 80MB）")
+    try:
+        record = await run_in_threadpool(
+            replace_book_text,
+            record,
+            data=data,
+            title=title.strip() or None,
+            author=author.strip() if author.strip() else None,
+            source_file=file.filename or "",
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        log.exception("bookfriend: 替换正文失败")
+        raise HTTPException(
+            status_code=500,
+            detail="替换正文失败；旧正文已尽量保留，可以重试。",
+        ) from exc
+    _invalidate_knowledge(record)
+    threading.Thread(
+        target=_build_profile_async,
+        args=(record,),
+        daemon=True,
+    ).start()
+    return get_book(book_id)
 
 
 @app.get("/api/books/{book_id}")

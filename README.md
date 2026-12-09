@@ -144,6 +144,7 @@ PYTHONPATH=src python -m bookfriend.evaluation --book <book_id>
 ## 边界
 
 - 当前是单书/单部署的产品形态，不做多租户、计费、Java 控制面。
+- 同一本书可原地替换正文（`POST /api/books/{id}/replace`）：Session 和读者偏好保留，旧 Wiki/先验归档，旧 Journal 因语料指纹变化不再被整理。
 - 先支持 `.txt` / `.md`；EPUB 未做。
 - 模型会犯错；产品保证错误可见、可恢复，不保证永不犯错。
 - `novel_harness` 只保留 `book.py` / `config.py` / `llm.py` 作为底层语料和模型适配；旧的两阶段实验 harness 与射雕专项 CLI 已移除。

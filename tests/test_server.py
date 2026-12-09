@@ -62,6 +62,73 @@ def test_book_cache_reuses_one_reader_per_fingerprint(
     assert first is second
 
 
+def test_replace_book_text_keeps_sessions_and_archives_knowledge(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    book = upload_book(client)
+    record = server.library.get(book["id"])
+    assert record is not None
+    session = client.post(f"/api/books/{book['id']}/sessions").json()
+    old_fingerprint = record.corpus_fingerprint
+
+    knowledge = KnowledgeStore(record.knowledge_root)
+    wiki = knowledge.wiki.create(
+        WikiEntry(
+            id="wiki-old",
+            book_id=record.id,
+            page="张三",
+            claim="走进房间",
+            sources=[{"chapter": 1, "start": 1, "end": 1, "quote": "张三"}],
+        )
+    )
+    knowledge.wiki.promote(wiki.id)
+    prior = knowledge.priors.create(
+        PriorVersion(
+            id="prior-old",
+            book_id=record.id,
+            content="旧阅读先验",
+        )
+    )
+    knowledge.priors.promote(prior.id)
+
+    response = client.post(
+        f"/api/books/{book['id']}/replace",
+        files={
+            "file": (
+                "新版.txt",
+                (
+                    "第一章 新开端\n王五走进新房间。\n"
+                    "第二章 新转折\n赵六离开新房间。\n"
+                ).encode("utf-8"),
+                "text/plain",
+            )
+        },
+        data={"title": "新版书名", "author": "新作者"},
+    )
+
+    assert response.status_code == 200, response.text
+    replaced = server.library.get(book["id"])
+    assert replaced is not None
+    assert replaced.title == "新版书名"
+    assert replaced.author == "新作者"
+    assert replaced.corpus_fingerprint != old_fingerprint
+    assert not replaced.profile_path.exists()
+    assert replaced.raw_root.joinpath("001_第一章_新开端.txt").is_file()
+    sessions = client.get(f"/api/books/{book['id']}/sessions").json()
+    assert any(item["id"] == session["id"] for item in sessions)
+
+    archived_wiki = KnowledgeStore(replaced.knowledge_root).wiki.current(
+        "wiki-old"
+    )
+    archived_prior = KnowledgeStore(replaced.knowledge_root).priors.current(
+        "prior-old"
+    )
+    assert archived_wiki is not None and archived_wiki.status == "archived"
+    assert archived_prior is not None and archived_prior.status == "archived"
+
+
 def test_citations_mark_spans_that_the_answer_actually_quotes() -> None:
     trace = [
         {

@@ -60,6 +60,14 @@ Wiki entries, reading priors and probes are append-only JSONL state machines.
 `knowledge.db` is a disposable SQLite read model rebuilt from JSONL when the
 source mtimes change. Writes always go through the JSONL stores.
 
+## Corpus lifecycle
+
+A book's original text can be replaced in place. The replacement swaps the
+`raw/` directory atomically, recomputes the corpus fingerprint, resets memory
+cards, deletes the stale book profile/book map, keeps sessions and reader
+preferences, and archives Wiki/prior entries whose source coordinates changed.
+Old Journal entries keep their old fingerprint and are skipped by Librarian.
+
 ## Chat loop
 
 1. Load session history and state ledger.

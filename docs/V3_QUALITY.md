@@ -30,6 +30,9 @@ The product is a single-book / single-deployment reading companion:
   writes chapter/character/scene navigation, with chapter-number validation.
 - Reader preferences are injected into the chat prompt separately from the
   book profile; old `profile.json` notes migrate into `readers/local.json`.
+- In-place corpus replacement: raw text is swapped atomically, the fingerprint
+  is recomputed, stale profile/book map/memory cards are removed, sessions and
+  reader preferences survive, and old Wiki/priors are archived.
 
 ## Removed in this pass
 
@@ -99,7 +102,9 @@ shows `quoted` as 引用 and other spans as 原文/查过.
    per-reader and default to `readers/local.json`.
 2. Human-in-the-loop curation, not an autonomous flywheel. Probes are manual;
    there is no automatic user-feedback ingestion.
-3. A re-upload creates a new `book_id`; replace/migrate is not implemented.
+3. Re-upload creates a new `book_id`; in-place text replacement is available at
+   `POST /api/books/{id}/replace` (sessions/reader preferences survive; old
+   Wiki/priors are archived).
 4. Memory cards are optional. A book map can be built on demand into
    `book_map.db`; uploaded books still get `chapter_map` immediately.
 5. SQLite is the only database needed at this scale; Redis/MQ/MySQL/PG are not
@@ -119,6 +124,7 @@ shows `quoted` as 引用 and other spans as 原文/查过.
 - reader profile add/remove/roundtrip/migration
 - book map SQLite queries, sync and LLM map validation
 - session/book caches and truncation reports
+- in-place corpus replacement archives knowledge and keeps sessions
 
 Run: `python -m pytest -q` and `cd web && npm run build`.
 
