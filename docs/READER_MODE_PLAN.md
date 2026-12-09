@@ -4,6 +4,8 @@ Branch: `feat/reader-mode` (pushed to origin).
 Status: planning; no UI behavior changed yet.
 Dependency: `docs/READER_MODE_RESET.md`.
 
+Coding guardrails: `docs/CODING_PREFERENCES.md`.
+
 ## Goal
 
 Restore the default product to the original shape: **open a novel, talk to a

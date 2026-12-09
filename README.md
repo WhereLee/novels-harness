@@ -146,6 +146,12 @@ PYTHONPATH=src python -m bookfriend.evaluation --book <book_id>
 - 会话：append-only JSONL，刷新恢复，支持多会话、停止/重试、手动压缩。
 - 前端：React + Vite；纸色/墨色/少量朱砂；桌面与移动端；引用侧栏；知识库面板。
 
+## 开发守则
+
+编码偏好、反屎山规则、Python 设计模式取舍见 `docs/CODING_PREFERENCES.md`。
+
+产品验收以真实浏览器连续对话 + 后端 Journal/usage/trace 证据为准；pytest 不是验收门槛。
+
 ## 边界
 
 - 当前是单书/单部署的产品形态，不做多租户、计费、Java 控制面。
