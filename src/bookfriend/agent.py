@@ -737,6 +737,12 @@ class BookFriendAgent:
             160 chars or with an unverified quote.
             """
 
+            if (
+                quote_mode
+                and quote_budget_s
+                and time.monotonic() - started >= quote_budget_s
+            ):
+                return answer
             misses = self._unverified_quotes(answer, observed_spans)
             over_limit = bool(
                 answer_limit and len(answer) > int(answer_limit * 1.2)
@@ -1171,6 +1177,7 @@ class BookFriendAgent:
                         short_quote = self._short_quote_answer(
                             answer,
                             observed_spans,
+                            answer_limit,
                         )
                     if short_quote:
                         log(
@@ -1390,6 +1397,10 @@ class BookFriendAgent:
                         and isinstance(observation, dict)
                     ):
                         search_seq += 1
+                        # Only the latest search's hit windows are relevant;
+                        # stale hints from an earlier broad query must not
+                        # redirect a later read.
+                        search_hints.clear()
                         for hit in observation.get("hits", []):
                             hint = (
                                 hit.get("read_hint")
@@ -2557,6 +2568,7 @@ class BookFriendAgent:
         self,
         answer: str,
         observed_spans: list[EvidenceSpan],
+        limit: int,
     ) -> str:
         """Deterministically keep one quote verified in this turn's reads."""
         quotes = [
@@ -2566,14 +2578,22 @@ class BookFriendAgent:
         ]
         if not quotes:
             return ""
-        quote = min(quotes, key=len)
+        fitting = [quote for quote in quotes if len(quote) <= limit]
+        quote = (
+            max(fitting, key=len)
+            if fitting
+            else min(quotes, key=len)
+        )
         normalized = self._normalize_quote(quote)
         title = ""
         for span in observed_spans:
             if normalized in self._normalize_quote(span.text):
                 title = span.title
                 break
-        return f"“{quote}”" + (f"（{title}）" if title else "")
+        candidate = f"“{quote}”" + (f"（{title}）" if title else "")
+        if len(candidate) > limit:
+            return f"“{quote}”"
+        return candidate
 
     @staticmethod
     def _mark_unverified_quotes(answer: str, misses: list[str]) -> str:
