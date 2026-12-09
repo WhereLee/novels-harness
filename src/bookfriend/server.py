@@ -305,6 +305,7 @@ def _record_turn_metrics(
     *,
     fallback_reason: str = "",
     error_kind: str = "",
+    narration: bool = True,
 ) -> None:
     try:
         quoted = sum(
@@ -338,6 +339,7 @@ def _record_turn_metrics(
                 retries=retries,
                 fallback_reason=fallback_reason,
                 error_kind=error_kind,
+                narration=narration,
             )
         )
     except Exception:  # noqa: BLE001 - metrics must never break a turn
@@ -519,6 +521,7 @@ def _knowledge_overview(record: BookRecord) -> dict[str, Any]:
 class ChatIn(BaseModel):
     text: str
     turn_id: str = ""
+    narration: bool = True
 
 
 class KnowledgeRunIn(BaseModel):
@@ -2098,17 +2101,22 @@ def send_message(
         reasoning_snapshot: list[str] = []
         agent_meta: dict[str, Any] = {}
         request_id = get_request_id() or new_request_id()
+        narration_enabled = bool(payload.narration)
         delta_seen = False
 
         def sink(event: dict[str, Any]) -> None:
             nonlocal delta_seen
             # Content that accompanies a tool call is reader-facing narration.
-            # Keep it and let the next turn append to the same message.  A turn
-            # that starts after a no-tool answer is a retry/rewrite, not a tool
-            # continuation, so its provisional draft is still cleared below.
+            # Keep it when the reader enabled narration; otherwise discard the
+            # provisional prose so it cannot leak into the final message.
             if event.get("event") == "llm_end" and event.get("tool_calls"):
                 if delta_seen:
-                    runtime.publish("narration_commit", {})
+                    runtime.publish(
+                        "narration_commit"
+                        if narration_enabled
+                        else "delta_reset",
+                        {},
+                    )
                 delta_seen = False
             if event.get("event") == "llm_start" and delta_seen:
                 runtime.publish("delta_reset", {})
@@ -2201,6 +2209,7 @@ def send_message(
                     on_reasoning=on_reasoning,
                     on_process=on_process,
                     cancel_check=runtime.cancel_event.is_set,
+                    narration=narration_enabled,
                     memory_anchors=_journal_anchors(
                         record,
                         session_id,
@@ -2254,6 +2263,7 @@ def send_message(
                             agent_meta.get("fallback_reason", "")
                         ),
                         error_kind="cancelled",
+                        narration=narration_enabled,
                     )
                     return
 
@@ -2286,6 +2296,7 @@ def send_message(
                     fallback_reason=str(
                         agent_meta.get("fallback_reason", "")
                     ),
+                    narration=narration_enabled,
                 )
             except Exception as exc:
                 log.exception("bookfriend: 未处理异常")
@@ -2340,6 +2351,7 @@ def send_message(
                         agent_meta.get("fallback_reason", "")
                     ),
                     error_kind=str(getattr(exc, "kind", "unknown")),
+                    narration=narration_enabled,
                 )
             finally:
                 try:

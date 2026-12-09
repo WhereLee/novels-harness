@@ -212,6 +212,34 @@ Real cross-provider fallback test:
   returns primary.
 - `tests/test_metrics.py`: totals, percentiles, fallback/error counters.
 
+### Narration setting (latency control)
+
+The reader asked for a switch because between-tools narration adds time.
+
+- `ChatIn.narration: bool = True` (backwards compatible: old clients keep the
+  current behavior).
+- The new reader exposes “边查边说（旁白）” in the session sidebar, persisted
+  in `localStorage` under `bookfriend.narration`.
+- When off:
+  - the system prompt gets a turn-level “关闭旁白” instruction: no reader-facing
+    prose before tools, no “我先查/我读一下/我确认一下”；
+  - the worker drops any tool-call prose instead of emitting
+    `narration_commit`;
+  - the agent does not accumulate narration into the final answer;
+  - tool status lines still show (`在找原文`, `在翻第 39 章`) and citations still
+    work.
+- `/api/metrics` records `narration:on` / `narration:off` per turn.
+
+Evidence:
+
+- API probe with `narration:false`: **0 narration commits**, no planning
+  preface in the answer, 575 chars, 43.9s on the canonical question (model
+  variance; earlier narrated run was 74.7s).
+- Browser toggle: `localStorage=off` -> answer started directly with the
+  judgment; `localStorage=on` -> quote turn showed
+  “我直接读铁枪庙那一段。” before the quote.
+- Setting persisted across reload.
+
 ### Remaining P1
 
 - A fake-provider fault suite for 429/500/half-stream/malformed SSE should be
@@ -228,4 +256,5 @@ Real cross-provider fallback test:
 1. Fake provider fault suite (timeout, 429, 500, half stream, malformed SSE).
 2. Provider-level cancel that can close a silent HTTP connection.
 3. Durable turn state across server restarts, if the product needs it.
-4. Frontend foundation + visual rewrite (the main next track).
+4. Frontend polish: Playwright/visual regression, 1440/long-content states, lab
+   migration.

@@ -235,6 +235,9 @@ Implemented:
 - Chat: 720px reading measure, serif body, quiet user bubble, assistant mark,
   narration block, compact status line, source link, ask card, stopped/error
   banners.
+- Sidebar setting “边查边说（旁白）”: on by default, persisted in
+  `localStorage`; off discards tool-call prose, adds a no-preamble system
+  instruction, and still keeps the tool/status line.
 - Composer: single soft surface, inline send/stop, auto-resize, desktop/mobile
   hints.
 - Citations: Radix Dialog; quote block + context with line numbers; warning

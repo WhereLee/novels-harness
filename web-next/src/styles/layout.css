@@ -321,6 +321,67 @@
   font-size: 11px;
 }
 
+.sidebar-setting {
+  padding: var(--space-3);
+  border-top: 1px solid var(--line-soft);
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  color: var(--ink-soft);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.setting-row input {
+  position: relative;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 20px;
+  margin: 0;
+  appearance: none;
+  border-radius: var(--radius-pill);
+  background: var(--line-strong, var(--line));
+  cursor: pointer;
+  transition: background var(--motion-base) var(--ease-out);
+}
+
+.setting-row input::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--surface-raised);
+  box-shadow: 0 1px 2px rgb(33 28 22 / 18%);
+  transition: transform var(--motion-base) var(--ease-out);
+}
+
+.setting-row input:checked {
+  background: var(--accent);
+}
+
+.setting-row input:checked::after {
+  transform: translateX(14px);
+}
+
+.setting-row input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.setting-help {
+  margin-top: 6px;
+  color: var(--faint);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
 .sidebar-foot {
   padding: var(--space-3);
   border-top: 1px solid var(--line-soft);

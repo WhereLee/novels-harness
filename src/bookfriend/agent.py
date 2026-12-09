@@ -453,6 +453,7 @@ class BookFriendAgent:
         on_reasoning: Any | None = None,
         on_process: Any | None = None,
         cancel_check: Callable[[], bool] | None = None,
+        narration: bool = True,
         memory_anchors: dict[str, list[str]] | None = None,
     ) -> QuestionResult:
         started = time.monotonic()
@@ -486,6 +487,14 @@ class BookFriendAgent:
                 + json.dumps(state, ensure_ascii=False, indent=2)
             )
         system_prompt = self._system_prompt()
+        if not narration:
+            system_prompt += (
+                "\n\n[本轮读者设置：关闭旁白]\n"
+                "调用工具前不要输出任何给读者看的正文；不要写“我先查/"
+                "我先读/我确认一下/我先定位”这类过程句。直接调用工具；"
+                "工具返回后直接继续调用工具或给最终回答，最终回答里也"
+                "不要保留这类过程句。过程状态由界面自己显示。"
+            )
         history_messages: list[dict[str, Any]] = list(history or [])
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": system_prompt},
@@ -741,6 +750,7 @@ class BookFriendAgent:
             quote_mode=quote_mode,
             tools_forbidden=tools_forbidden,
             answer_limit=answer_limit,
+            narration=narration,
         )
         last_content = ""
         narration_parts: list[str] = []
@@ -1182,14 +1192,18 @@ class BookFriendAgent:
                 )
             usage.add(response)
             self.last_usage = usage.as_dict()
-            if response.tool_calls and response.content.strip():
-                narration = response.content.strip()
-                if not narration_parts or narration_parts[-1] != narration:
-                    narration_parts.append(narration)
+            if (
+                narration
+                and response.tool_calls
+                and response.content.strip()
+            ):
+                line = response.content.strip()
+                if not narration_parts or narration_parts[-1] != line:
+                    narration_parts.append(line)
                     log(
                         event="narration",
-                        chars=len(narration),
-                        preview=narration[:120],
+                        chars=len(line),
+                        preview=line[:120],
                     )
             if not response.tool_calls and response.content.strip():
                 last_content = response.content.strip()

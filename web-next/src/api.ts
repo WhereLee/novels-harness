@@ -373,6 +373,7 @@ export async function streamMessage(
   text: string,
   turnId: string,
   lastEventId: number,
+  narration: boolean,
   signal: AbortSignal,
   onEvent: (event: StreamEvent) => void,
 ): Promise<SseResult> {
@@ -383,7 +384,11 @@ export async function streamMessage(
   const response = await fetch(`/api/sessions/${sessionId}/messages`, {
     method: "POST",
     headers,
-    body: JSON.stringify({ text, turn_id: turnId }),
+    body: JSON.stringify({
+      text,
+      turn_id: turnId,
+      narration,
+    }),
     signal,
   });
   if (!response.ok) throw await parseError(response);

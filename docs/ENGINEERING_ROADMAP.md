@@ -248,6 +248,8 @@ MIMO 不可达时 fallback DeepSeek 9.5s 回答；熔断后 5.3s 跳过主模型
   空/加载/错误/断线/移动端第一版。
 - [x] 390 / 768 / 桌面截图自评第一轮，修掉阅读宽度、composer 重边框、停止
   三连、会话墙、书架主次、移动端提示和助手标记。
+- [x] 边查边说（旁白）开关：localStorage 持久化；关闭后丢弃工具前短句、
+  加 no-preamble prompt，保留工具状态与引用。
 - [ ] 1440 专项截图 + 长内容/键盘/reduced motion 全状态。
 - [ ] 视觉回归快照和交互 E2E。
 - 视觉方向：纸墨 editorial + DeepSeek 的克制；不做蓝色渐变 AI 皮肤。

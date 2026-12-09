@@ -16,6 +16,16 @@ import { RichText } from "./RichText";
 import { starterPrompts, turnsToMessages } from "./messages";
 import { useTurnStream, type TerminalSnapshot } from "./useTurnStream";
 
+const NARRATION_KEY = "bookfriend.narration";
+
+function initialNarration(): boolean {
+  try {
+    return localStorage.getItem(NARRATION_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
 function newId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random()
     .toString(36)
@@ -53,6 +63,7 @@ export function BookPage() {
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
+  const [narration, setNarration] = useState(initialNarration);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [citations, setCitations] = useState<Citation[]>([]);
   const [ask, setAsk] = useState<{
@@ -228,6 +239,15 @@ export function BookPage() {
     turn.state.narration,
   ]);
 
+  const changeNarration = (value: boolean) => {
+    setNarration(value);
+    try {
+      localStorage.setItem(NARRATION_KEY, value ? "on" : "off");
+    } catch {
+      // Private mode can reject storage; the current session still works.
+    }
+  };
+
   const run = (text: string, appendUser: boolean) => {
     const clean = text.trim();
     if (!clean || !sessionId || turn.state.streaming || sendingRef.current) {
@@ -245,7 +265,7 @@ export function BookPage() {
         { id: newId("u"), role: "user", content: clean },
       ]);
     }
-    void turn.start(sessionId, clean).finally(() => {
+    void turn.start(sessionId, clean, narration).finally(() => {
       sendingRef.current = false;
     });
   };
@@ -305,6 +325,8 @@ export function BookPage() {
       activeId={sessionId}
       onSelect={selectSession}
       onNew={newSession}
+      narration={narration}
+      onNarrationChange={changeNarration}
       busy={create.isPending}
     />
   );

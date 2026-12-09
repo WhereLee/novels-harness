@@ -153,7 +153,7 @@ PYTHONPATH=src python -m bookfriend.evaluation --book <book_id>
 - 阅读地图按需构建到 `book_map.db`，Agent 的 `book_memory` 优先查 SQLite 地图。
 - 稳定前缀缓存：固定规则 → 阅读偏好 → 历史；usage 记录 `cached_tokens` / `cache_miss_tokens`。
 - 协议：默认 OpenAI Responses（无状态 `input` + `function_call_output`），流式 reasoning 和工具事件驱动过程面板；Chat Completions 只作应急回退。
-- 读者模式过程：流式时显示一行状态（在翻书/在读第 X 章），并保留 agent 在查证前后的短旁白（边查边说）；旁白不会在工具调用或重试时被清掉，完成后留在回答开头。lab 模式（`?lab=1`）保留完整步骤和 reasoning。
+- 读者模式过程：流式时显示一行状态（在翻书/在读第 X 章），并保留 agent 在查证前后的短旁白（边查边说）；旁白不会在工具调用或重试时被清掉，完成后留在回答开头。侧栏可以关闭“边查边说（旁白）”：关闭后不再生成/显示工具前的短句，只保留状态行和最终回答，通常更快。lab 模式（`?lab=1`）保留完整步骤和 reasoning。
 - 工具：目录、原文检索（多关键词/章内过滤/连续短语优先）、读章、统计、章节卡、Wiki、联网、提问、阅读档案更新；研究子 Agent 默认关闭，需 `BOOKFRIEND_ENABLE_RESEARCH=on`。
 - 证据护栏：读者只显示本轮可定位的 `quoted` 引用；有查过记录但没有可定位引文时显示“本轮未引用原句”，无原文观察时显示“本轮未查原文”；0 工具引文重写、未核引文去引号并就地标注、归属检查。`AnswerVerifier`/`ClaimChecker` 尚未接入 Web 对话路径（实验代码）。
 - 会话：append-only JSONL，刷新恢复，支持多会话、停止/重试、手动压缩；reader 隐藏零消息和仅取消的会话。

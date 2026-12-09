@@ -135,8 +135,9 @@ export function useTurnStream({ onSettled }: Options) {
     };
   }, []);
 
-  const start = useCallback(async (sessionId: string, question: string) => {
-    if (activeRef.current) return;
+  const start = useCallback(
+    async (sessionId: string, question: string, narration: boolean) => {
+      if (activeRef.current) return;
     const turnId =
       typeof crypto !== "undefined" && crypto.randomUUID
         ? crypto.randomUUID()
@@ -231,6 +232,7 @@ export function useTurnStream({ onSettled }: Options) {
                 question,
                 turnId,
                 active.lastEventId,
+                narration,
                 controller.signal,
                 handleEvent,
               );
