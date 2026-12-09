@@ -241,6 +241,7 @@ export type ChatMessage = {
   ask?: Ask | null;
   status?: string;
   error?: boolean;
+  errorDetail?: string;
   staleCorpus?: boolean;
   observedSpans?: number;
   process?: ProcessStep[];

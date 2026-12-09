@@ -72,7 +72,7 @@ function normalizeCitationText(text: string): string {
 
 function isPlanningPreamble(text: string): boolean {
   const head = text.replace(/\s+/g, " ").trim().slice(0, 160);
-  if (!head) return false;
+  if (!head || head.length > 120) return false;
   if (/^(让我先|先定位|先查|先看)/.test(head)) return true;
   if (/^我先/.test(head) && /(?:查|读|定位|核对|翻|看看)/.test(head.slice(0, 60))) {
     return true;
@@ -350,7 +350,12 @@ const MessageRow = memo(function MessageRow({
           <div className="message-note">这次已停止。</div>
         )}
         {message.status === "failed" && (
-          <div className="message-note">这次没有答好。</div>
+          <div className="message-note">
+            这次没有答好。
+            {message.errorDetail
+              ? `（${message.errorDetail.slice(0, 120)}）`
+              : ""}
+          </div>
         )}
       </div>
     </div>
@@ -659,6 +664,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
             staleCorpus: turn.stale_corpus,
             observedSpans: turn.observed_spans ?? undefined,
             status: turn.status,
+            errorDetail: turn.error,
             process: turn.process,
             reasoning: turn.reasoning,
             elapsedMs: turn.elapsed_ms,

@@ -704,10 +704,14 @@ def _append_journal(
             error=result.error,
             tool_names=tool_names,
             citations=(
-                result.citations
-                if getattr(result, "citations", None)
-                else _citations_from_trace(
-                    record, result.tool_trace, result.answer
+                []
+                if result.status in ("cancelled", "error")
+                else (
+                    result.citations
+                    if getattr(result, "citations", None)
+                    else _citations_from_trace(
+                        record, result.tool_trace, result.answer
+                    )
                 )
             ),
             corpus_fingerprint=record.corpus_fingerprint,
@@ -789,7 +793,7 @@ def _journal_anchors(
 
 def _looks_like_planning(text: str) -> bool:
     head = " ".join(str(text or "").split())[:160]
-    if not head:
+    if not head or len(head) > 120:
         return False
     if head.startswith(("让我先", "先定位", "先查", "先看")):
         return True
@@ -1468,6 +1472,7 @@ def get_session(session_id: str) -> dict[str, Any]:
                     else turn.get("answer", "")
                 ),
                 "status": turn.get("status", ""),
+                "error": turn.get("error", ""),
                 "elapsed_ms": turn.get("elapsed_ms", 0),
                 "ask": turn.get("ask"),
                 "reasoning": turn.get("reasoning", ""),
@@ -1855,27 +1860,28 @@ def send_message(
                 partial_usage = dict(
                     getattr(agent_ref[0], "last_usage", {}) or {}
                 )
-            if process_snapshot or reasoning_snapshot:
-                failed = QuestionResult(
-                    question=text,
-                    answer="",
-                    status="error",
-                    elapsed_ms=int(
-                        (time.monotonic() - turn_started) * 1000
-                    ),
-                    usage=partial_usage,
-                    process=list(process_snapshot),
-                    reasoning="".join(reasoning_snapshot),
-                    error=detail,
-                )
-                try:
-                    store.append(failed, state=state or {})
-                    _append_journal(record, meta, store, failed)
-                    meta.message_count = len(store.turns())
-                    meta.answered_count = _answered_count(store)
-                    manager.save(meta)
-                except Exception:  # noqa: BLE001 - keep original error visible
-                    log.exception("bookfriend: 未处理异常")
+            failed = QuestionResult(
+                question=text,
+                answer="",
+                status="error",
+                elapsed_ms=int(
+                    (time.monotonic() - turn_started) * 1000
+                ),
+                usage=partial_usage,
+                process=list(process_snapshot),
+                reasoning="".join(reasoning_snapshot),
+                error=detail,
+            )
+            try:
+                store.append(failed, state=state or {})
+                _append_journal(record, meta, store, failed)
+                meta.message_count = len(store.turns())
+                meta.answered_count = _answered_count(store)
+                if meta.title == "新对话" and text:
+                    meta.title = " ".join(text.split())[:28]
+                manager.save(meta)
+            except Exception:  # noqa: BLE001 - keep original error visible
+                log.exception("bookfriend: 未处理异常")
             events.put(
                 (
                     "error",

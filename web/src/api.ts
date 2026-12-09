@@ -78,6 +78,7 @@ export type SessionDetail = {
     question: string;
     answer: string;
     status?: string;
+    error?: string;
     elapsed_ms?: number;
     ask: SessionMeta["pending_ask"];
     citations: Citation[];
