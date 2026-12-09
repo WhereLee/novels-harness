@@ -30,7 +30,12 @@ from .agent import BookFriendAgent, QuestionResult
 from .book_map import build_book_map, write_book_map
 from .context import ContextBudget
 from .evaluation import EvalRunner
-from .evidence import citations_from_spans, mark_quoted, spans_from_tool_trace
+from .evidence import (
+    citations_from_spans,
+    mark_quoted,
+    rank_spans_for_answer,
+    spans_from_tool_trace,
+)
 from .ingest import ingest_bytes, replace_book_text
 from .internal_auth import InternalAuthMiddleware
 from .journal import JournalEntry, JournalStore
@@ -582,11 +587,8 @@ def _citations_from_trace(
         )
     # Quoted spans are the answer's actual evidence.  Read/search spans are
     # useful as "what was checked", but a broad search can produce dozens of
-    # them; keep the panel bounded and quoted-first.
-    quoted = [span for span in spans if span.kind == "quoted"]
-    read = [span for span in spans if span.kind == "read"]
-    search = [span for span in spans if span.kind == "search"]
-    selected = (quoted + read + search)[:12]
+    # them; rank by answer overlap and keep the panel bounded.
+    selected = rank_spans_for_answer(spans, answer, limit=12)
     return citations_from_spans(selected, text_limit=500)
 
 
@@ -1595,8 +1597,17 @@ def send_message(
     reasoning_snapshot: list[str] = []
     agent_meta: dict[str, Any] = {}
     request_id = get_request_id() or new_request_id()
+    delta_seen = False
 
     def sink(event: dict[str, Any]) -> None:
+        nonlocal delta_seen
+        # A model may stream a preamble before deciding to call a tool or
+        # before a length/quote retry.  That prose is provisional; clear it
+        # when the next LLM turn starts.  The final answer streams in the last
+        # LLM turn and is never reset after that.
+        if event.get("event") == "llm_start" and delta_seen:
+            events.put(("delta_reset", None))
+            delta_seen = False
         events.put(("status", event))
 
     def on_process(step: dict[str, Any]) -> None:
@@ -1608,6 +1619,11 @@ def send_message(
         else:
             process_snapshot.append(step)
         events.put(("process", step))
+
+    def on_delta(text: str) -> None:
+        nonlocal delta_seen
+        delta_seen = True
+        events.put(("delta", text))
 
     def on_reasoning(text: str) -> None:
         reasoning_snapshot.append(text)
@@ -1649,7 +1665,7 @@ def send_message(
                 history=history,
                 state=state,
                 event_sink=sink,
-                on_delta=lambda delta: events.put(("delta", delta)),
+                on_delta=on_delta,
                 on_reasoning=on_reasoning,
                 on_process=on_process,
                 cancel_check=cancel_event.is_set,
@@ -1778,6 +1794,8 @@ def send_message(
                     )
             elif kind == "delta":
                 yield _sse("delta", {"text": str(data)})
+            elif kind == "delta_reset":
+                yield _sse("delta_reset", {})
             elif kind == "reasoning":
                 yield _sse("reasoning", {"text": str(data)})
             elif kind == "process":

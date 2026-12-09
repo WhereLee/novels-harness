@@ -20,6 +20,7 @@ from .evidence import (
     EvidenceSpan,
     citations_from_spans,
     mark_quoted,
+    rank_spans_for_answer,
     spans_from_observation,
 )
 from .knowledge import KnowledgeStore
@@ -65,6 +66,12 @@ _NO_TOOL_REQUEST_RE = re.compile(
 )
 _NO_ORIGINAL_RE = re.compile(
     r"(?:不要|不用|不必|别|只|仅).{0,6}(?:查|读|看)?原文"
+)
+_QUOTE_REQUEST_RE = re.compile(
+    r"(?:引用|摘录|原文|原句|原话|台词|哪一句|哪句话|书里怎么写的|书上怎么写的)"
+)
+_QUOTE_REFUSAL_RE = re.compile(
+    r"(?:不要|不用|不必|别|无需|不需).{0,8}(?:引用|原文|原句|原话)"
 )
 _CHAR_LIMIT_PREFIX_RE = re.compile(
     r"(?:控制在|限制在|不超过|最多|限于|压缩到|精简到|回答|写|用|只)"
@@ -152,6 +159,13 @@ _BOOK_CUES = (
 _SPEECH_CUES = ("他说", "她说", "说道", "说")
 
 _CITATION_CUES = (*_BOOK_CUES, *_SPEECH_CUES)
+
+
+def _wants_quote(text: str) -> bool:
+    """Whether the user explicitly asked for original-text quoting."""
+    if _QUOTE_REFUSAL_RE.search(text):
+        return False
+    return bool(_QUOTE_REQUEST_RE.search(text))
 
 
 def _is_refusal(text: str) -> bool:
@@ -1021,12 +1035,22 @@ class BookFriendAgent:
                         answer_limit
                         and len(answer) > int(answer_limit * 1.2)
                     )
-                    retry_quotes = bool(misses and verification_tools)
+                    requested_quote = _wants_quote(question)
+                    missing_requested_quote = bool(
+                        requested_quote
+                        and not self.extract_quoted_texts(answer)
+                    )
+                    retry_quotes = bool(
+                        (misses and verification_tools)
+                        or missing_requested_quote
+                    )
                     if (retry_quotes or over_limit) and not quote_retry:
                         quote_retry = True
                         last_content = ""
                         if retry_quotes:
                             log(event="quote_retry", quotes=misses[:5])
+                        if missing_requested_quote:
+                            log(event="quote_request_retry")
                         if over_limit:
                             log(
                                 event="length_retry",
@@ -1041,6 +1065,13 @@ class BookFriendAgent:
                                     f"- “{quote[:120]}”"
                                     for quote in misses[:5]
                                 )
+                            )
+                        if missing_requested_quote:
+                            parts.append(
+                                "用户点名要原文/原句/引用，但回答里没有引号"
+                                "原文。请先用 read_chapter 读包含该句的完整"
+                                "段落，再引用至少一句原文；找不到就明确说"
+                                "找不到，不要用转述冒充原文。"
                             )
                         if over_limit:
                             parts.append(
@@ -1067,6 +1098,17 @@ class BookFriendAgent:
                     if misses and "暂不作为原文引用" not in answer:
                         log(event="quote_unverified", quotes=misses[:5])
                         answer = self._mark_unverified_quotes(answer, misses)
+                    if (
+                        requested_quote
+                        and answer
+                        and not self.extract_quoted_texts(answer)
+                        and "没找到可直接引用" not in answer
+                    ):
+                        answer = (
+                            answer.rstrip()
+                            + "\n\n（这轮没找到可直接引用的原句，"
+                            "以上是转述。）"
+                        )
                     last_content = answer
                     return finish(answer, "ok")
                 messages.append(
@@ -1700,11 +1742,9 @@ class BookFriendAgent:
                 observed_spans,
                 self.extract_quoted_texts(answer),
             )
-            quoted = [span for span in marked if span.kind == "quoted"]
-            read = [span for span in marked if span.kind == "read"]
-            search = [span for span in marked if span.kind == "search"]
+            selected = rank_spans_for_answer(marked, answer, limit=12)
             result.citations = citations_from_spans(
-                (quoted + read + search)[:12],
+                selected,
                 text_limit=500,
             )
         if history is not None:

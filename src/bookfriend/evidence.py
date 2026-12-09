@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from dataclasses import dataclass, replace
 from typing import Any, Iterable
 
@@ -166,29 +167,41 @@ def _quoted_line_spans(
     for quote in normalized_quotes:
         if not quote:
             continue
+        best: tuple[int, int, int] | None = None
         for start in range(len(lines)):
             combined = ""
             for end in range(start, min(len(lines), start + 40)):
                 combined += lines[end][1]
                 if quote in combined:
-                    key = (lines[start][0], lines[end][0])
-                    if key not in seen:
-                        seen.add(key)
-                        out.append(
-                            replace(
-                                span,
-                                start=key[0],
-                                end=key[1],
-                                text="\n".join(
-                                    item[2]
-                                    for item in lines[start : end + 1]
-                                ),
-                                kind="quoted",
-                            )
-                        )
+                    span_len = end - start
+                    if (
+                        best is None
+                        or span_len < best[0]
+                        or (span_len == best[0] and start < best[1])
+                    ):
+                        best = (span_len, start, end)
                     break
                 if len(combined) > len(quote) + 120:
                     break
+        if best is None:
+            continue
+        _, start_index, end_index = best
+        key = (lines[start_index][0], lines[end_index][0])
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(
+            replace(
+                span,
+                start=key[0],
+                end=key[1],
+                text="\n".join(
+                    item[2]
+                    for item in lines[start_index : end_index + 1]
+                ),
+                kind="quoted",
+            )
+        )
     return out
 
 
@@ -203,18 +216,104 @@ def mark_quoted(
     ]
     if not normalized_quotes:
         return list(spans)
+
+    def quote_parts(quote: str) -> list[str]:
+        parts = [
+            normalize_quote(part)
+            for part in re.split(r"……|…|\.\.\.", quote)
+            if len(normalize_quote(part)) >= 8
+        ]
+        return parts or [quote]
+
     out: list[EvidenceSpan] = []
     for span in spans:
-        localized = _quoted_line_spans(span, normalized_quotes)
+        localized: list[EvidenceSpan] = []
+        seen_lines: set[tuple[int, int]] = set()
+        for quote in normalized_quotes:
+            for part in quote_parts(quote):
+                for found in _quoted_line_spans(span, [part]):
+                    key = (found.start, found.end)
+                    if key in seen_lines:
+                        continue
+                    seen_lines.add(key)
+                    localized.append(found)
         if localized:
             out.extend(localized)
             continue
         text = normalize_quote(span.text)
-        if any(quote in text for quote in normalized_quotes):
+        if any(
+            part in text
+            for quote in normalized_quotes
+            for part in quote_parts(quote)
+        ):
             out.append(replace(span, kind="quoted"))
         else:
             out.append(span)
     return out
+
+
+def _content_chars(text: str) -> str:
+    """Keep only content characters for cheap answer/evidence overlap."""
+    return "".join(
+        char
+        for char in normalize_quote(text)
+        if char.isalnum() or "\u4e00" <= char <= "\u9fff"
+    )
+
+
+def _answer_overlap(span: EvidenceSpan, answer: str) -> int:
+    answer_text = _content_chars(answer)
+    span_text = _content_chars(span.text)
+    if not answer_text or not span_text:
+        return 0
+    score = 0
+    for size in (4, 3, 2):
+        if len(answer_text) < size or len(span_text) < size:
+            continue
+        answer_grams = {
+            answer_text[index : index + size]
+            for index in range(len(answer_text) - size + 1)
+        }
+        span_grams = {
+            span_text[index : index + size]
+            for index in range(len(span_text) - size + 1)
+        }
+        score += size * len(answer_grams & span_grams)
+    if span.title and _content_chars(span.title) in answer_text:
+        score += 30
+    chapter_markers = (
+        f"第{span.chapter}章",
+        f"第{span.chapter:02d}章",
+    )
+    if any(marker in answer_text for marker in chapter_markers):
+        score += 20
+    return score
+
+
+def rank_spans_for_answer(
+    spans: Iterable[EvidenceSpan],
+    answer: str,
+    *,
+    limit: int = 12,
+) -> list[EvidenceSpan]:
+    """Put the most answer-relevant observed spans first.
+
+    Quoted spans always lead.  Remaining read/search spans are ranked by
+    character n-gram overlap with the final answer, with chapter/title
+    mentions as a small tie-breaker.  This keeps a broad early search from
+    crowding out the one hit the answer actually used.
+    """
+    indexed = list(enumerate(spans))
+    if not _content_chars(answer):
+        return [span for _, span in indexed[:limit]]
+
+    def sort_key(item: tuple[int, EvidenceSpan]) -> tuple[int, int, int]:
+        index, span = item
+        quoted_rank = 0 if span.kind == "quoted" else 1
+        return (quoted_rank, -_answer_overlap(span, answer), index)
+
+    ranked = sorted(indexed, key=sort_key)
+    return [span for _, span in ranked[:limit]]
 
 
 def citations_from_spans(

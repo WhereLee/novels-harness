@@ -831,6 +831,8 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
           setStatus(event.data.message);
         } else if (event.kind === "delta") {
           appendStreamText(event.data.text);
+        } else if (event.kind === "delta_reset") {
+          clearStreamText();
         } else if (event.kind === "reasoning") {
           appendReasoning(event.data.text);
         } else if (event.kind === "process") {
