@@ -24,6 +24,21 @@ engine, hide the lab.
 - [x] Browser acceptance for open/ask/citation/refresh/cancel/retry/lab; a real
   corpus replacement followed by an old-session check is still pending.
 
+## Round 2 additions
+
+- [x] Quote requests use a locate-and-read tool set and a 90s configurable
+  budget (`BOOKFRIEND_QUOTE_TIME_BUDGET_S`).
+- [x] Search hits expose `read_hint`; chapter-start quote reads can be
+  redirected to the latest hit window.
+- [x] Short quote requests use a deterministic verified-quote fallback instead
+  of truncating a long draft.
+- [x] Cancel events are bound to a per-turn token; stale workers cannot cancel
+  or settle a new turn.
+- [x] Journal entries/digest are filtered by corpus fingerprint.
+- [x] Session/Journal readers tolerate invalid UTF-8.
+- [ ] Real corpus-replacement + old-session browser acceptance.
+- [ ] Map first-appearance coverage for ambiguous character questions.
+
 ## Workstreams
 
 ### 1. Surface switch (reader / lab)
