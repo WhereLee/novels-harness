@@ -429,8 +429,10 @@ Browser evidence:
 - Cancel -> local sidebar row + `（已停止）` immediately; server persisted 1
   turn and cleared pending ask.
 - Normal turn after terminal-event check -> 2.8s, “黄蓉”, no console errors.
-- Citation drawer opened a quoted line without a false mismatch; mismatch code
-  is in place for simulated stale text.
+- Citation drawer opened a quoted line without a false mismatch. A simulated
+  stale citation text was then injected into the session log; reopening the
+  drawer showed “引用与当前正文不一致，可能来自旧正文。” and the log was
+  restored afterwards.
 
 Deferred for the next cycle: full evidence envelope with per-quote status,
 quote_hash revalidation against the whole corpus, Web verifier/claim check,
