@@ -262,8 +262,18 @@ def _content_chars(text: str) -> str:
     )
 
 
-def _answer_overlap(span: EvidenceSpan, answer: str) -> int:
-    answer_text = _content_chars(answer)
+def _gram_set(text: str, size: int) -> set[str]:
+    return {
+        text[index : index + size]
+        for index in range(len(text) - size + 1)
+    }
+
+
+def _answer_overlap(
+    span: EvidenceSpan,
+    answer_text: str,
+    answer_grams: dict[int, set[str]],
+) -> int:
     span_text = _content_chars(span.text)
     if not answer_text or not span_text:
         return 0
@@ -271,15 +281,8 @@ def _answer_overlap(span: EvidenceSpan, answer: str) -> int:
     for size in (4, 3, 2):
         if len(answer_text) < size or len(span_text) < size:
             continue
-        answer_grams = {
-            answer_text[index : index + size]
-            for index in range(len(answer_text) - size + 1)
-        }
-        span_grams = {
-            span_text[index : index + size]
-            for index in range(len(span_text) - size + 1)
-        }
-        score += size * len(answer_grams & span_grams)
+        span_grams = _gram_set(span_text, size)
+        score += size * len(answer_grams[size] & span_grams)
     if span.title and _content_chars(span.title) in answer_text:
         score += 30
     title_chapter = re.search(r"第\s*(\d+)\s*章", span.title)
@@ -308,13 +311,22 @@ def rank_spans_for_answer(
     crowding out the one hit the answer actually used.
     """
     indexed = list(enumerate(spans))
-    if not _content_chars(answer):
+    answer_text = _content_chars(answer)
+    if not answer_text:
         return [span for _, span in indexed[:limit]]
+    answer_grams = {
+        size: _gram_set(answer_text, size)
+        for size in (4, 3, 2)
+    }
 
     def sort_key(item: tuple[int, EvidenceSpan]) -> tuple[int, int, int]:
         index, span = item
         quoted_rank = 0 if span.kind == "quoted" else 1
-        return (quoted_rank, -_answer_overlap(span, answer), index)
+        return (
+            quoted_rank,
+            -_answer_overlap(span, answer_text, answer_grams),
+            index,
+        )
 
     ranked = sorted(indexed, key=sort_key)
     return [span for _, span in ranked[:limit]]

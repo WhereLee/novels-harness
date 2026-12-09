@@ -324,6 +324,17 @@ export async function streamMessage(
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  let terminal = false;
+  const emit = (event: StreamEvent) => {
+    if (
+      event.kind === "done" ||
+      event.kind === "cancelled" ||
+      event.kind === "error"
+    ) {
+      terminal = true;
+    }
+    onEvent(event);
+  };
 
   while (true) {
     const { value, done } = await reader.read();
@@ -334,13 +345,16 @@ export async function streamMessage(
       const block = buffer.slice(0, boundary);
       buffer = buffer.slice(boundary + 2);
       const event = parseBlock(block);
-      if (event) onEvent(event);
+      if (event) emit(event);
       boundary = buffer.indexOf("\n\n");
     }
   }
   if (buffer.trim()) {
     const event = parseBlock(buffer);
-    if (event) onEvent(event);
+    if (event) emit(event);
+  }
+  if (!terminal) {
+    throw new Error("连接中断了，请重试。");
   }
 }
 

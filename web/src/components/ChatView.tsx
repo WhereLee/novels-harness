@@ -34,7 +34,12 @@ function uniqueCitations(citations: Citation[] | undefined): Citation[] {
   if (!citations?.length) return [];
   const byLine = new Map<string, Citation>();
   for (const citation of citations) {
-    const key = `${citation.chapter}:${citation.line}`;
+    const key = [
+      citation.chapter,
+      citation.line,
+      citation.end ?? citation.line,
+      citation.quote_hash ?? citation.text.slice(0, 24),
+    ].join(":");
     const current = byLine.get(key);
     if (!current || (citation.kind === "quoted" && current.kind !== "quoted")) {
       byLine.set(key, citation);
@@ -297,6 +302,12 @@ const MessageRow = memo(function MessageRow({
           citations.length > 0 &&
           visibleCitations.length === 0 && (
             <span className="citation-note">本轮未引用原句</span>
+          )}
+        {readerMode &&
+          !interrupted &&
+          message.toolCalls === 0 &&
+          message.content.trim() && (
+            <span className="citation-note">本轮未查原文</span>
           )}
         {message.staleCorpus && (
           <div className="message-note">
@@ -581,6 +592,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
             content: turn.answer,
             citations: turn.citations,
             staleCorpus: turn.stale_corpus,
+            toolCalls: Number(turn.usage?.tool_calls ?? 0),
             status: turn.status,
             process: turn.process,
             reasoning: turn.reasoning,
@@ -764,8 +776,9 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
         id: newId("a"),
         role: "assistant",
         content:
-          text ||
-          (state === "cancelled" ? "（已停止）" : "（这次没有答完）"),
+          state === "cancelled"
+            ? "（已停止）"
+            : text || "（这次没有答完）",
         process,
         reasoning,
         status: state,
@@ -883,6 +896,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
                 role: "assistant",
                 content: data.answer || "（这次没有返回内容）",
                 citations: data.citations,
+                toolCalls: Number(data.usage?.tool_calls ?? 0),
                 status: data.status,
                 process: data.process,
                 reasoning: data.reasoning,
@@ -959,11 +973,30 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
     }
     if (turn) setStoppedText(turn.text);
     if (activeSession) {
-      void cancelSession(activeSession.id).catch((exc) => {
-        setError(
-          exc instanceof Error ? exc.message : "停止请求失败了。",
-        );
-      });
+      const sessionId = activeSession.id;
+      const title = turn?.text.trim().replace(/\s+/g, " ").slice(0, 28);
+      void cancelSession(sessionId)
+        .then(() => {
+          setSessions((current) =>
+            current.map((session) =>
+              session.id === sessionId
+                ? {
+                    ...session,
+                    message_count: session.message_count + 1,
+                    title:
+                      session.title === "新对话" && title
+                        ? title
+                        : session.title,
+                  }
+                : session,
+            ),
+          );
+        })
+        .catch((exc) => {
+          setError(
+            exc instanceof Error ? exc.message : "停止请求失败了。",
+          );
+        });
     }
     abortRef.current?.abort();
     abortRef.current = null;
@@ -1004,10 +1037,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
   const starters = starterPrompts(detail);
   const visibleSessions = labMode
     ? sessions
-    : sessions.filter(
-        (session) =>
-          session.message_count > 0 && session.title.trim() !== "新对话",
-      );
+    : sessions.filter((session) => session.message_count > 0);
   const contextPercent = contextInfo
     ? Math.min(
         100,
@@ -1083,7 +1113,11 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
               }`}
               onClick={() => void chooseSession(session)}
             >
-              <span className="session-title">{session.title}</span>
+              <span className="session-title">
+                {session.title.trim() === "新对话"
+                  ? "旧对话"
+                  : session.title}
+              </span>
               <span className="session-meta">{session.message_count} 轮</span>
             </button>
           ))}

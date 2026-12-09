@@ -50,8 +50,10 @@ _REFUSAL_MARKERS = (
     "can't assist",
 )
 
-_QUOTE_RE = re.compile(r"[“\"「]([^”\"」\n]*?)[”\"」]")
-_CITATION_CHECK_RE = re.compile(r"[“\"「]([^”\"」\n]{2,})[”\"」]")
+_QUOTE_RE = re.compile(r"[“\"「『]([^”\"」』\n]*?)[”\"」』]")
+_CITATION_CHECK_RE = re.compile(
+    r"[“\"「『]([^”\"」』\n]{2,})[”\"」』]"
+)
 _UNQUOTED_SOURCE_RE = re.compile(
     r"(?:原文|原话|书中|书里)[^。！？\n]{0,40}[：:]\s*"
     r"(?!\s*[“\"「『])"
@@ -2208,6 +2210,9 @@ class BookFriendAgent:
 
     @staticmethod
     def _normalize_quote(text: str) -> str:
+        # read_chapter returns numbered lines; strip the prefixes so a quote
+        # spanning adjacent lines can still be matched continuously.
+        text = re.sub(r"(?m)^\s*\d+\t", "", text)
         return "".join(text.split()).translate(_QUOTE_MARKS)
 
     def _unverified_quotes(
@@ -2232,9 +2237,10 @@ class BookFriendAgent:
             self._last_recalled_quotes = []
             return []
 
-        observed_text = self._normalize_quote(
-            "".join(span.text for span in (observed_spans or []))
-        )
+        observed_span_texts = [
+            self._normalize_quote(span.text)
+            for span in (observed_spans or [])
+        ]
 
         def contained(parts: list[str], haystack: str) -> bool:
             return bool(haystack) and all(
@@ -2249,10 +2255,27 @@ class BookFriendAgent:
             ]
             return parts or [quote]
 
+        def contained_in_observed(quote: str) -> bool:
+            parts = quote_parts(quote)
+            if len(parts) > 1:
+                # An ellipsis explicitly marks a composite quote; each part
+                # may come from a different observed span.
+                return all(
+                    any(
+                        self._normalize_quote(part) in text
+                        for text in observed_span_texts
+                    )
+                    for part in parts
+                )
+            # A continuous quote must live in one observed span, not be
+            # stitched together across chapters/tools.
+            return any(
+                self._normalize_quote(parts[0]) in text
+                for text in observed_span_texts
+            )
+
         unresolved = [
-            quote
-            for quote in candidates
-            if not contained(quote_parts(quote), observed_text)
+            quote for quote in candidates if not contained_in_observed(quote)
         ]
         if not unresolved:
             self._last_recalled_quotes = []
@@ -2286,6 +2309,7 @@ class BookFriendAgent:
             answer = answer.replace(f"“{quote}”", quote)
             answer = answer.replace(f"\"{quote}\"", quote)
             answer = answer.replace(f"「{quote}」", quote)
+            answer = answer.replace(f"『{quote}』", quote)
         labels = "、".join(
             quote[:18].strip("“”\"「」『』 ") + ("…" if len(quote) > 18 else "")
             for quote in misses[:3]

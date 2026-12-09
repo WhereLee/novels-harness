@@ -241,6 +241,7 @@ export type ChatMessage = {
   status?: string;
   error?: boolean;
   staleCorpus?: boolean;
+  toolCalls?: number;
   process?: ProcessStep[];
   reasoning?: string;
   elapsedMs?: number;

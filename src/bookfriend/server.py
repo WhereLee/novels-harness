@@ -626,10 +626,9 @@ def _turn_is_stale(
     turn: dict[str, Any],
     meta: SessionMeta,
 ) -> bool:
-    fingerprint = _turn_fingerprint(turn, meta)
-    return bool(
-        fingerprint and fingerprint != record.corpus_fingerprint
-    )
+    if not record.corpus_fingerprint:
+        return False
+    return _turn_fingerprint(turn, meta) != record.corpus_fingerprint
 
 
 def _turn_citations(
@@ -1414,7 +1413,10 @@ def get_session(session_id: str) -> dict[str, Any]:
     return {
         "session": meta.to_dict(),
         "book": record.to_dict(),
-        "messages": store.messages(),
+        "messages": store.messages(
+            corpus_fingerprint=record.corpus_fingerprint,
+            fallback_fingerprint=meta.corpus_fingerprint,
+        ),
         "turns": [
             {
                 "question": turn.get("question", ""),
@@ -1755,7 +1757,7 @@ def send_message(
                 meta.message_count = len(store.turns())
                 if meta.title == "新对话" and text:
                     meta.title = " ".join(text.split())[:28]
-                meta.pending_ask = result.ask
+                meta.pending_ask = result.ask or meta.pending_ask
                 manager.save(meta)
                 events.put(
                     (
