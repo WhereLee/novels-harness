@@ -1,6 +1,7 @@
 # Reader Mode Reset
 
 Status: proposed, not implemented. Branch: `feat/reader-mode`.
+Implementation plan: `docs/READER_MODE_PLAN.md`.
 
 ## Source requirement
 
@@ -11,6 +12,31 @@ Recovered from the original conversation:
 The default product is not a knowledge-management or evaluation dashboard. It is
 a private reading room: **open a book, talk to a book friend, see the original
 text when needed.**
+
+## User-perspective review
+
+Walking through the current UI as a reader who does not know the codebase:
+
+1. The shelf is clear (“把一本书放进来”), but opening a book immediately shows
+   `知识 库`, `上下文 1%` and `通用阅读模式`. None of these words explain
+   themselves or help a reader ask a question.
+2. Opening the knowledge drawer exposes `Wiki / 策略（实验）/ 探针 / 报告`, plus
+   `建阅读地图 / 整理这本书 / 评估策略 / 跑回归`. This is an AI evaluation
+   console, not a reading companion.
+3. While asking a simple question, the process panel can show 9–24 steps, tool
+   names, token/usage details and the model's inner English debate. The reader
+   wants “正在查原文”, not the model's working notes.
+4. A direct question (“杨康怎么死的”) took 171s once; another took 35s. Even when
+   the answer is correct, the pace breaks the feeling of talking with a book
+   friend.
+5. Citation metadata reads `引用 2 · 查过 10` or `原文 · 12 处`. A reader needs
+   1–3 key passages, not an audit log.
+6. The session sidebar is full of `新对话 0 轮`, failed/cancelled turns and test
+   questions. The room feels like a development environment.
+
+The underlying quality work (grounding, citations, transaction safety, bounded
+tool loops) is valuable, but it should be invisible. The product drift is on the
+**surface and pace**, not in the evidence engine.
 
 ## Default reader surface
 
