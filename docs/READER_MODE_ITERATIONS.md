@@ -670,14 +670,57 @@ Follow-up from the final regression scan:
 - The lab panel is now lazy-loaded (`KnowledgePanel-*.js`, ~9 KB); reader bundle
   dropped from ~268 KB to ~261 KB.
 
+## Reviews #9/#10 — final backend/frontend scans
+
+Backend scan found:
+
+- A model failure before any process/reasoning event did not persist the turn,
+  so refresh lost the question and error.
+- `get_session` did not expose the stored `error` detail.
+- Cancelled turns cleared `result.citations`, but `_append_journal` rebuilt
+  citations from `tool_trace`, leaving journal citations on “已停止” turns.
+- A cancelled partial answer kept its citations while the reader showed the
+  partial text.
+
+Fixes:
+
+- `send_message` always persists an error turn (with title/message_count/
+  answered_count) even when no process events exist.
+- `get_session` returns `error`; the reader shows a truncated failure note.
+- Journal citations are forced empty for cancelled/error turns.
+- Cancelled partial answers keep their observed citations; preamble-only stops
+  still clear them.
+
+Frontend scan found:
+
+- `unansweredUserRef` was not cleared on failure/abort, so a later question
+  filtered out the old failed question bubble.
+- A stopped partial answer could still be misclassified as planning and lost.
+- The composer lost focus after every turn because it is disabled while
+  streaming.
+
+Fixes:
+
+- `runTurn` clears `unansweredUserRef` in its `finally`.
+- Planning detection only applies to short text (≤120 chars) with explicit
+  planning verbs; longer substantive partials are preserved.
+- The composer is refocused after every completed/stopped turn.
+
+Browser evidence:
+
+- Successful turn ends with the textarea focused
+  (`TEXTAREA:问一个人、一段情节，或者一个你拿不准的地方…`).
+- Cancel + retry + refresh still yields one user bubble.
+- No console errors.
+
 ## Review coverage
 
-Eleven independent subagent review passes were launched over the reader work:
-general full-review passes, focused reader-journey and trust passes, and final
-frontend/backend targeted scans. Nine returned detailed actionable feedback;
-the last two targeted scans were still running when the stable build was
-reached. No reviewer found an unrecoverable data-loss P0 after the transaction
-and lock fixes. The remaining suggestions are structural/deliberate deferrals:
+Eleven independent subagent review passes returned feedback over the reader
+work: general full-review passes, focused reader-journey/trust passes, an
+explore regression scan, and final backend/frontend targeted scans. No reviewer
+found an unrecoverable data-loss P0 after the transaction and lock fixes. The
+latest concrete defects were fixed; remaining suggestions are structural or
+deliberate deferrals:
 
 - a full evidence envelope with per-quote `verified/recalled/unverified` state;
 - forcing a source check for factual no-tool answers;
