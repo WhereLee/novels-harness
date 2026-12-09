@@ -197,6 +197,11 @@ class Book:
                 "chapter": seq,
                 "title": self.section(seq).title,
                 "line": line_no,
+                "read_hint": {
+                    "chapter": seq,
+                    "start": max(1, line_no - 20),
+                    "end": line_no + 40,
+                },
                 "text": text,
             }
             for _, seq, line_no, text, _ in candidates[:max_hits]
@@ -236,6 +241,11 @@ class Book:
                     "chapter": seq,
                     "title": section.title,
                     "line": line_no,
+                    "read_hint": {
+                        "chapter": seq,
+                        "start": max(1, line_no - 20),
+                        "end": line_no + 40,
+                    },
                     "text": line[left:right],
                 }
             )

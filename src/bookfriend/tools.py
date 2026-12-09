@@ -76,6 +76,8 @@ BOOK_TOOL_SCHEMAS: list[dict[str, Any]] = [
                 "不要为了同时匹配写 .* 正则，正则结果按文档顺序返回且容易截断。"
                 "已知章号时传 chapter，可只在该章内检索。"
                 "命中文本会截短到约 180 字；精确引文要 read_chapter。"
+                "每条命中带 read_hint（chapter/start/end），优先按它读命中"
+                "位置前后文，不要从第 1 行读起。"
                 "搜索片段只用于定位；如果后续要判断“他/她/它/此人/某X”指谁，"
                 "必须再用 read_chapter 读命中位置前后文。"
             ),

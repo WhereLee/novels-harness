@@ -624,8 +624,11 @@ class BookFriendAgent:
             messages[0]["content"] = (
                 str(messages[0]["content"])
                 + "\n\n[本轮任务：用户点名要原文]\n"
-                "先定位一次，读命中位置前后文；读到可引用的句子就回答。"
-                "不要为了找更漂亮的句子反复换关键词。"
+                "先定位一次。搜索命中里带了 read_hint（chapter/start/end），"
+                "直接按 read_hint 读命中位置前后文，不要从第 1 行读起。"
+                "读到可引用的句子就回答；不要为了找更漂亮的句子反复换关键词。"
+                "如果用户问“第一次/最早/初次”，比较命中的章和行，选最早且"
+                "符合描述的那段，不要拿后面的场景代替。"
             )
         else:
             active_tools = self.tool_schemas
