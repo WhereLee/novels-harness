@@ -12,6 +12,7 @@ from typing import Any
 from novel_harness.book import Book
 from novel_harness.llm import ChatClient
 
+from .atomic import write_json_atomic
 from .usage import Usage
 
 
@@ -180,11 +181,7 @@ def apply_profile_note(
 
 
 def save_profile(path: Path, profile: BookProfile) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(profile.to_dict(), ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    write_json_atomic(path, profile.to_dict())
 
 
 _PROFILE_PROMPT = """你是这本书的阅读助理。根据章节标题和正文样本，生成一份供书友 Agent 使用的“阅读档案”。

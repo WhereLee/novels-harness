@@ -9,6 +9,8 @@ from typing import Any
 
 from novel_harness.book import Book
 
+from .atomic import write_json_atomic
+
 _SLUG_RE = re.compile(r"[^0-9A-Za-z\u4e00-\u9fff]+")
 
 
@@ -76,10 +78,7 @@ class BookRecord:
     def save(self) -> None:
         self.updated_at = _now()
         self.root.mkdir(parents=True, exist_ok=True)
-        self.book_json_path.write_text(
-            json.dumps(self.to_dict(), ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-        )
+        write_json_atomic(self.book_json_path, self.to_dict())
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)

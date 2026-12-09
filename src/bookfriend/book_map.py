@@ -11,7 +11,6 @@ from novel_harness.book import Book
 from .profile import _sample_text
 from .usage import Usage
 
-_CHAPTER_LIMIT = 200
 _CHARACTER_LIMIT = 40
 _SCENE_LIMIT = 80
 
@@ -543,7 +542,7 @@ def build_book_map(
                 break
 
     return {
-        "chapters": chapter_rows[:_CHAPTER_LIMIT],
+        "chapters": chapter_rows,
         "characters": characters,
         "scenes": scenes,
         "sample_chars": len(sample),

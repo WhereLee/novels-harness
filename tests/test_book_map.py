@@ -124,6 +124,49 @@ class FakeClient:
         )
 
 
+def test_book_map_keeps_every_chapter_for_large_books(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "book-1"
+    raw = root / "raw"
+    raw.mkdir(parents=True)
+    sections = []
+    for seq in range(1, 251):
+        name = f"{seq:03d}_第{seq}章.txt"
+        (raw / name).write_text(f"第{seq}章\n内容 {seq}\n", encoding="utf-8")
+        sections.append(
+            {
+                "seq": seq,
+                "kind": "chapter",
+                "title": f"第{seq}章",
+                "file": name,
+                "chars": 10,
+            }
+        )
+    (raw / "manifest.json").write_text(
+        json.dumps({"sections": sections}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    book = Book(tmp_path, "book-1", title="大书")
+    client = FakeClient(
+        json.dumps(
+            {"chapters": [], "characters": [], "scenes": []},
+            ensure_ascii=False,
+        )
+    )
+
+    result = build_book_map(client, book, title="大书")
+    write_book_map(book.root, result)
+
+    written = json.loads(
+        (book.root / "memory" / "chapter_map.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert len(result["chapters"]) == 250
+    assert len(written) == 250
+
+
 def test_build_book_map_validates_chapters_and_writes_files(
     tmp_path: Path,
 ) -> None:

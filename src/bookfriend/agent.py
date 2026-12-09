@@ -1717,11 +1717,18 @@ class BookFriendAgent:
         answer: str,
         observed_spans: list[EvidenceSpan] | None = None,
     ) -> list[str]:
-        text = getattr(self.book, "_normalized_full_text", None)
-        if text is None:
-            text = self._normalize_quote(self.book.full_text())
-            setattr(self.book, "_normalized_full_text", text)
-        self._quote_corpus = text
+        candidates: list[str] = []
+        seen: set[str] = set()
+        for match in _QUOTE_RE.finditer(answer):
+            quote = self._quote_candidate(answer, match)
+            if quote is None or quote in seen:
+                continue
+            seen.add(quote)
+            candidates.append(quote)
+        if not candidates:
+            self._last_recalled_quotes = []
+            return []
+
         observed_text = self._normalize_quote(
             "".join(span.text for span in (observed_spans or []))
         )
@@ -1731,30 +1738,41 @@ class BookFriendAgent:
                 self._normalize_quote(part) in haystack for part in parts
             )
 
-        misses: list[str] = []
-        recalled: list[str] = []
-        seen: set[str] = set()
-        for match in _QUOTE_RE.finditer(answer):
-            quote = self._quote_candidate(answer, match)
-            if quote is None or quote in seen:
-                continue
+        def quote_parts(quote: str) -> list[str]:
             parts = [
                 part
                 for part in re.split(r"……|…|\.\.\.", quote)
                 if len("".join(part.split())) >= 8
             ]
-            if not parts:
-                parts = [quote]
+            return parts or [quote]
+
+        unresolved = [
+            quote
+            for quote in candidates
+            if not contained(quote_parts(quote), observed_text)
+        ]
+        if not unresolved:
+            self._last_recalled_quotes = []
+            return []
+
+        # Only load the full corpus when a quote was not present in this
+        # turn's observed spans.  Most answers never reach this branch.
+        text = getattr(self.book, "_normalized_full_text", None)
+        if text is None:
+            text = self._normalize_quote(self.book.full_text())
+            setattr(self.book, "_normalized_full_text", text)
+        self._quote_corpus = text
+
+        misses: list[str] = []
+        recalled: list[str] = []
+        for quote in unresolved:
             # A quote is verified when it appears in text the model actually
             # read this turn.  If it only exists elsewhere in the book, it is
             # "recalled": real, but not tool-grounded.  Keep it rather than
             # deleting a correct quote; the UI/trace can show the difference.
-            if contained(parts, observed_text):
-                continue
-            if contained(parts, text):
+            if contained(quote_parts(quote), text):
                 recalled.append(quote)
                 continue
-            seen.add(quote)
             misses.append(quote)
         self._last_recalled_quotes = recalled
         return misses

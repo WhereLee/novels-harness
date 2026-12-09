@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .atomic import write_json_atomic
 from .library import BookRecord
 from .session import SessionStore
 
@@ -83,10 +84,7 @@ class SessionManager:
 
     def save(self, meta: SessionMeta) -> None:
         meta.updated_at = _now()
-        self.path(meta.id).write_text(
-            json.dumps(meta.to_dict(), ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-        )
+        write_json_atomic(self.path(meta.id), meta.to_dict())
 
     def list(self) -> list[SessionMeta]:
         out: list[SessionMeta] = []

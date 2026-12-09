@@ -7,11 +7,12 @@ import queue
 import threading
 import time
 import uuid
+from collections import OrderedDict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, MutableMapping
 
-from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
@@ -160,8 +161,12 @@ _knowledge_lock = threading.Lock()
 _jobs: dict[str, dict[str, Any]] = {}
 _jobs_lock = threading.Lock()
 MAX_JOBS = 50
-_book_cache: dict[tuple[str, str], Any] = {}
+_book_cache: OrderedDict[tuple[str, str], Any] = OrderedDict()
 _book_cache_lock = threading.Lock()
+_book_cache_size = max(
+    1,
+    int(os.environ.get("BOOKFRIEND_BOOK_CACHE_SIZE", "8")),
+)
 _session_books: dict[str, str] = {}
 _session_books_lock = threading.Lock()
 
@@ -176,6 +181,10 @@ def _book_for(record: BookRecord) -> Any:
         if book is None:
             book = record.book(library.root)
             _book_cache[key] = book
+        else:
+            _book_cache.move_to_end(key)
+        while len(_book_cache) > _book_cache_size:
+            _book_cache.popitem(last=False)
         return book
 
 
@@ -754,10 +763,10 @@ def _use_prior() -> bool:
 
 
 def _build_profile_async(record: BookRecord) -> None:
-    """上传后后台生成阅读档案。
+    """后台生成阅读档案。
 
-    要送 8 万字符给模型，同步会拖慢上传响应；失败不影响已可用的书。
-    可用 BOOKFRIEND_AUTO_PROFILE=off 关闭（会消耗模型额度）。
+    阅读档案是导航，不是证据；失败不影响聊天。可用
+    BOOKFRIEND_AUTO_PROFILE=off 关闭（会消耗模型额度）。
     """
     if not _auto_profile_enabled():
         return
@@ -775,10 +784,16 @@ def _build_profile_async(record: BookRecord) -> None:
             author=record.author,
             usage=Usage(),
         )
+        # The book may have been replaced while the model call was running.
+        latest = library.get(record.id)
+        if (
+            latest is None
+            or latest.corpus_fingerprint != record.corpus_fingerprint
+        ):
+            return
+        record = latest
         existing = load_profile(record.profile_path)
         if existing is not None:
-            # 已有档案（通常是用户偏好先写进来了）：只补自动字段，
-            # 不覆盖用户通过 update_reading_profile 写下的条目。
             profile.overlay = existing.overlay
             profile.boundaries = existing.boundaries
             profile.angles = existing.angles
@@ -1444,7 +1459,11 @@ def cancel_session(session_id: str) -> dict[str, Any]:
 
 
 @app.post("/api/sessions/{session_id}/messages")
-def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
+def send_message(
+    session_id: str,
+    payload: ChatIn,
+    request: Request,
+) -> StreamingResponse:
     record, meta, manager = _session_or_404(session_id)
     text = payload.text.strip()
     if not text:
@@ -1611,6 +1630,9 @@ def send_message(session_id: str, payload: ChatIn) -> StreamingResponse:
 
     async def stream():
         while True:
+            if await request.is_disconnected():
+                cancel_event.set()
+                break
             kind, data = await asyncio.to_thread(next_event)
             if kind is None:
                 yield _sse(

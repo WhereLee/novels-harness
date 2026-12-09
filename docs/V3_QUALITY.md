@@ -90,6 +90,14 @@ shows `quoted` as 引用 and other spans as 原文/查过.
   and caches the book id for a session.
 - `Book.read` returns `requested_end` and `truncated`; the process panel marks
   a truncated read instead of letting the model assume it saw the full range.
+- Quote verification now returns immediately when there are no quote candidates
+  and avoids loading `full_text()` when all quotes were observed this turn.
+- `book_map` keeps every chapter; it no longer truncates chapter_map to 200.
+- Book/session/profile/reader writes are atomic; the background profile builder
+  checks the latest corpus fingerprint before saving, so a replace cannot be
+  overwritten by a stale profile thread.
+- SSE disconnect sets the session cancel event; book cache is an LRU (default 8).
+- `BOOKFRIEND_READ_MAX_CHARS` docs/default aligned at 60000.
 - `min_citations` counts `read_chapter` spans only; search hits are candidates,
   not citations.
 - Journal keeps quoted citations ahead of search hits when applying its
@@ -128,7 +136,7 @@ shows `quoted` as 引用 and other spans as 原文/查过.
 
 Run: `python -m pytest -q` and `cd web && npm run build`.
 
-Current result: 314 Python tests pass; production web build passes.
+Current result: 323 Python tests pass; production web build passes.
 
 ## Resume notes
 

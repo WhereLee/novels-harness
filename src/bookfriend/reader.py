@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .atomic import write_json_atomic
+
 DEFAULT_READER_ID = "local"
 
 
@@ -160,12 +162,8 @@ def load_reader(
 
 def save_reader(book_root: Path, reader: ReaderProfile) -> None:
     path = reader_path(book_root, reader.reader_id)
-    path.parent.mkdir(parents=True, exist_ok=True)
     reader.updated_at = _now()
-    path.write_text(
-        json.dumps(reader.to_dict(), ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    write_json_atomic(path, reader.to_dict())
 
 
 def apply_reader_note(
