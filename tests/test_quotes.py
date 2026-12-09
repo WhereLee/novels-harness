@@ -135,6 +135,35 @@ def test_unverified_quotes_ignores_external_context() -> None:
     assert agent._unverified_quotes(answer) == []
 
 
+def test_unquoted_source_cue_stops_at_quote_and_does_not_grab_narration() -> None:
+    agent = make_agent()
+    answer = '原文：“自古道：穷人无棒被犬欺”，黄蓉随即领悟。'
+
+    assert agent._unverified_quotes(answer) == [
+        "自古道：穷人无棒被犬欺"
+    ]
+
+
+def test_unverified_quotes_ignores_own_judgement_labelled_non_source() -> None:
+    agent = make_agent()
+    answer = (
+        "**我的判断（非原文）**：“论关键程度，这一场比她出场、吃饭"
+        "之类的场景在结构上更重。”"
+    )
+
+    assert agent._unverified_quotes(answer) == []
+
+
+def test_mark_unverified_quotes_does_not_quote_labels() -> None:
+    agent = make_agent()
+    marked = agent._mark_unverified_quotes(
+        "原文说“从来没有把弟子的死活放在心上”。",
+        ["从来没有把弟子的死活放在心上"],
+    )
+
+    assert agent._unverified_quotes(marked) == []
+
+
 def test_mark_unverified_quotes_removes_quotes_and_adds_note() -> None:
     agent = make_agent()
     answer = "原文说“从来没有把弟子的死活放在心上”。"

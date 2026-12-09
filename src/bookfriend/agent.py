@@ -39,11 +39,18 @@ _REFUSAL_MARKERS = (
     "can't assist",
 )
 
-_QUOTE_RE = re.compile(r"[“\"「]([^”\"」\n]{12,})[”\"」]")
+_QUOTE_RE = re.compile(r"[“\"「]([^”\"」\n]*?)[”\"」]")
 _CITATION_CHECK_RE = re.compile(r"[“\"「]([^”\"」\n]{2,})[”\"」]")
 _UNQUOTED_SOURCE_RE = re.compile(
     r"(?:原文|原话|书中|书里)[^。！？\n]{0,40}[：:]\s*"
-    r"([^\n。！？]{8,200})"
+    r"(?!\s*[“\"「『])"
+    r"([^“”\"「」『』\n。！？]{8,200})"
+)
+
+_NO_TOOL_REQUEST_RE = re.compile(
+    r"(?:不要|不用|不必|别|无需|不需)(?:再)?(?:查|检索|搜|用工具)"
+    r"|只(?:按|用|凭)(?:前|上)(?:一|面)轮?"
+    r"|不查(?:新|其他|别的)(?:资料|原文)"
 )
 
 _QUOTE_MARKS = str.maketrans("", "", "“”‘’\"'「」『』")
@@ -465,6 +472,7 @@ class BookFriendAgent:
                 "compaction",
                 f"摘要 {compaction.get('summary_chars', 0)} 字",
             )
+        tools_forbidden = bool(_NO_TOOL_REQUEST_RE.search(user_content))
         end_process("question", "知道该往哪查了")
         log(
             event="question_start",
@@ -478,6 +486,7 @@ class BookFriendAgent:
             ).hexdigest()[:12],
             tool_limit=tool_limit,
             thinking=thinking or "default",
+            tools_forbidden=tools_forbidden,
         )
         last_content = ""
         force_next = False
@@ -598,7 +607,8 @@ class BookFriendAgent:
                 )
 
             prompt_raw = self.estimator.raw_request(
-                messages, tools=self.tool_schemas
+                messages,
+                tools=None if tools_forbidden else self.tool_schemas,
             )
             prompt_estimate = self.estimator.adjust(prompt_raw)
             log(
@@ -607,6 +617,7 @@ class BookFriendAgent:
                 forced=False,
                 context_tokens=prompt_estimate,
                 context_chars=self._context_chars(messages),
+                tools_forbidden=tools_forbidden,
             )
             start_process(
                 f"llm-{step}",
@@ -618,8 +629,8 @@ class BookFriendAgent:
             try:
                 response = self.client.chat(
                     messages,
-                    tools=self.tool_schemas,
-                    tool_choice="auto",
+                    tools=None if tools_forbidden else self.tool_schemas,
+                    tool_choice=None if tools_forbidden else "auto",
                     max_tokens=self.max_tokens,
                     temperature=self.temperature,
                     extra_body=extra_body,
@@ -741,6 +752,7 @@ class BookFriendAgent:
                     if (
                         usage.tool_calls == 0
                         and not source_retry
+                        and not tools_forbidden
                         and self._has_citation(answer)
                     ):
                         source_retry = True
@@ -778,7 +790,7 @@ class BookFriendAgent:
                             "上面的细节先当待核。）"
                         )
                     misses = self._unverified_quotes(answer, observed_spans)
-                    if misses and not quote_retry:
+                    if misses and not quote_retry and not tools_forbidden:
                         quote_retry = True
                         last_content = ""
                         log(event="quote_retry", quotes=misses[:5])
@@ -803,7 +815,7 @@ class BookFriendAgent:
                             }
                         )
                         continue
-                    if misses:
+                    if misses and "暂不作为原文引用" not in answer:
                         log(event="quote_unverified", quotes=misses[:5])
                         answer = self._mark_unverified_quotes(answer, misses)
                     last_content = answer
@@ -1315,7 +1327,11 @@ class BookFriendAgent:
                 }
             )
             answer = rewritten
-        if answer and getattr(self, "book", None) is not None:
+        if (
+            answer
+            and getattr(self, "book", None) is not None
+            and "暂不作为原文引用" not in answer
+        ):
             misses = self._unverified_quotes(answer, observed_spans)
             if misses:
                 trace.append(
@@ -1659,6 +1675,23 @@ class BookFriendAgent:
                 out.append(quote)
         return out
 
+    @classmethod
+    def extract_quoted_texts(cls, answer: str) -> list[str]:
+        """All paired quotes, without requiring a nearby attribution cue.
+
+        Used only to anchor citations to observed text; verification still uses
+        `extract_quote_candidates`, which is deliberately stricter.
+        """
+
+        out: list[str] = []
+        for match in _QUOTE_RE.finditer(answer):
+            quote = match.group(1).strip()
+            if not (12 <= len(quote) <= 200):
+                continue
+            if quote not in out:
+                out.append(quote)
+        return out
+
     @staticmethod
     def _has_citation(answer: str) -> bool:
         if re.search(r"第\s*\d+\s*章", answer):
@@ -1685,6 +1718,8 @@ class BookFriendAgent:
         quote = match.group(1).strip()
         if not quote or len(quote) > 200:
             return None
+        if len(quote) < 12 and not allow_short_speech:
+            return None
         if quote[0] in "。，！？；：、…—":
             return None
         if "\n" in quote or "**" in quote or '"' in quote:
@@ -1708,8 +1743,17 @@ class BookFriendAgent:
                 "没有引文",
                 "不是原文",
                 "不是引文",
+                "非原文",
+                "非引文",
+                "没在原文",
+                "未在原文",
+                "不在原文",
+                "没核到",
+                "待核",
                 "我的印象",
                 "我的概括",
+                "我的判断",
+                "只是判断",
                 "只是转述",
                 "换句话说",
                 "上一条",
@@ -1824,12 +1868,13 @@ class BookFriendAgent:
             answer = answer.replace(f"\"{quote}\"", quote)
             answer = answer.replace(f"「{quote}」", quote)
         labels = "、".join(
-            f"“{quote[:24]}”" for quote in misses[:3]
+            quote[:18].strip("“”\"「」『』 ") + ("…" if len(quote) > 18 else "")
+            for quote in misses[:3]
         )
         return (
             answer.rstrip()
             + (
-                f"\n\n（{labels} 我没在原文里核到，先按转述算，"
+                f"\n\n（{labels}：这些我没在原文里核到，先按转述算，"
                 "暂不作为原文引用。）"
                 if labels
                 else ""

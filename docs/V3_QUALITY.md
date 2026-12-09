@@ -105,6 +105,32 @@ shows `quoted` as 引用 and other spans as 原文/查过.
   unless the reader explicitly asks to expand.
 - Search tool reports truncation and recommends narrower keywords / `stats` /
   `chapter`; unquoted `原文：...` is recognized as a source cue.
+- `search_text` default hits lowered 60 -> 24 and hit snippets clipped to ~180
+  chars; the schema recommends 8–12 hits for broad keywords and `read_chapter`
+  for exact quotations. This addresses the 27k-char search observations seen in
+  a cold-session turn.
+- `book_memory` no-match responses report the real card count and, for scene
+  queries, the matched character's key chapters. Successful map reads say the
+  cards are navigation only and must be verified by `read_chapter`.
+- Quote checks ignore model self-labels such as `我的判断（非原文）`; the
+  unverified disclaimer is appended at most once and no longer quotes its own
+  labels, preventing finalize from re-detecting and duplicating it.
+- Unquoted `原文：...` extraction now stops at quote marks and does not swallow
+  the narration after a quoted citation; this produced a malformed disclaimer
+  in a value-question turn.
+- Quoted-span extraction pairs every adjacent quote mark before filtering by
+  length.  The old `{12,}` regex skipped short emphasis quotes and stretched
+  one span across narration, causing composite-quote retries.  Short quotes are
+  still ignored by the verifier, but they no longer break pairing.
+- Read citations that answer a quote now point at the quoted numbered line
+  (not the start of the read range); duplicate quoted citations on the same
+  line are collapsed in `citations_from_spans`. Citation anchoring uses all
+  paired long quotes (`extract_quoted_texts`), while verification keeps the
+  stricter cue-based extraction.
+- Explicit user requests such as `不要查 / 不用查 / 只按前面说过的` disable tool
+  schemas for the turn, skip source/quote retries, and rely on prior verified
+  context. The model was otherwise spending four tools plus two retries on a
+  “no new lookup” opinion question.
 - `BOOKFRIEND_READ_MAX_CHARS` docs/default aligned at 60000.
 - `min_citations` counts `read_chapter` spans only; search hits are candidates,
   not citations.

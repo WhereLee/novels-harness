@@ -32,7 +32,8 @@ _BUILD_PROMPT = """你是《{title}》的阅读地图整理员。只根据给出
 规则：
 - 只用样本里出现过的章节、人物、场景；不要编造。
 - seq 必须是真实章号；不确定就省略。
-- 人物最多 40 个，场景最多 80 个，只写对阅读导航有用的。
+- chapters 只写最值得导航的 12–20 章，其余程序会补；不要逐章写全书。
+- 人物最多 30 个，场景最多 40 个，只写对阅读导航有用的。
 - 这是导航地图，不是原文证据；不要写结局，不要写完整剧情梗概。
 - 只输出 JSON，不要 Markdown。
 """
@@ -245,6 +246,33 @@ class BookMap:
         )
         conn.commit()
 
+    def counts(self) -> dict[str, int]:
+        self.sync()
+        conn = self._connect()
+        try:
+            return {
+                "chapters": int(
+                    conn.execute("SELECT COUNT(*) AS n FROM chapters").fetchone()[
+                        "n"
+                    ]
+                    or 0
+                ),
+                "characters": int(
+                    conn.execute("SELECT COUNT(*) AS n FROM entities").fetchone()[
+                        "n"
+                    ]
+                    or 0
+                ),
+                "scenes": int(
+                    conn.execute("SELECT COUNT(*) AS n FROM scenes").fetchone()[
+                        "n"
+                    ]
+                    or 0
+                ),
+            }
+        finally:
+            conn.close()
+
     def query(self, kind: str, query: str = "", limit: int = 40) -> dict[str, Any]:
         kind = kind.strip().lower()
         query = query.strip()
@@ -432,16 +460,45 @@ def build_book_map(
         f"章节标题：{'；'.join(c.title for c in book.chapters())}\n"
         f"\n正文样本：\n{sample}"
     )
+    messages = [
+        {"role": "system", "content": _BUILD_PROMPT.replace("{title}", title)},
+        {"role": "user", "content": prompt},
+    ]
     response = client.chat(
-        [
-            {"role": "system", "content": _BUILD_PROMPT.replace("{title}", title)},
-            {"role": "user", "content": prompt},
-        ],
+        messages,
         temperature=0.2,
+        max_tokens=8_000,
     )
     if usage is not None:
         usage.add(response)
-    data = _parse_json(response.content)
+    try:
+        data = _parse_json(response.content)
+    except (ValueError, json.JSONDecodeError) as exc:
+        retry_messages = [
+            *messages,
+            {"role": "assistant", "content": response.content},
+            {
+                "role": "user",
+                "content": (
+                    "上一次输出不是合法 JSON。请重新输出，严格只输出一个 JSON "
+                    "对象；缩小范围：chapters 最多 20 条，characters 最多 30 条，"
+                    "scenes 最多 40 条；不要 Markdown，不要解释。"
+                ),
+            },
+        ]
+        response = client.chat(
+            retry_messages,
+            temperature=0.2,
+            max_tokens=8_000,
+        )
+        if usage is not None:
+            usage.add(response)
+        try:
+            data = _parse_json(response.content)
+        except (ValueError, json.JSONDecodeError) as retry_exc:
+            raise ValueError(
+                f"模型两次都没有输出合法 JSON：{retry_exc}"
+            ) from exc
 
     valid_chapters = {int(section.seq) for section in book.chapters() if section.seq}
     chapter_map: dict[int, dict[str, Any]] = {}

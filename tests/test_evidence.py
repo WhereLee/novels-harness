@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from bookfriend.evidence import (
+    EvidenceSpan,
     citations_from_spans,
     mark_quoted,
     normalize_quote,
@@ -71,6 +72,46 @@ def test_mark_quoted_only_marks_spans_containing_the_quote() -> None:
 
     assert marked[0].kind == "quoted"
     assert unmarked[0].kind == "read"
+
+
+def test_mark_quoted_points_read_citation_at_numbered_quote_line() -> None:
+    spans = spans_from_tool_trace(
+        [
+            {
+                "tool": "read_chapter",
+                "args": {"chapter": 1, "start": 140},
+                "observation": {
+                    "chapter": 1,
+                    "start": 140,
+                    "end": 142,
+                    "text": (
+                        "  140\t黄蓉哭了一阵。\n"
+                        "  141\t洪七公道：“今日事急，弟子不得不卸此重担。”\n"
+                        "  142\t黄蓉依言跪下。"
+                    ),
+                },
+            }
+        ]
+    )
+
+    marked = mark_quoted(spans, ["今日事急，弟子不得不卸此重担"])
+
+    assert len(marked) == 1
+    assert marked[0].kind == "quoted"
+    assert marked[0].start == 141
+    assert "今日事急" in marked[0].text
+
+
+def test_citations_dedupe_quoted_spans_on_same_line() -> None:
+    spans = [
+        EvidenceSpan(1, 10, 10, "同一行的搜索片段", kind="quoted"),
+        EvidenceSpan(1, 10, 10, "同一行的整段原文", kind="quoted"),
+    ]
+
+    citations = citations_from_spans(spans)
+
+    assert len(citations) == 1
+    assert citations[0]["text"] == "同一行的搜索片段"
 
 
 def test_citations_from_spans_deduplicates_and_limits() -> None:

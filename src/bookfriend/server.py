@@ -541,7 +541,7 @@ def _citations_from_trace(
     if answer:
         spans = mark_quoted(
             spans,
-            BookFriendAgent.extract_quote_candidates(answer),
+            BookFriendAgent.extract_quoted_texts(answer),
         )
     # Quoted spans are the answer's actual evidence.  Read/search spans are
     # useful as "what was checked", but a broad search can produce dozens of

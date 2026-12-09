@@ -17,6 +17,28 @@ from .usage import Usage
 
 _URL_RE = re.compile(r"https?://[^\s)\]}>\"']+")
 
+_SEARCH_SNIPPET_CHARS = 180
+
+
+def _compact_search_result(result: dict[str, Any]) -> dict[str, Any]:
+    hits = result.get("hits")
+    if not isinstance(hits, list):
+        return result
+    clipped = 0
+    for hit in hits:
+        if not isinstance(hit, dict):
+            continue
+        text = str(hit.get("text", ""))
+        if len(text) > _SEARCH_SNIPPET_CHARS:
+            hit["text"] = text[:_SEARCH_SNIPPET_CHARS].rstrip() + "…"
+            clipped += 1
+    if clipped:
+        note = str(result.get("note", "")).strip()
+        extra = "命中文本已截短，精确引文请 read_chapter。"
+        result["note"] = f"{note} {extra}".strip()
+        result["snippet_chars"] = _SEARCH_SNIPPET_CHARS
+    return result
+
 BOOK_TOOL_SCHEMAS: list[dict[str, Any]] = [
     {
         "type": "function",
@@ -46,6 +68,7 @@ BOOK_TOOL_SCHEMAS: list[dict[str, Any]] = [
                 "（例如“黄药师 洪七公 降龙十八掌”），会按同时命中数排序；"
                 "不要为了同时匹配写 .* 正则，正则结果按文档顺序返回且容易截断。"
                 "已知章号时传 chapter，可只在该章内检索。"
+                "命中文本会截短到约 180 字；精确引文要 read_chapter。"
                 "搜索片段只用于定位；如果后续要判断“他/她/它/此人/某X”指谁，"
                 "必须再用 read_chapter 读命中位置前后文。"
             ),
@@ -55,7 +78,10 @@ BOOK_TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "pattern": {"type": "string"},
                     "max_hits": {
                         "type": "integer",
-                        "description": "可选；需要多少条就取多少条，默认 60",
+                        "description": (
+                            "可选；默认 24。关键词越宽泛越该取少（8~12），"
+                            "需要看全貌再加到 24 以上。"
+                        ),
                     },
                     "chapter": {
                         "type": "integer",
@@ -341,7 +367,7 @@ class BookTools:
         self.research_runner = research_runner
         self.profile_update = profile_update
         self.search_max_hits = int(
-            os.environ.get("BOOKFRIEND_SEARCH_MAX_HITS", "60")
+            os.environ.get("BOOKFRIEND_SEARCH_MAX_HITS", "24")
         )
         self.search_hit_cap = max(
             1,
@@ -387,7 +413,7 @@ class BookTools:
                         "请改用更具体的关键词组合、加 chapter，"
                         "或先 stats 看分布，不要重复同样的大范围搜索。"
                     )
-                return result
+                return _compact_search_result(result)
             if name == "read_chapter":
                 chapter = int(args.get("chapter"))
                 start = int(args.get("start", 1))
@@ -422,12 +448,71 @@ class BookTools:
                     kind in ("characters", "character", "scenes", "scene")
                     and not result.get("results")
                 ):
+                    total = 0
+                    if self.book_map is not None:
+                        counts = self.book_map.counts()
+                        total = int(
+                            counts.get(
+                                "characters"
+                                if kind.startswith("character")
+                                else "scenes",
+                                0,
+                            )
+                        )
+                    elif self.memory is not None:
+                        total = len(
+                            self.memory.characters
+                            if kind.startswith("character")
+                            else self.memory.scenes
+                        )
+                    if total:
+                        extra = ""
+                        if (
+                            kind.startswith("scene")
+                            and query
+                            and self.book_map is not None
+                        ):
+                            related = self.book_map.query(
+                                "characters", query, 1
+                            ).get("results") or []
+                            if related:
+                                chapters = [
+                                    int(chapter)
+                                    for chapter in related[0].get(
+                                        "key_chapters", []
+                                    )[:8]
+                                ]
+                                if chapters:
+                                    extra = (
+                                        f"人物“{related[0].get('name', query)}”"
+                                        f"的关键章节是 {chapters}，"
+                                        "可据此 search_text/read_chapter。"
+                                    )
+                        return {
+                            **result,
+                            "available": True,
+                            "note": (
+                                f"本书有 {total} 条这类卡片，但没有匹配 "
+                                f"“{query}”的条目；换关键词或查 all，"
+                                "不要据此断言本书没有卡片。"
+                                + extra
+                            ),
+                        }
                     return {
                         **result,
                         "available": False,
                         "note": (
                             "本书没有可用的人物/场景卡；"
                             "请直接用 search_text 和 read_chapter 查原文。"
+                        ),
+                    }
+                if result.get("results"):
+                    return {
+                        **result,
+                        "available": True,
+                        "note": (
+                            "卡片只是导航，概括可能不准或不全；"
+                            "具体章节、情节和引文要 read_chapter 回原文。"
                         ),
                     }
                 return result

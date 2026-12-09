@@ -137,6 +137,44 @@ def spans_from_tool_trace(tool_trace: Iterable[dict[str, Any]]) -> list[Evidence
     return spans
 
 
+def _number_and_body(line: str) -> tuple[int | None, str]:
+    head, sep, body = line.lstrip().partition("\t")
+    if sep and head.isdigit():
+        return int(head), body
+    return None, line
+
+
+def _quoted_line_spans(
+    span: EvidenceSpan,
+    normalized_quotes: list[str],
+) -> list[EvidenceSpan]:
+    """Point read citations at the quoted line, not the read range start."""
+
+    if span.kind != "read":
+        return []
+    out: list[EvidenceSpan] = []
+    seen: set[int] = set()
+    for line in span.text.splitlines():
+        line_no, body = _number_and_body(line)
+        if line_no is None or line_no in seen:
+            continue
+        norm_body = normalize_quote(body)
+        if not norm_body:
+            continue
+        if any(quote in norm_body for quote in normalized_quotes):
+            seen.add(line_no)
+            out.append(
+                replace(
+                    span,
+                    start=line_no,
+                    end=line_no,
+                    text=line,
+                    kind="quoted",
+                )
+            )
+    return out
+
+
 def mark_quoted(
     spans: Iterable[EvidenceSpan],
     quotes: Iterable[str],
@@ -151,10 +189,14 @@ def mark_quoted(
     out: list[EvidenceSpan] = []
     for span in spans:
         text = normalize_quote(span.text)
-        if any(quote in text for quote in normalized_quotes):
-            out.append(replace(span, kind="quoted"))
-        else:
+        if not any(quote in text for quote in normalized_quotes):
             out.append(span)
+            continue
+        localized = _quoted_line_spans(span, normalized_quotes)
+        if localized:
+            out.extend(localized)
+        else:
+            out.append(replace(span, kind="quoted"))
     return out
 
 
@@ -166,10 +208,16 @@ def citations_from_spans(
 ) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     seen: set[str] = set()
+    quoted_lines: set[tuple[int, int]] = set()
     for span in spans:
         key = span.key()
         if key in seen:
             continue
+        if span.kind == "quoted":
+            line_key = (span.chapter, span.start)
+            if line_key in quoted_lines:
+                continue
+            quoted_lines.add(line_key)
         seen.add(key)
         out.append(span.to_citation(text_limit=text_limit))
         if limit is not None and len(out) >= limit:
