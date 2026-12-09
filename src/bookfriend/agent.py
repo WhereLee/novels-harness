@@ -1756,6 +1756,11 @@ class BookFriendAgent:
                         "quotes": self._last_recalled_quotes[:5],
                     }
                 )
+                if "按记忆保留" not in answer:
+                    answer = (
+                        answer.rstrip()
+                        + "\n\n（有引文本轮没有回读到原句，按记忆保留。）"
+                    )
         answer = self._dedupe_paragraphs(answer)
         if (
             claim_check

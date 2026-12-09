@@ -1007,6 +1007,14 @@ async def replace_book(
             ) from exc
         changed = record.corpus_fingerprint != previous_fingerprint
         if changed:
+            manager = SessionManager(record)
+            for meta in manager.list():
+                if (
+                    meta.corpus_fingerprint != record.corpus_fingerprint
+                    and meta.pending_ask is not None
+                ):
+                    meta.pending_ask = None
+                    manager.save(meta)
             try:
                 _invalidate_knowledge(record)
             except Exception:  # noqa: BLE001 - book text is already replaced
