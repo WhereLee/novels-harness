@@ -21,7 +21,8 @@ engine, hide the lab.
 - [x] Reader shows only verified quoted citations; no quoted means “本轮未引用原句”.
 - [x] Session list hides zero-message / `新对话` entries; initial load prefers a real conversation.
 - [x] Setup banner copy no longer hardcodes `MIMO_API_KEY`.
-- [ ] Browser acceptance for the full reader journey, including cancel/retry and stale-corpus notice.
+- [x] Browser acceptance for open/ask/citation/refresh/cancel/retry/lab; a real
+  corpus replacement followed by an old-session check is still pending.
 
 ## Workstreams
 
