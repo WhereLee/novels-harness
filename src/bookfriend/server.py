@@ -52,18 +52,8 @@ from .logging_setup import (
 )
 from .prior_selection import PriorSelectionRunner
 from .probe_judge import ProbeJudge
-from .profile import (
-    BookProfile,
-    build_profile,
-    load_profile,
-    save_profile,
-)
-from .reader import (
-    ReaderProfile,
-    apply_reader_note,
-    load_reader,
-    save_reader,
-)
+from .profile import build_profile, load_profile, save_profile
+from .reader import apply_reader_note, load_reader, save_reader
 from .sessions import SessionManager, SessionMeta
 from .state import chat_state
 from .usage import Usage

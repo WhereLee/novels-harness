@@ -10,7 +10,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from novel_harness.book import Book
 from novel_harness.config import (
     PROJECT_ROOT,
     get_model,

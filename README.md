@@ -161,9 +161,7 @@ PYTHONPATH=src python -m bookfriend.evaluation --book <book_id>
 - `novel_harness` 只保留 `book.py` / `config.py` / `llm.py` 作为底层语料和模型适配；旧的两阶段实验 harness 与射雕专项 CLI 已移除。
 - 评测探针目前由人工维护；没有用户反馈自动生成 probe。
 
-## 测试
+## 验收
 
-```bash
-python -m pytest -q
-cd web && npm run build
-```
+产品验收以真实浏览器连续对话 + 后端 Journal/usage/trace 证据为准。现有
+pytest 只作回归参考，不是验收门槛；前端改动用 `npm run build` 检查类型和构建。
