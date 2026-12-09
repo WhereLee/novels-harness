@@ -653,6 +653,8 @@ Browser evidence:
 - Reloaded cancelled tail: “继续” banner present.
 - Stop then switch session: no “继续” residue.
 - Normal turn and citation drawer still work; no console errors.
+- Final smoke: reader header shows only `射雕英雄传 / 金庸 · 41 节`;
+  41 session rows, 0 `0 轮` rows, no console errors.
 
 This closes the reader-journey defects. Remaining reviewer suggestions are
 structural (evidence envelope, forced factual tools, lab bundle, policy
