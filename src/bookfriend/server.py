@@ -1444,7 +1444,11 @@ def get_session(session_id: str) -> dict[str, Any]:
         "turns": [
             {
                 "question": turn.get("question", ""),
-                "answer": turn.get("answer", ""),
+                "answer": (
+                    "（已停止）"
+                    if turn.get("status") == "cancelled"
+                    else turn.get("answer", "")
+                ),
                 "status": turn.get("status", ""),
                 "elapsed_ms": turn.get("elapsed_ms", 0),
                 "ask": turn.get("ask"),
