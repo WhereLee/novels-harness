@@ -61,6 +61,13 @@ function normalizeCitationText(text: string): string {
     .replace(/[“”‘’"'「」『』…]/g, "");
 }
 
+function isPlanningPreamble(text: string): boolean {
+  const head = text.replace(/\s+/g, " ").trim().slice(0, 160);
+  if (!head) return false;
+  if (/^(我先|让我先|先定位|先查|先看)/.test(head)) return true;
+  return /(?:我先|让我先).{0,30}(?:查|读|定位|核对)/.test(head);
+}
+
 function formatTokens(value?: number): string {
   if (typeof value !== "number" || Number.isNaN(value)) return "—";
   if (value >= 100_000) return `${Math.round(value / 1000)}K`;
@@ -328,10 +335,10 @@ const MessageRow = memo(function MessageRow({
           </div>
         )}
         {message.status === "cancelled" && (
-          <div className="message-note">这次已停止，可以重试。</div>
+          <div className="message-note">这次已停止。</div>
         )}
         {message.status === "failed" && (
-          <div className="message-note">这次没有答好，可以重试。</div>
+          <div className="message-note">这次没有答好。</div>
         )}
       </div>
     </div>
@@ -543,6 +550,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
   const [streaming, setStreaming] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [streamingText, setStreamingText] = useState("");
   const [streamingReasoning, setStreamingReasoning] = useState("");
   const [streamingProcess, setStreamingProcess] = useState<ProcessStep[]>([]);
@@ -608,9 +616,16 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
     setCompactNotice("");
     setContextError("");
     const turns = data.turns ?? [];
-    if (turns.length > 0) {
+    const visibleTurns = turns.filter((turn, turnIndex) => {
+      if (turn.status !== "cancelled" && turn.status !== "error") {
+        return true;
+      }
+      const next = turns[turnIndex + 1];
+      return !next || next.question.trim() !== turn.question.trim();
+    });
+    if (visibleTurns.length > 0) {
       const mapped: ChatMessage[] = [];
-      turns.forEach((turn, turnIndex) => {
+      visibleTurns.forEach((turn, turnIndex) => {
         mapped.push({
           id: `${sessionId}-u-${turnIndex}`,
           role: "user",
@@ -622,7 +637,11 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
             role: "assistant",
             content:
               turn.status === "cancelled"
-                ? "（已停止）"
+                ? turn.answer &&
+                  turn.answer !== "（已停止）" &&
+                  !isPlanningPreamble(turn.answer)
+                  ? turn.answer
+                  : "（已停止）"
                 : turn.answer,
             citations: turn.citations,
             staleCorpus: turn.stale_corpus,
@@ -636,7 +655,8 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
           });
         } else if (turn.ask) {
           const isPending =
-            Boolean(data.pending_ask) && turnIndex === turns.length - 1;
+            Boolean(data.pending_ask) &&
+            turnIndex === visibleTurns.length - 1;
           if (!isPending) {
             mapped.push({
               id: `${sessionId}-a-${turnIndex}`,
@@ -677,6 +697,12 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
     );
     setError("");
     setStatus("");
+    setStoppedText("");
+    setRetryText("");
+    const lastVisible = visibleTurns[visibleTurns.length - 1];
+    if (lastVisible?.status === "cancelled") {
+      setStoppedText(lastVisible.question);
+    }
     if (labMode) void refreshContext(sessionId);
   }, [labMode, refreshContext]);
 
@@ -692,8 +718,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
           const preferred =
             list.find(
               (session) =>
-                session.message_count > 0 &&
-                session.title.trim() !== "新对话",
+                (session.answered_count ?? session.message_count) > 0,
             ) ?? list[0];
           await loadSession(preferred.id);
         } else {
@@ -814,7 +839,9 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
         role: "assistant",
         content:
           state === "cancelled"
-            ? "（已停止）"
+            ? text && !isPlanningPreamble(text)
+              ? `${text}\n\n（已停止，未完成）`
+              : "（已停止）"
             : text || "（这次没有答完）",
         process,
         reasoning,
@@ -844,6 +871,8 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
       setPendingAsk(null);
       setError("");
       setStatus("");
+      setStoppedText("");
+      setRetryText("");
       setDraft("");
       await loadSession(created.id);
       setSidebarOpen(false);
@@ -858,7 +887,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
     appendUser: boolean,
     source: "composer" | "ask" | "retry" = "composer",
   ) => {
-    if (!activeSession || streaming || !text.trim()) return;
+    if (!activeSession || streaming || cancelling || !text.trim()) return;
     setFollowScroll(true);
     const clean = text.trim();
     const askBefore = pendingAsk;
@@ -957,6 +986,10 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
                 ? {
                     ...session,
                     message_count: session.message_count + 1,
+                    answered_count:
+                      data.status === "ok"
+                        ? (session.answered_count ?? 0) + 1
+                        : session.answered_count,
                     title:
                       session.title === "新对话"
                         ? clean.replace(/\s+/g, " ").slice(0, 28)
@@ -968,7 +1001,6 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
           if (labMode) void refreshContext(activeSession.id);
         } else if (event.kind === "cancelled") {
           freezeLiveTurn("cancelled");
-          setPendingAsk(askBefore);
           setStoppedText(clean);
           setStatus("");
         } else if (event.kind === "error") {
@@ -1006,6 +1038,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
     if (turn) setStoppedText(turn.text);
     if (activeSession && turn) {
       const sessionId = activeSession.id;
+      setCancelling(true);
       void cancelSession(sessionId)
         .then(async (result) => {
           try {
@@ -1021,7 +1054,8 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
           setError(
             exc instanceof Error ? exc.message : "停止请求失败了。",
           );
-        });
+        })
+        .finally(() => setCancelling(false));
     }
     abortRef.current?.abort();
     abortRef.current = null;
@@ -1449,6 +1483,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
               {retryText && (
                 <button
                   className="btn btn-quiet"
+                  disabled={cancelling}
                   onClick={() => void runTurn(retryText, false, "retry")}
                 >
                   重试
@@ -1457,7 +1492,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
             </div>
           )}
 
-          {stoppedText && !streaming && (
+          {stoppedText && !streaming && !cancelling && (
             <div className="stopped-banner">
               <span>已停止。这个问题还没答完。</span>
               <button
@@ -1477,6 +1512,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return;
                 if (event.key === "Enter" && !event.shiftKey) {
                   event.preventDefault();
                   void runTurn(
@@ -1492,7 +1528,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
                   : "问一个人、一段情节，或者一个你拿不准的地方…"
               }
               rows={1}
-              disabled={streaming}
+              disabled={streaming || cancelling}
             />
             <div className="composer-actions">
               {streaming ? (
@@ -1505,7 +1541,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
                   onClick={() =>
                     void runTurn(draft, true, pendingAsk ? "ask" : "composer")
                   }
-                  disabled={!draft.trim()}
+                  disabled={!draft.trim() || cancelling}
                 >
                   发送
                 </button>

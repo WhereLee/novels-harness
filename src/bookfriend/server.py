@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import queue
+import re
 import threading
 import time
 import uuid
@@ -786,6 +787,17 @@ def _journal_anchors(
         return {}
 
 
+def _looks_like_planning(text: str) -> bool:
+    head = " ".join(str(text or "").split())[:160]
+    if not head:
+        return False
+    if head.startswith(("我先", "让我先", "先定位", "先查", "先看")):
+        return True
+    return bool(
+        re.search(r"(?:我先|让我先).{0,30}(?:查|读|定位|核对)", head)
+    )
+
+
 def _status_message(event: dict[str, Any]) -> str:
     kind = event.get("event")
     if kind == "llm_start":
@@ -1447,6 +1459,7 @@ def get_session(session_id: str) -> dict[str, Any]:
                 "answer": (
                     "（已停止）"
                     if turn.get("status") == "cancelled"
+                    and _looks_like_planning(turn.get("answer", ""))
                     else turn.get("answer", "")
                 ),
                 "status": turn.get("status", ""),
@@ -1779,10 +1792,19 @@ def send_message(
             if cancel_event.is_set():
                 result.status = "cancelled"
                 result.error = result.error or "用户停止"
-                # Do not persist a planning preamble as the answer.  Partial
-                # live text is discarded on reload; the process/reasoning stay
-                # available for lab inspection.
-                result.answer = "（已停止）"
+                # Keep a substantive partial answer, but never persist a
+                # planning preamble as if it were the reader-facing response.
+                partial = str(result.answer or "").strip()
+                if (
+                    partial
+                    and partial != "（已停止）"
+                    and not _looks_like_planning(partial)
+                ):
+                    result.answer = (
+                        partial + "\n\n（已停止，未完成）"
+                    )
+                else:
+                    result.answer = "（已停止）"
                 result.citations = []
                 store.append(
                     result,

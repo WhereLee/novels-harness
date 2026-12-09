@@ -610,3 +610,50 @@ Browser evidence:
 
 Deferred: per-quote evidence envelope, forcing tools for factual answers,
 lab bundle separation, and `FinalAnswerPolicy`.
+
+## Independent reviews #6/#7 — live reader journey bugs
+
+Two live-journey reviewers found overlapping issues:
+
+- Initial session selection used `message_count` while the sidebar used
+  `answered_count`; a cancelled-only session could be opened but invisible.
+- A successful retry did not update `answered_count`, so the session stayed
+  hidden until refresh.
+- A reloaded cancelled turn offered “可以重试” but had no retry button.
+- Stop could be followed immediately by Continue; the async cancel callback
+  could reload and replace the new turn.
+- Retrying the same question after cancel produced two user bubbles on refresh.
+- `stoppedText` leaked into another session, so “继续” could send the old
+  question into the new session.
+- Chinese IME Enter could submit a half-composed message.
+- Stopping discarded already streamed substantive text.
+
+### Judgment
+
+Accepted and fixed:
+
+- Initial selection and sidebar both use `(answered_count ?? message_count) > 0`.
+- `done` increments `answered_count` for successful turns; cancelled-only
+  sessions stay hidden.
+- Loading a cancelled tail restores the “继续” banner with its question.
+- A `cancelling` state disables composer/retry while the cancel settles.
+- `loadSession`/`startNewSession` clear `stoppedText`/`retryText`.
+- `loadSession` hides a cancelled/error turn when the next turn has the same
+  question, so a successful retry leaves one user bubble after refresh.
+- IME composition is ignored on Enter (`nativeEvent.isComposing`).
+- Stop preserves a substantive partial answer with “（已停止，未完成）”, but
+  discards planning preambles (“我先…/让我先…/先定位…”). The server applies the
+  same heuristic before persisting and before `get_session` returns a
+  cancelled turn.
+
+Browser evidence:
+
+- Cancel + continue + refresh: one user bubble, one answer; no duplicate
+  question, no stray `（已停止）`.
+- Reloaded cancelled tail: “继续” banner present.
+- Stop then switch session: no “继续” residue.
+- Normal turn and citation drawer still work; no console errors.
+
+This closes the reader-journey defects. Remaining reviewer suggestions are
+structural (evidence envelope, forced factual tools, lab bundle, policy
+unification) rather than today-visible reader bugs.
