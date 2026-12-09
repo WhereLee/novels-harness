@@ -27,7 +27,7 @@ type Tab = "overview" | "wiki" | "priors" | "probes" | "reports";
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: "overview", label: "概览" },
   { id: "wiki", label: "Wiki" },
-  { id: "priors", label: "阅读先验" },
+  { id: "priors", label: "策略（实验）" },
   { id: "probes", label: "探针" },
   { id: "reports", label: "报告" },
 ];
@@ -185,7 +185,7 @@ export default function KnowledgePanel({
       const priorsCreated = Number(result.priors_created || 0);
       const suffix =
         kind === "consolidate"
-          ? ` · Wiki ${created} / 先验 ${priorsCreated}`
+          ? ` · Wiki ${created} / 策略 ${priorsCreated}`
           : "";
       setNotice(`${label}：${status}${suffix}`);
       await refresh(tab);
@@ -289,12 +289,12 @@ export default function KnowledgePanel({
             className="btn btn-quiet"
             disabled={Boolean(busy)}
             onClick={() =>
-              void runAction("select", "评估先验", () =>
+              void runAction("select", "评估策略", () =>
                 selectPriorAsync(bookId),
               )
             }
           >
-            {busy === "select" ? "评估中…" : "评估先验"}
+            {busy === "select" ? "评估中…" : "评估策略"}
           </button>
           <button
             className="btn btn-quiet"
@@ -326,7 +326,7 @@ export default function KnowledgePanel({
                   hint={`候选 ${count(overview.wiki, "candidate")}`}
                 />
                 <Metric
-                  label="先验"
+                  label="策略"
                   value={count(overview.priors, "active")}
                   hint={`候选 ${count(overview.priors, "candidate")}`}
                 />
@@ -342,13 +342,17 @@ export default function KnowledgePanel({
                 />
               </div>
               <section className="knowledge-block">
-                <div className="knowledge-block-title">当前阅读先验</div>
+                <div className="knowledge-block-title">
+                  当前阅读策略（实验）
+                </div>
                 {overview.active_prior ? (
                   <p className="knowledge-prior-text">
                     {overview.active_prior.content}
                   </p>
                 ) : (
-                  <p className="knowledge-muted">没有 active 先验。</p>
+                  <p className="knowledge-muted">
+                    没有启用的阅读策略。
+                  </p>
                 )}
               </section>
               <section className="knowledge-block">
@@ -447,7 +451,9 @@ export default function KnowledgePanel({
           {tab === "priors" && (
             <div className="knowledge-list">
               {priors.length === 0 ? (
-                <div className="knowledge-empty">还没有阅读先验。</div>
+                <div className="knowledge-empty">
+                  还没有阅读策略候选。
+                </div>
               ) : (
                 priors.map((item) => (
                   <article key={`${item.id}:${item.version}`} className="knowledge-item">
@@ -494,7 +500,7 @@ export default function KnowledgePanel({
           {tab === "reports" && (
             <div className="knowledge-reports">
               <section className="knowledge-block">
-                <div className="knowledge-block-title">先验选择</div>
+                <div className="knowledge-block-title">策略选择</div>
                 <pre>{JSON.stringify(reports?.selection ?? null, null, 2)}</pre>
               </section>
               <section className="knowledge-block">

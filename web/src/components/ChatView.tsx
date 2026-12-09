@@ -1058,7 +1058,7 @@ export default function ChatView({ detail, onBack }: Props) {
             <button
               type="button"
               className="context-chip knowledge-chip"
-              title="查看 Wiki、先验、探针和评测"
+              title="查看 Wiki、阅读策略、探针和评测"
               onClick={() => {
                 setKnowledgeOpen(true);
                 setContextOpen(false);
