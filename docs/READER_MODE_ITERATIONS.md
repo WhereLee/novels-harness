@@ -494,3 +494,29 @@ Verification:
 - Cancelled-only sessions are now hidden from the reader: 36 rows before the
   stop, 36 rows after; the conversation shows `（已停止）`. A session appears
   only after a successful answered turn (`answered_count > 0`).
+
+## Cycle 6b — observed-span warnings and authoritative cancel
+
+Two more review points were fixed:
+
+- `QuestionResult` now stores `observed_spans`; `done` and `get_session` expose
+  it. The reader shows `本轮未查原文` when `observed_spans === 0`, not when
+  `tool_calls === 0`. A failed read or a web-only lookup therefore still gets
+  the warning; a successful search/read does not.
+- Cancel no longer increments the sidebar locally. After the cancel request
+  succeeds the client refreshes the authoritative session list; the cancelled
+  turn is stored as `（已停止）`, `pending_ask` is cleared on both server and
+  client, and a cancelled-only session stays hidden until a successful turn.
+- Empty book fingerprints no longer filter all history: `_is_current_turn` and
+  `SessionStore.messages` treat an empty current fingerprint as “unknown/no
+  filter”, matching `_turn_is_stale`; a non-empty current fingerprint still
+  filters missing/different turn fingerprints.
+
+Browser evidence:
+
+- New no-tool answer: “你觉得黄药师这个人怎么样？一句话，别用工具。” ->
+  2.9s, `observed_spans=0`, `本轮未查原文` shown.
+- New tool answer: “郭靖第一次到张家口遇到谁？…” -> 4.1s,
+  `observed_spans=8`, `本轮未引用原句` shown, no `本轮未查原文`.
+- Cancel-only session: 36 rows before and after; successful follow-up in the
+  same session makes it appear with `1 轮`.
