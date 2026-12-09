@@ -296,12 +296,40 @@ answer”, and after two timeouts disables tools. Browser spot checks:
   pattern, not a universal speedup. Decision logic is unit-tested; the
   exception path needs a deliberately slow run to observe fire.
 
+## Follow-up after the code review (2026-12-10)
+
+- Citation provenance test, quote question: 171.1s, 24 process steps, 11 LLM /
+  11 tools, 160-char answer. The 45s reasoning budget fired at step 4 (observed
+  “想太久了，先收一下”), then the model eventually read chapter 36.
+  Stored citations: 12; the quoted lines are 102–103 in chapter 37, and reloading
+  shows `引用 2 · 查过 10` instead of reconstructing from the 4k trace. This
+  confirms the 45s backstop and turn-time citation persistence.
+- A second 35.9s run answered 174 chars for a 100-char request; `length_retry`
+  fired (194 → 174) but one compression pass did not reach 120. The final answer
+  kept the requested quote and evidence, which is the intended quality-first
+  trade-off, but a short-limit request can still be over. Forced final answers
+  now get the same quality pass; that path was not exercised in this run.
+- Replacement transaction scripts: save-failure rollback restored raw, memory,
+  book.json and fingerprint; success left no staging/backup dirs; same-fingerprint
+  replacement preserved profile/book_map; chat-vs-replace lock rejected both
+  directions.
+- Legacy book fingerprint backfill: the current book had an empty
+  `corpus_fingerprint`; `Library.get` now computes and saves it (26422c4d…).
+- Post-fix smoke test: “用阅读地图查第26章，可以剧透，100字内” -> 8.1s,
+  55 chars, rich spoiler summary; the new turn stored fingerprint `26422c4d…`
+  and no citations (map-only).
+
 ## Next iterations
 
 - Docs (README/SCOPE/ARCHITECTURE) now match the 12/12/180 defaults, 24 search
   hits and research-off-by-default scope; keep them in sync with code.
-- Test the post-generation compression retry on an answer that goes well past
-  its explicit limit (no stream cut now); check that all requested items survive.
+- Decide whether one compression pass is enough: a 100-char request came back at
+  174 chars while preserving the quote. Either add a second compression or an
+  explicit “为保留引文略超” note; do not truncate.
+- Fix archived-knowledge regeneration and filter Journal anchors by fingerprint.
+- Extend the turn deadline/cancel to tool execution and provider retry sleep;
+  decide whether Web enables verifier/claim check.
+- Fix frontend session-load races and failed-turn duplication.
 - Spot-check several 41/41 map summaries for invented events; spoilers are
   allowed, but summaries must still be grounded in the sampled text.
 - If multi-hop planning still dominates, try a smaller/faster tool-planning

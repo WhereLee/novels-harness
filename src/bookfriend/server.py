@@ -158,9 +158,14 @@ app.add_middleware(
 library = Library(LIBRARY_ROOT)
 _cancel_events: dict[str, threading.Event] = {}
 _active_sessions: set[str] = set()
-_active_lock = threading.Lock()
 _active_knowledge: set[str] = set()
-_knowledge_lock = threading.Lock()
+_active_book_counts: dict[str, int] = {}
+_replacing_books: set[str] = set()
+# One lock for book-level work state transitions: chat start, knowledge start,
+# and corpus replacement. Actual work runs outside the lock.
+_work_lock = threading.Lock()
+_active_lock = _work_lock
+_knowledge_lock = _work_lock
 _jobs: dict[str, dict[str, Any]] = {}
 _jobs_lock = threading.Lock()
 MAX_JOBS = 50
@@ -191,21 +196,33 @@ def _book_for(record: BookRecord) -> Any:
         return book
 
 
-def _begin_session_work(session_id: str) -> bool:
-    with _active_lock:
+def _begin_session_work(session_id: str, book_id: str) -> bool:
+    with _work_lock:
+        if book_id in _replacing_books:
+            return False
         if session_id in _active_sessions:
             return False
         _active_sessions.add(session_id)
+        _active_book_counts[book_id] = (
+            _active_book_counts.get(book_id, 0) + 1
+        )
         return True
 
 
-def _end_session_work(session_id: str) -> None:
-    with _active_lock:
+def _end_session_work(session_id: str, book_id: str) -> None:
+    with _work_lock:
         _active_sessions.discard(session_id)
+        remaining = _active_book_counts.get(book_id, 0) - 1
+        if remaining > 0:
+            _active_book_counts[book_id] = remaining
+        else:
+            _active_book_counts.pop(book_id, None)
 
 
 def _begin_knowledge_run(book_id: str) -> bool:
-    with _knowledge_lock:
+    with _work_lock:
+        if book_id in _replacing_books:
+            return False
         if book_id in _active_knowledge:
             return False
         _active_knowledge.add(book_id)
@@ -213,8 +230,25 @@ def _begin_knowledge_run(book_id: str) -> bool:
 
 
 def _end_knowledge_run(book_id: str) -> None:
-    with _knowledge_lock:
+    with _work_lock:
         _active_knowledge.discard(book_id)
+
+
+def _begin_book_replace(book_id: str) -> str:
+    with _work_lock:
+        if book_id in _replacing_books:
+            return "这本书正在替换正文"
+        if _active_book_counts.get(book_id, 0):
+            return "这本书还有正在进行的对话，结束或停止后再替换"
+        if book_id in _active_knowledge:
+            return "这本书正在整理知识或建图，完成后再替换"
+        _replacing_books.add(book_id)
+        return ""
+
+
+def _end_book_replace(book_id: str) -> None:
+    with _work_lock:
+        _replacing_books.discard(book_id)
 
 
 def _now_iso() -> str:
@@ -556,7 +590,42 @@ def _citations_from_trace(
     return citations_from_spans(selected, text_limit=500)
 
 
+def _turn_fingerprint(turn: dict[str, Any], meta: SessionMeta) -> str:
+    return str(turn.get("corpus_fingerprint") or meta.corpus_fingerprint)
+
+
+def _turn_is_stale(
+    record: BookRecord,
+    turn: dict[str, Any],
+    meta: SessionMeta,
+) -> bool:
+    fingerprint = _turn_fingerprint(turn, meta)
+    return bool(
+        fingerprint and fingerprint != record.corpus_fingerprint
+    )
+
+
+def _turn_citations(
+    record: BookRecord,
+    turn: dict[str, Any],
+    meta: SessionMeta,
+) -> list[dict[str, Any]]:
+    if _turn_is_stale(record, turn, meta):
+        return []
+    stored = turn.get("citations")
+    if isinstance(stored, list) and stored:
+        return stored
+    return _citations_from_trace(
+        record,
+        turn.get("tool_trace", []),
+        str(turn.get("answer", "")),
+    )
+
+
 def _citations(record: BookRecord, result: Any) -> list[dict[str, Any]]:
+    stored = getattr(result, "citations", None)
+    if isinstance(stored, list) and stored:
+        return stored
     return _citations_from_trace(
         record,
         result.tool_trace,
@@ -591,8 +660,12 @@ def _append_journal(
             answer_excerpt=result.answer,
             error=result.error,
             tool_names=tool_names,
-            citations=_citations_from_trace(
-                record, result.tool_trace, result.answer
+            citations=(
+                result.citations
+                if getattr(result, "citations", None)
+                else _citations_from_trace(
+                    record, result.tool_trace, result.answer
+                )
             ),
             corpus_fingerprint=record.corpus_fingerprint,
         )
@@ -634,13 +707,21 @@ def _backfill_journal(
                     for item in turn.get("tool_trace", [])
                     if isinstance(item, dict) and item.get("tool")
                 ],
-                citations=_citations_from_trace(
-                    record,
-                    turn.get("tool_trace", []),
-                    str(turn.get("answer", "")),
+                citations=(
+                    turn.get("citations")
+                    if isinstance(turn.get("citations"), list)
+                    and turn.get("citations")
+                    else _citations_from_trace(
+                        record,
+                        turn.get("tool_trace", []),
+                        str(turn.get("answer", "")),
+                    )
                 ),
                 created_at=str(turn.get("ts", "")),
-                corpus_fingerprint=meta.corpus_fingerprint,
+                corpus_fingerprint=str(
+                    turn.get("corpus_fingerprint")
+                    or meta.corpus_fingerprint
+                ),
             )
             journal.append(entry)
     except Exception:  # noqa: BLE001 - backfill is best-effort
@@ -795,22 +876,25 @@ def _build_profile_async(record: BookRecord) -> None:
             usage=Usage(),
         )
         # The book may have been replaced while the model call was running.
-        latest = library.get(record.id)
-        if (
-            latest is None
-            or latest.corpus_fingerprint != record.corpus_fingerprint
-        ):
-            return
-        record = latest
-        existing = load_profile(record.profile_path)
-        if existing is not None:
-            profile.overlay = existing.overlay
-            profile.boundaries = existing.boundaries
-            profile.angles = existing.angles
-            profile.version = existing.version + 1
-        save_profile(record.profile_path, profile)
-        record.profile_version = profile.version
-        record.save()
+        # Check and write under the work lock so a concurrent replacement
+        # cannot slip between the fingerprint check and record.save().
+        with _work_lock:
+            latest = library.get(record.id)
+            if (
+                latest is None
+                or latest.corpus_fingerprint != record.corpus_fingerprint
+            ):
+                return
+            record = latest
+            existing = load_profile(record.profile_path)
+            if existing is not None:
+                profile.overlay = existing.overlay
+                profile.boundaries = existing.boundaries
+                profile.angles = existing.angles
+                profile.version = existing.version + 1
+            save_profile(record.profile_path, profile)
+            record.profile_version = profile.version
+            record.save()
     except Exception:  # noqa: BLE001 - profile is optional context
         log.exception("bookfriend: 生成阅读档案失败")
 
@@ -859,36 +943,51 @@ async def replace_book(
     title: str = Form(""),
     author: str = Form(""),
 ) -> dict[str, Any]:
-    record = _record_or_404(book_id)
+    _record_or_404(book_id)
     data = await file.read()
     if not data:
         raise HTTPException(status_code=400, detail="文件是空的")
     if len(data) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="文件太大（上限 80MB）")
+    busy = _begin_book_replace(book_id)
+    if busy:
+        raise HTTPException(status_code=409, detail=busy)
     try:
-        record = await run_in_threadpool(
-            replace_book_text,
-            record,
-            data=data,
-            title=title.strip() or None,
-            author=author.strip() if author.strip() else None,
-            source_file=file.filename or "",
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except Exception as exc:
-        log.exception("bookfriend: 替换正文失败")
-        raise HTTPException(
-            status_code=500,
-            detail="替换正文失败；旧正文已尽量保留，可以重试。",
-        ) from exc
-    _invalidate_knowledge(record)
-    threading.Thread(
-        target=_build_profile_async,
-        args=(record,),
-        daemon=True,
-    ).start()
-    return get_book(book_id)
+        # Re-read after acquiring the guard: the record may have changed while
+        # the upload was being read.
+        record = _record_or_404(book_id)
+        previous_fingerprint = record.corpus_fingerprint
+        try:
+            record = await run_in_threadpool(
+                replace_book_text,
+                record,
+                data=data,
+                title=title.strip() or None,
+                author=author.strip() if author.strip() else None,
+                source_file=file.filename or "",
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:
+            log.exception("bookfriend: 替换正文失败")
+            raise HTTPException(
+                status_code=500,
+                detail="替换正文失败；旧正文已尽量保留，可以重试。",
+            ) from exc
+        changed = record.corpus_fingerprint != previous_fingerprint
+        if changed:
+            try:
+                _invalidate_knowledge(record)
+            except Exception:  # noqa: BLE001 - book text is already replaced
+                log.exception("bookfriend: 替换后归档知识失败")
+            threading.Thread(
+                target=_build_profile_async,
+                args=(record,),
+                daemon=True,
+            ).start()
+        return get_book(book_id)
+    finally:
+        _end_book_replace(book_id)
 
 
 @app.get("/api/books/{book_id}")
@@ -1249,7 +1348,10 @@ def read_chapter(
 def create_session(book_id: str) -> dict[str, Any]:
     record = _record_or_404(book_id)
     manager = SessionManager(record)
-    meta = manager.create()
+    with _work_lock:
+        if book_id in _replacing_books:
+            raise HTTPException(status_code=409, detail="这本书正在替换正文")
+        meta = manager.create()
     with _session_books_lock:
         _session_books[meta.id] = record.id
     if _use_prior():
@@ -1293,11 +1395,8 @@ def get_session(session_id: str) -> dict[str, Any]:
                 "timings": turn.get("timings", {}),
                 "protocol": turn.get("protocol", ""),
                 "usage": turn.get("usage", {}),
-                "citations": _citations_from_trace(
-                    record,
-                    turn.get("tool_trace", []),
-                    str(turn.get("answer", "")),
-                ),
+                "stale_corpus": _turn_is_stale(record, turn, meta),
+                "citations": _turn_citations(record, turn, meta),
             }
             for turn in turns
         ],
@@ -1362,7 +1461,7 @@ def get_session_context(session_id: str) -> dict[str, Any]:
 @app.post("/api/sessions/{session_id}/compact")
 def compact_session(session_id: str) -> dict[str, Any]:
     record, meta, manager = _session_or_404(session_id)
-    if not _begin_session_work(session_id):
+    if not _begin_session_work(session_id, record.id):
         raise HTTPException(status_code=409, detail="这个会话正在处理中")
     try:
         store = manager.store(meta)
@@ -1446,15 +1545,17 @@ def compact_session(session_id: str) -> dict[str, Any]:
             detail=f"压缩失败：{type(exc).__name__}: {exc}"[:300],
         ) from exc
     finally:
-        _end_session_work(session_id)
+        _end_session_work(session_id, record.id)
 
 
 @app.delete("/api/sessions/{session_id}")
 def delete_session(session_id: str) -> dict[str, Any]:
     record, meta, manager = _session_or_404(session_id)
-    with _active_lock:
+    with _work_lock:
         if session_id in _active_sessions:
             raise HTTPException(status_code=409, detail="会话正在处理中")
+        if record.id in _replacing_books:
+            raise HTTPException(status_code=409, detail="这本书正在替换正文")
     removed = _journal_store(record).delete_session(session_id)
     deleted = manager.delete(meta.id)
     with _session_books_lock:
@@ -1480,7 +1581,7 @@ def send_message(
     text = payload.text.strip()
     if not text:
         raise HTTPException(status_code=400, detail="消息不能为空")
-    if not _begin_session_work(session_id):
+    if not _begin_session_work(session_id, record.id):
         raise HTTPException(status_code=409, detail="这个会话正在处理中")
     store = manager.store(meta)
     cancel_event = _cancel_events.setdefault(
@@ -1561,7 +1662,11 @@ def send_message(
                 result.status = "cancelled"
                 result.error = result.error or "用户停止"
                 if result.process or result.reasoning:
-                    store.append(result, state=state)
+                    store.append(
+                        result,
+                        state=state,
+                        corpus_fingerprint=record.corpus_fingerprint,
+                    )
                     _append_journal(record, meta, store, result)
                     meta.message_count = len(store.turns())
                     manager.save(meta)
@@ -1576,7 +1681,11 @@ def send_message(
                     )
                 )
                 return
-            store.append(result, state=state)
+            store.append(
+                result,
+                state=state,
+                corpus_fingerprint=record.corpus_fingerprint,
+            )
             _append_journal(record, meta, store, result)
             meta.message_count = len(store.turns())
             meta.pending_ask = result.ask
@@ -1628,7 +1737,7 @@ def send_message(
                 )
             )
         finally:
-            _end_session_work(session_id)
+            _end_session_work(session_id, record.id)
             events.put(("end", None))
 
     threading.Thread(target=worker, daemon=True).start()

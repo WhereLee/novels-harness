@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 import shutil
@@ -9,7 +8,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .library import BookRecord, Library
+from .atomic import write_json_atomic
+from .library import BookRecord, Library, corpus_fingerprint
 
 _CN_HEADING = re.compile(
     r"^\s*(第[0-9零一二三四五六七八九十百千万两]+[章回节卷部篇][^\n]{0,60})\s*$"
@@ -124,27 +124,6 @@ def _safe_filename(title: str, seq: int) -> str:
     return f"{seq:03d}_{cleaned or 'chapter'}.txt"
 
 
-def _corpus_fingerprint(raw: Path, sections: list[dict]) -> str:
-    """对 manifest 与全部章节正文取指纹，用来识别语料是否被替换过。
-
-    引用坐标 (chapter, line) 只在语料不变时有效；指纹变化后，
-    历史 journal/wiki 里的坐标不再可信。
-    """
-    digest = hashlib.sha256()
-    for section in sections:
-        digest.update(str(section.get("seq", "")).encode("utf-8"))
-        digest.update(b"\x1f")
-        digest.update(str(section.get("file", "")).encode("utf-8"))
-        digest.update(b"\x1f")
-        path = raw / str(section.get("file", ""))
-        try:
-            digest.update(path.read_bytes())
-        except OSError:
-            digest.update(b"<missing>")
-        digest.update(b"\x1e")
-    return digest.hexdigest()[:32]
-
-
 def write_book(
     library: Library,
     *,
@@ -247,7 +226,7 @@ def _write_book_files(
     record.status = "ready"
     record.chapter_count = len(sections)
     record.char_count = total_chars
-    record.corpus_fingerprint = _corpus_fingerprint(raw, sections)
+    record.corpus_fingerprint = corpus_fingerprint(raw, sections)
     record.save()
     return record
 
@@ -317,16 +296,30 @@ def replace_book_text(
     Sessions and reader preferences survive. Journal entries keep their old
     corpus fingerprint, so Librarian skips them as stale. Wiki/priors must be
     archived by the caller after this returns.
+
+    Raw, memory, book_map/profile and book.json are staged together. Backups are
+    removed only after book.json is saved; on failure they are restored. If a
+    rollback itself fails, the backups are left on disk for manual recovery.
     """
 
     text, encoding = decode_text(data)
     chapters = split_chapters(text)
     root = record.root
-    temp_raw = root / f".raw-next-{uuid.uuid4().hex[:8]}"
-    old_raw = root / f".raw-old-{uuid.uuid4().hex[:8]}"
-    sections: list[dict] = []
-    chapter_map: list[dict] = []
-    total_chars = 0
+    token = uuid.uuid4().hex[:8]
+    temp_raw = root / f".raw-next-{token}"
+    temp_memory = root / f".memory-next-{token}"
+    old_raw = root / f".raw-old-{token}"
+    old_memory = root / f".memory-old-{token}"
+    old_profile = root / f".profile-old-{token}.json"
+    old_book_map = root / f".book-map-old-{token}.db"
+    old_book = record.to_dict()
+    previous_fingerprint = record.corpus_fingerprint
+    raw_swapped = False
+    memory_swapped = False
+    profile_moved = False
+    map_moved = False
+    success = False
+
     try:
         sections, chapter_map, total_chars = _write_raw_bundle(
             temp_raw,
@@ -344,23 +337,33 @@ def replace_book_text(
             json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
         )
-        fingerprint = _corpus_fingerprint(temp_raw, sections)
+        fingerprint = corpus_fingerprint(temp_raw, sections)
+        content_changed = fingerprint != previous_fingerprint
+
+        # Stage the new navigation files before touching the live book.
+        temp_memory.mkdir(parents=True, exist_ok=True)
+        write_json_atomic(temp_memory / "chapter_map.json", chapter_map)
+        write_json_atomic(temp_memory / "characters.json", [])
+        write_json_atomic(temp_memory / "scenes.json", [])
 
         if record.raw_root.exists():
             record.raw_root.rename(old_raw)
         temp_raw.rename(record.raw_root)
+        raw_swapped = True
 
-        memory = record.memory_root
-        memory.mkdir(parents=True, exist_ok=True)
-        (memory / "chapter_map.json").write_text(
-            json.dumps(chapter_map, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-        )
-        (memory / "characters.json").write_text("[]\n", encoding="utf-8")
-        (memory / "scenes.json").write_text("[]\n", encoding="utf-8")
-        (root / "book_map.db").unlink(missing_ok=True)
-        record.profile_path.unlink(missing_ok=True)
-        record.profile_version = 0
+        if record.memory_root.exists():
+            record.memory_root.rename(old_memory)
+        temp_memory.rename(record.memory_root)
+        memory_swapped = True
+
+        book_map_path = root / "book_map.db"
+        if content_changed:
+            if record.profile_path.exists():
+                record.profile_path.rename(old_profile)
+                profile_moved = True
+            if book_map_path.exists():
+                book_map_path.rename(old_book_map)
+                map_moved = True
 
         if title is not None and title.strip():
             record.title = title.strip()
@@ -370,19 +373,68 @@ def replace_book_text(
         record.chapter_count = len(sections)
         record.char_count = total_chars
         record.corpus_fingerprint = fingerprint
+        if content_changed:
+            record.profile_version = 0
         record.save()
+        success = True
         return record
     except Exception:
-        # Restore the old raw directory if the swap had already happened.
-        if not record.raw_root.exists() and old_raw.exists():
-            old_raw.rename(record.raw_root)
-        elif record.raw_root.exists() and old_raw.exists():
-            shutil.rmtree(record.raw_root, ignore_errors=True)
-            old_raw.rename(record.raw_root)
+        # Restore book.json and record fields from the pre-replacement copy.
+        for key, value in old_book.items():
+            if hasattr(record, key):
+                setattr(record, key, value)
+        try:
+            write_json_atomic(record.book_json_path, old_book)
+        except OSError:
+            pass
+        if profile_moved and old_profile.exists():
+            try:
+                record.profile_path.unlink(missing_ok=True)
+                old_profile.rename(record.profile_path)
+            except OSError:
+                pass
+        if map_moved and old_book_map.exists():
+            try:
+                book_map_path.unlink(missing_ok=True)
+                old_book_map.rename(book_map_path)
+            except OSError:
+                pass
+        if memory_swapped:
+            try:
+                shutil.rmtree(record.memory_root, ignore_errors=True)
+                if old_memory.exists():
+                    old_memory.rename(record.memory_root)
+            except OSError:
+                pass
+        elif old_memory.exists():
+            try:
+                old_memory.rename(record.memory_root)
+            except OSError:
+                pass
+        if raw_swapped:
+            try:
+                shutil.rmtree(record.raw_root, ignore_errors=True)
+                if old_raw.exists():
+                    old_raw.rename(record.raw_root)
+            except OSError:
+                pass
+        elif old_raw.exists():
+            try:
+                old_raw.rename(record.raw_root)
+            except OSError:
+                pass
         raise
     finally:
         shutil.rmtree(temp_raw, ignore_errors=True)
-        shutil.rmtree(old_raw, ignore_errors=True)
+        shutil.rmtree(temp_memory, ignore_errors=True)
+        if success:
+            try:
+                shutil.rmtree(old_raw, ignore_errors=True)
+                shutil.rmtree(old_memory, ignore_errors=True)
+                old_profile.unlink(missing_ok=True)
+                old_book_map.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def ingest_bytes(

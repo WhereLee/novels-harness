@@ -37,6 +37,7 @@ class SessionStore:
         result: QuestionResult,
         *,
         state: dict[str, Any] | None = None,
+        corpus_fingerprint: str = "",
     ) -> None:
         record = {
             "ts": datetime.now(timezone.utc).isoformat(),
@@ -47,6 +48,8 @@ class SessionStore:
             "elapsed_ms": result.elapsed_ms,
             "usage": result.usage,
             "tool_trace": result.tool_trace,
+            "citations": result.citations,
+            "corpus_fingerprint": corpus_fingerprint,
             "trace": result.trace,
             "state": state or {},
             "ask": result.ask,

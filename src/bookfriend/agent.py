@@ -16,7 +16,12 @@ from novel_harness.llm import make_client
 from .book_map import BookMap
 from .claims import ClaimChecker
 from .context import ContextBudget, TokenEstimator
-from .evidence import EvidenceSpan, spans_from_observation
+from .evidence import (
+    EvidenceSpan,
+    citations_from_spans,
+    mark_quoted,
+    spans_from_observation,
+)
 from .knowledge import KnowledgeStore
 from .memory import BookMemory
 from .profile import BookProfile
@@ -63,10 +68,14 @@ _NO_ORIGINAL_RE = re.compile(
 )
 _CHAR_LIMIT_PREFIX_RE = re.compile(
     r"(?:控制在|限制在|不超过|最多|限于|压缩到|精简到|回答|写|用|只)"
-    r"\s*(\d{2,4})\s*字(?:以内|内|以下|左右|之内|上下)?"
+    r"\s*(\d{1,6})\s*字(?:以内|内|以下|左右|之内|上下)?"
 )
 _CHAR_LIMIT_SUFFIX_RE = re.compile(
-    r"(\d{2,4})\s*字(?:以内|内|以下|左右|之内|上下)"
+    r"(\d{1,6})\s*字(?:以内|内|以下|左右|之内|上下)"
+)
+_WAN_LIMIT_RE = re.compile(
+    r"(?:控制在|限制在|不超过|最多|限于|压缩到|精简到|回答|写|用|只)?"
+    r"\s*(\d+(?:\.\d+)?)\s*万\s*字(?:以内|内|以下|左右|之内|上下)"
 )
 _SENTENCE_LIMIT_RE = re.compile(
     r"(?:^|[，。；：\s])"
@@ -89,6 +98,9 @@ def _step_budget_exceeded(
 
 
 def _requested_char_limit(text: str) -> int | None:
+    match = _WAN_LIMIT_RE.search(text)
+    if match:
+        return int(float(match.group(1)) * 10_000)
     for pattern in (_CHAR_LIMIT_PREFIX_RE, _CHAR_LIMIT_SUFFIX_RE):
         match = pattern.search(text)
         if match:
@@ -172,6 +184,7 @@ class QuestionResult:
     elapsed_ms: int
     usage: dict[str, int]
     tool_trace: list[dict[str, Any]] = field(default_factory=list)
+    citations: list[dict[str, Any]] = field(default_factory=list)
     trace: list[dict[str, Any]] = field(default_factory=list)
     history: list[dict[str, Any]] = field(default_factory=list)
     ask: dict[str, Any] | None = None
@@ -473,7 +486,7 @@ class BookFriendAgent:
                 push_process(step)
                 return
 
-        answer_limit = _requested_char_limit(user_content)
+        answer_limit = _requested_char_limit(question)
         tool_step_timeout_s = max(
             0.0,
             float(
@@ -548,12 +561,12 @@ class BookFriendAgent:
                 f"摘要 {compaction.get('summary_chars', 0)} 字",
             )
         map_only = (
-            "地图" in user_content
-            and _NO_ORIGINAL_RE.search(user_content) is not None
+            "地图" in question
+            and _NO_ORIGINAL_RE.search(question) is not None
         )
         if map_only:
             tool_mode = "map_only"
-        elif _NO_TOOL_REQUEST_RE.search(user_content):
+        elif _NO_TOOL_REQUEST_RE.search(question):
             tool_mode = "none"
         else:
             tool_mode = "all"
@@ -628,6 +641,69 @@ class BookFriendAgent:
             result.protocol = self.protocol
             return result
 
+        def enforce_answer_quality(answer: str) -> str:
+            """One last quote/length pass for forced final answers.
+
+            The normal no-tool branch has its own retry loop; forced finishes
+            previously bypassed it, so a 100-char request could come back at
+            160 chars or with an unverified quote.
+            """
+
+            misses = self._unverified_quotes(answer, observed_spans)
+            over_limit = bool(
+                answer_limit and len(answer) > int(answer_limit * 1.2)
+            )
+            if not misses and not over_limit:
+                return answer
+            parts: list[str] = []
+            if misses:
+                parts.append(
+                    "以下引文没有在本地原文中找到：\n"
+                    + "\n".join(f"- “{quote[:120]}”" for quote in misses[:5])
+                )
+            if over_limit:
+                parts.append(
+                    f"回答约 {len(answer)} 字，超过用户要求的 "
+                    f"{answer_limit} 字。先删重复和次要修饰，保留用户点名的"
+                    "条目和最关键的证据；若保留证据必须略超，允许略超并在"
+                    "结尾说明原因，不要删证据，也不要新增内容。"
+                )
+            parts.append(
+                "请重写回答：只保留工具能查到的原文；没有原文依据的引号"
+                "改成转述或“我记得，待核”。不要新增未核对的事实。"
+                "不要在回答里解释这次校对或重试过程，直接给读者最终回答。"
+            )
+            retry_messages = [
+                *messages,
+                {"role": "assistant", "content": answer},
+                {"role": "user", "content": "\n\n".join(parts)},
+            ]
+            try:
+                response = self.client.chat(
+                    retry_messages,
+                    tools=None,
+                    max_tokens=self.max_tokens,
+                    temperature=self.temperature,
+                    extra_body=extra_body,
+                )
+            except _TurnCancelled:
+                return answer
+            except Exception as exc:  # noqa: BLE001 - keep the usable draft
+                log(
+                    event="forced_quality_retry_error",
+                    error=f"{type(exc).__name__}: {exc}"[:300],
+                )
+                return answer
+            usage.add(response)
+            self.last_usage = usage.as_dict()
+            log(
+                event="forced_quality_retry",
+                quotes=misses[:5],
+                chars=len(answer),
+                limit=answer_limit,
+            )
+            return response.content.strip() or answer
+
         for step in range(1, self.max_steps + 1):
             if cancel_check is not None and cancel_check():
                 log(event="cancelled", step=step)
@@ -642,7 +718,7 @@ class BookFriendAgent:
 
             if force_next:
                 if last_content:
-                    answer = last_content
+                    answer = enforce_answer_quality(last_content)
                     refused = _is_refusal(answer)
                     return finish(
                         answer,
@@ -705,7 +781,9 @@ class BookFriendAgent:
                 )
                 usage.add(response)
                 self.last_usage = usage.as_dict()
-                answer = response.content.strip()
+                answer = enforce_answer_quality(
+                    response.content.strip()
+                )
                 refused = _is_refusal(answer)
                 return finish(
                     answer,
@@ -1617,6 +1695,18 @@ class BookFriendAgent:
                     }
                 )
         result = self._result(question, answer, status, started, usage, trace, error)
+        if answer and observed_spans:
+            marked = mark_quoted(
+                observed_spans,
+                self.extract_quoted_texts(answer),
+            )
+            quoted = [span for span in marked if span.kind == "quoted"]
+            read = [span for span in marked if span.kind == "read"]
+            search = [span for span in marked if span.kind == "search"]
+            result.citations = citations_from_spans(
+                (quoted + read + search)[:12],
+                text_limit=500,
+            )
         if history is not None:
             result.history = [
                 *history,

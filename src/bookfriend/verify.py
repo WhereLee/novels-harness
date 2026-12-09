@@ -87,6 +87,10 @@ class AnswerVerifier:
                     tool_calls += 1
                     if tool_calls > max_tool_calls:
                         observation = {"error": "校对工具次数超限"}
+                    elif call.name not in _VERIFY_NAMES:
+                        observation = {
+                            "error": "校对阶段不允许调用该工具"
+                        }
                     else:
                         observation = self.tools.execute(
                             call.name, parse_tool_arguments(call.arguments)

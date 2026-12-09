@@ -34,45 +34,55 @@ Product invariants used for the review:
 5. **`ProbeJudge` treated `"false"` as true**; string booleans are now parsed
    explicitly.
 
+## Fixed in the follow-up implementation pass
+
+- **Corpus replacement is now staged**: raw, memory, profile/book_map and
+  book.json are backed up together; failures restore all of them; backups are
+  deleted only after `book.json` saves. Same-fingerprint uploads preserve
+  profile/book_map and skip knowledge archival. Rollback and success paths were
+  exercised with standalone scripts.
+- **Book-level replacement lock**: active chat/compact and knowledge jobs block
+  replacement (409); replacement blocks new chat/compact/knowledge/session work;
+  profile writes check the fingerprint under the same work lock.
+- **Citation provenance is stored at turn time** from live `observed_spans`
+  instead of being reconstructed from a 4k-truncated trace. Session and Journal
+  store `citations`; `get_session`/Journal use stored values for new turns.
+- **Cross-line quote localization** now maps a multi-line quote to its actual
+  start/end line; verified with a numbered two-line span.
+- **Turn fingerprint/stale citations**: new turns store their corpus
+  fingerprint; backfill uses the turn fingerprint; old citations are hidden
+  when the turn fingerprint differs from the current corpus.
+- **Verifier tool whitelist**: tool calls outside `_VERIFY_NAMES` are rejected
+  before execution; test added.
+- **BookMemory corruption**: invalid/missing JSON degrades to empty navigation
+  instead of breaking agent construction.
+- **Raw-question parsing**: tool mode and length limits now read `question`,
+  not the concatenated ledger/previous-answer text.
+- **Length units**: 1–6 digit limits plus `2万字` / `1.5 万字` are parsed.
+- **BookMap query("all")** now returns chapter and scene previews too.
+- **Forced final answers** get one quote/length quality pass; the earlier
+  forced path could bypass both.
+
 ## Open P0 / P1 issues (not yet fixed)
 
-- **Corpus replacement is not transactional** (`ingest.py:325-385`): raw is
-  swapped before memory/book_map/profile are rebuilt; a failure can leave old
-  raw with new memory, or delete the only old copy. Need a single staged
-  directory/rollback for raw + memory + book.json, and no deletion before the
-  new tree is verified.
-- **Replace has no book-level lock with active chat/knowledge jobs**
-  (`server.py`): an old Agent or background job can write old coordinates or an
-  old fingerprint back after replacement. Need a per-book replacement lock and
-  fingerprint-checked saves.
-- **Citation provenance is rebuilt from a 4k-truncated tool trace**
-  (`agent.py`, `server.py`, `evidence.py`): a quote after 4000 chars loses its
-  true line; cross-line quotes also fall back to the read-range start. Persist
-  full evidence spans/line maps instead of reconstructing from summaries.
-- **Session/Journal fingerprint after replacement** (`sessions.py`): session meta
-  fingerprint is creation-time only; backfilled Journal entries can carry the
-  old fingerprint, and old citations/anchors can point at new text.
 - **Archived Wiki/prior cannot regenerate after replacement** (`librarian.py`):
   stable IDs are book_id+claim/content, so an archived item with the same ID is
   skipped forever even when the new corpus supports it.
-- **Verifier has no runtime tool whitelist** (`verify.py`): the model can call
-  tools outside `VERIFY_TOOLS`; research is also constructible independently of
-  the env flag. Web currently does not enable verifier/claim check at all, so
-  the quality guards are implemented but not wired.
+- **Session/Journal anchors after replacement are only partly fixed**: new turns
+  store a fingerprint and stale citations are hidden, but session meta remains
+  creation-time, and `_journal_anchors` is not yet filtered by fingerprint.
+- **Verifier/claim check is not wired into the Web path** (`server.py`): the
+  verifier implementation now has a tool whitelist, but `send_message` does not
+  pass `verify=True`/`claim_check=True`, and both paths lack cancel/deadline.
 - **Tool-phase budget is incomplete** (`agent.py`, `llm.py`): the 45s timeout
-  only watches reasoning callbacks; tool execution, provider retries/backoff and
+  watches reasoning callbacks only; tool execution, provider retries/backoff and
   fallback can exceed the turn budget, and cancel is not checked during retry
   sleep.
-- **`BookMemory` crashes on corrupt JSON** (`memory.py`): no JSON/OSError guard;
-  a half-written chapter map prevents all chat for the book. Memory JSON should
-  be atomic and load failures should degrade to empty navigation.
-- **Tool mode/length parsing can read the ledger** (`agent.py`, `state.py`):
-  `user_content` includes `ai_last_stance`; previous answers containing
-  “不要查/300 字” can wrongly disable tools or set a length limit for the next
-  question. Parse only the raw user question.
 - **Frontend session races** (`ChatView.tsx`): `loadSession` has no
   generation/abort guard; failed/cancelled user messages can be hidden then
   reappear on refresh, and cancel ignores non-2xx responses.
+- **Replacement backup cleanup**: rollback is best-effort; if a restore rename
+  fails, old backups are retained but the API cannot surface their paths.
 
 ## Selected P2/P3
 
@@ -87,29 +97,24 @@ Product invariants used for the review:
 - `get_session`/Journal backfill/KnowledgeDB rebuild are O(all history).
 - HMAC middleware buffers full uploads and protects static assets.
 - Internal auth and static asset deployment behavior need documentation.
-- 2–4 digit length parser misses `10000 字` / `2万字`; add units and 5–6 digits.
-- `BookMap.query("all")` returns characters only.
 - `JournalEntry.answer_truncated` off-by-one; `SessionStore` append lacks fsync.
 - `LibraryView` hardcodes `MIMO_API_KEY` in a hint.
 
 ## Test gaps worth adding
 
-- `.env` load order and startup self-check.
-- Replace failure/rollback and replace-vs-chat concurrency.
-- Citation after >4000-char read and cross-line quotes.
-- Verifier tool whitelist; verifier disabled/enabled product decision.
-- 10000/2万/中文数字 length parsing; ledger text must not affect the turn.
 - Tool execution/LLM retry deadline and cancel.
-- Corrupt `chapter_map.json` should not block chat.
 - Archived knowledge regeneration after replacement.
-- `ProbeJudge` string booleans (fixed; test added).
+- Verifier disabled/enabled product decision and cancel path.
 - Frontend fast session switching, failed-turn retry, cancel failure.
+- Replacement rollback under a forced restore failure (backups must remain).
+- Forced final-answer quality pass under a real 100-char request.
+- `.env` startup self-check in deployment smoke tests.
 
 ## Suggested order
 
-1. Corpus replacement transaction + book lock + fingerprint-checked saves.
-2. Citation provenance (full spans/line mapping, no 4k reverse-engineering).
-3. Session/Journal fingerprint and archived-knowledge regeneration.
-4. Final-answer semantics and full turn deadline/cancel; verifier whitelist.
-5. Product-drift cleanup: ledger parsing, length units, docs/defaults, profile
-   boundaries (profile part fixed).
+1. Archived-knowledge regeneration + remaining Session/Journal anchor filtering.
+2. Full turn deadline/cancel across tool execution and provider retries;
+   decide whether the Web path enables verifier/claim check.
+3. Frontend session races and stale-turn display.
+4. Map/KnowledgeDB mtime/schema hardening and Librarian source-budget fixes.
+5. Only then add new product surface.

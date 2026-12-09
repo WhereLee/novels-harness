@@ -141,6 +141,26 @@ def test_verify_runs_tools_before_reading_the_final_json() -> None:
     assert json.loads(tool_message["content"])["total"] == 2
 
 
+def test_verify_rejects_tools_outside_whitelist() -> None:
+    verifier, client, tools, _ = make_verifier(
+        [
+            tool_call("web_search", '{"query":"信"}'),
+            answer('{"issues": [], "corrected_answer": "原答案"}'),
+        ],
+        RecordingTools({}),
+    )
+
+    verifier.verify("谁写的信？", "原答案")
+
+    assert tools.calls == []
+    tool_message = next(
+        message
+        for message in client.last_messages
+        if message.get("role") == "tool"
+    )
+    assert "不允许" in json.loads(tool_message["content"])["error"]
+
+
 def test_verify_retries_after_non_json_output() -> None:
     verifier, client, tools, _ = make_verifier(
         [

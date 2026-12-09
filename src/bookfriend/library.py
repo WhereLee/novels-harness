@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from dataclasses import asdict, dataclass, field
@@ -113,6 +114,24 @@ class BookRecord:
         return record.bind(root)
 
 
+def corpus_fingerprint(raw: Path, sections: list[dict[str, Any]]) -> str:
+    """Fingerprint manifest coordinates plus every chapter body."""
+
+    digest = hashlib.sha256()
+    for section in sections:
+        digest.update(str(section.get("seq", "")).encode("utf-8"))
+        digest.update(b"\x1f")
+        digest.update(str(section.get("file", "")).encode("utf-8"))
+        digest.update(b"\x1f")
+        path = raw / str(section.get("file", ""))
+        try:
+            digest.update(path.read_bytes())
+        except OSError:
+            digest.update(b"<missing>")
+        digest.update(b"\x1e")
+    return digest.hexdigest()[:32]
+
+
 class Library:
     def __init__(self, root: Path):
         self.root = root
@@ -161,7 +180,22 @@ class Library:
             return None
         if not isinstance(data, dict):
             return None
-        return BookRecord.from_dict(data, root)
+        record = BookRecord.from_dict(data, root)
+        if not record.corpus_fingerprint:
+            manifest_path = root / "raw" / "manifest.json"
+            try:
+                manifest = json.loads(
+                    manifest_path.read_text(encoding="utf-8")
+                )
+                sections = manifest.get("sections")
+            except (OSError, json.JSONDecodeError):
+                sections = None
+            if isinstance(sections, list) and sections:
+                record.corpus_fingerprint = corpus_fingerprint(
+                    root / "raw", sections
+                )
+                record.save()
+        return record
 
     def list(self) -> list[BookRecord]:
         records: list[BookRecord] = []

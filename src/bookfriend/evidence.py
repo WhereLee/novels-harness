@@ -148,30 +148,47 @@ def _quoted_line_spans(
     span: EvidenceSpan,
     normalized_quotes: list[str],
 ) -> list[EvidenceSpan]:
-    """Point read citations at the quoted line, not the read range start."""
+    """Point read citations at the quoted line(s), not the read range start."""
 
     if span.kind != "read":
         return []
-    out: list[EvidenceSpan] = []
-    seen: set[int] = set()
+    lines: list[tuple[int, str, str]] = []
     for line in span.text.splitlines():
         line_no, body = _number_and_body(line)
-        if line_no is None or line_no in seen:
+        if line_no is None:
             continue
-        norm_body = normalize_quote(body)
-        if not norm_body:
+        lines.append((line_no, normalize_quote(body), line))
+    if not lines:
+        return []
+
+    out: list[EvidenceSpan] = []
+    seen: set[tuple[int, int]] = set()
+    for quote in normalized_quotes:
+        if not quote:
             continue
-        if any(quote in norm_body for quote in normalized_quotes):
-            seen.add(line_no)
-            out.append(
-                replace(
-                    span,
-                    start=line_no,
-                    end=line_no,
-                    text=line,
-                    kind="quoted",
-                )
-            )
+        for start in range(len(lines)):
+            combined = ""
+            for end in range(start, min(len(lines), start + 40)):
+                combined += lines[end][1]
+                if quote in combined:
+                    key = (lines[start][0], lines[end][0])
+                    if key not in seen:
+                        seen.add(key)
+                        out.append(
+                            replace(
+                                span,
+                                start=key[0],
+                                end=key[1],
+                                text="\n".join(
+                                    item[2]
+                                    for item in lines[start : end + 1]
+                                ),
+                                kind="quoted",
+                            )
+                        )
+                    break
+                if len(combined) > len(quote) + 120:
+                    break
     return out
 
 
@@ -188,15 +205,15 @@ def mark_quoted(
         return list(spans)
     out: list[EvidenceSpan] = []
     for span in spans:
-        text = normalize_quote(span.text)
-        if not any(quote in text for quote in normalized_quotes):
-            out.append(span)
-            continue
         localized = _quoted_line_spans(span, normalized_quotes)
         if localized:
             out.extend(localized)
-        else:
+            continue
+        text = normalize_quote(span.text)
+        if any(quote in text for quote in normalized_quotes):
             out.append(replace(span, kind="quoted"))
+        else:
+            out.append(span)
     return out
 
 

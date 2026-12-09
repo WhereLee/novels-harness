@@ -320,6 +320,8 @@ class BookMap:
                 "SELECT COUNT(*) AS n FROM scenes"
             ).fetchone()["n"]
             characters = self._query_entities(conn, "", limit)
+            chapters = self._query_chapters(conn, "", min(limit, 20))
+            scenes = self._query_scenes(conn, "", min(limit, 20))
             return {
                 "kind": "all",
                 "counts": {
@@ -330,6 +332,20 @@ class BookMap:
                 "characters": [
                     {"name": item["name"], "aliases": item["aliases"]}
                     for item in characters
+                ],
+                "chapters": [
+                    {
+                        "seq": item["seq"],
+                        "title": item["title"],
+                    }
+                    for item in chapters
+                ],
+                "scenes": [
+                    {
+                        "title": item["title"],
+                        "chapters": item["chapters"],
+                    }
+                    for item in scenes
                 ],
                 "note": "先选 kind：chapters / characters / scenes。",
             }

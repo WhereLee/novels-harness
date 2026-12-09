@@ -41,6 +41,9 @@ def test_requested_char_limit() -> None:
     assert _requested_char_limit("1500 字内") == 1500
     assert _requested_char_limit("用 80 字") == 80
     assert _requested_char_limit("300 字左右") == 300
+    assert _requested_char_limit("10000 字内") == 10000
+    assert _requested_char_limit("回答 2万字以内") == 20000
+    assert _requested_char_limit("1.5 万字内") == 15000
     assert _requested_char_limit("用两三句话给判断") == 250
     assert _requested_char_limit("只回答一句话") == 100
     assert _requested_char_limit("一句话判断：这章讲了什么") == 100

@@ -21,8 +21,13 @@ class BookMemory:
         path = self.root / name
         if not path.is_file():
             return []
-        data = json.loads(path.read_text(encoding="utf-8"))
-        return data if isinstance(data, list) else []
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return []
+        if not isinstance(data, list):
+            return []
+        return [item for item in data if isinstance(item, dict)]
 
     def query(self, kind: str, query: str = "", limit: int = 40) -> dict[str, Any]:
         kind = kind.strip().lower()

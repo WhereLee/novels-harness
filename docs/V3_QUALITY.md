@@ -197,6 +197,23 @@ shows `quoted` as 引用 and other spans as 原文/查过.
 - Journal keeps quoted citations ahead of search hits when applying its
   12-citation cap.
 - Removed benchmark/chat entry points that duplicated config and data paths.
+- Corpus replacement is now staged as one backup/rollback unit: raw, memory,
+  profile/book_map and book.json restore together on failure. A per-book work
+  lock rejects replacement during chat/compact/knowledge jobs and blocks new
+  work during replacement; same-fingerprint uploads preserve navigation/profile
+  and skip knowledge archival.
+- Citation provenance is stored on the turn from live observed spans, not
+  reconstructed from the 4k trace summary. Cross-line quotes map to their real
+  start/end lines; stale-corpus turns hide old citations.
+- New turns store their corpus fingerprint; backfill uses the turn fingerprint;
+  legacy books with an empty book fingerprint are backfilled on load.
+- Forced final answers get one quote/length quality pass. Tool-phase reasoning
+  has a 45s wall-clock backstop (`BOOKFRIEND_TOOL_STEP_TIMEOUT_S`), observed
+  firing on a 171s turn.
+- Verifier execution now enforces its tool whitelist; corrupt `BookMemory`
+  JSON degrades to empty navigation; tool mode/length parsing reads the raw
+  question, not the previous-answer ledger; length units support 1–6 digits and
+  `万`; `BookMap.query("all")` returns chapter/scene previews.
 
 ## Current assumptions
 
