@@ -965,6 +965,14 @@ Final browser checks:
 - Lab lazy chunk still loads on demand; reader bundle ~261KB, lab chunk ~9KB.
 
 At this point all 10 Round 2 review passes have returned and their actionable
-findings have been addressed or explicitly deferred. Remaining reviewer suggestions are
+findings have been addressed or explicitly deferred.
+
+Final quote smoke after all fixes:
+
+- “引用一句原文说明杨康是怎么死的，100字内，可以剧透。”
+  -> **16.8s**, quote “过了一会，杨康全身一阵扭曲，就此不动。”,
+  `第36章 大军西征`, 1 quoted citation, no console errors.
+- This is the target shape: one verified original sentence, correct chapter,
+  one reader citation, conversational latency. Remaining reviewer suggestions are
 structural (evidence envelope, forced factual tools, lab bundle, policy
 unification) rather than today-visible reader bugs.
