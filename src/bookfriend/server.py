@@ -1678,6 +1678,7 @@ def delete_session(session_id: str) -> dict[str, Any]:
         with _session_books_lock:
             _session_books.pop(session_id, None)
         _cancel_events.pop(session_id, None)
+        _turn_done_events.pop(session_id, None)
         return {"deleted": deleted, "journal_entries_removed": removed}
     finally:
         _end_session_work(session_id, record.id)
