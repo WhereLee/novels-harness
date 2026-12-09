@@ -92,7 +92,7 @@ Concrete reader turn:
   contain enough context to answer/quote, and whether `read_chapter` should be
   called around hit lines rather than chapter starts.
 
-### Cycle 2 optimization — quote fidelity and citation ranking
+## Cycle 2 — quote fidelity and citation ranking
 
 Implemented after the cycle-1 findings:
 
@@ -132,7 +132,7 @@ Comparison with cycle 1: the previous run paraphrased and ended with
 top citation is the actual quoted line. Remaining cost is still 6 LLM / 5 tool
 calls; the length retry accounts for two extra LLM calls.
 
-### Cycle 2b — forced answers and chapter labels
+## Cycle 2b — forced answers and chapter labels
 
 Additional observations and fixes:
 
@@ -163,7 +163,7 @@ Remaining quality risks:
 3. The chapter display fix was verified on a title question, not yet on a
    long quote answer; re-test when touching this path.
 
-### Independent subagent review #1
+## Independent subagent review #1
 
 The reviewer read the working tree around `fa1d22a` (before the later quote,
 cycle, and stale-state fixes), without modifying code and without pytest. It
@@ -241,7 +241,7 @@ independent review. Remaining P0/P1 items from review #1: stale-history behavior
 under a real replacement, claim/verifier wiring, lab bundle boundary, and the
 duplicated final-answer policy.
 
-### Cycle 3 verification — review fixes
+## Cycle 3 — review fixes and verification
 
 Browser evidence:
 
