@@ -269,7 +269,12 @@ Browser evidence:
   `corpus_fingerprint` to `stale-test`, reloaded the reader session -> the
   answer showed “这条回答基于旧正文，替换后仅作历史保留。” and its citations
   were hidden. Restored the original log afterwards.
+- **Reader network**: reader session load made 0 `/context` requests; lab mode
+  made 1. The context panel is lab-only now, not just visually hidden.
 - **Console errors**: none.
+- **Static checks**: `ruff check src/bookfriend web/src` passes with no unused
+  imports; session append now fsyncs and the Journal truncation flag uses `>`
+  instead of `>=`.
 
 Standalone scripts (not pytest):
 
