@@ -64,7 +64,10 @@ function normalizeCitationText(text: string): string {
 function isPlanningPreamble(text: string): boolean {
   const head = text.replace(/\s+/g, " ").trim().slice(0, 160);
   if (!head) return false;
-  if (/^(我先|让我先|先定位|先查|先看)/.test(head)) return true;
+  if (/^(让我先|先定位|先查|先看)/.test(head)) return true;
+  if (/^我先/.test(head) && /(?:查|读|定位|核对|翻|看看)/.test(head.slice(0, 60))) {
+    return true;
+  }
   return /(?:我先|让我先).{0,30}(?:查|读|定位|核对)/.test(head);
 }
 

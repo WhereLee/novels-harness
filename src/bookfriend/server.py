@@ -791,7 +791,12 @@ def _looks_like_planning(text: str) -> bool:
     head = " ".join(str(text or "").split())[:160]
     if not head:
         return False
-    if head.startswith(("我先", "让我先", "先定位", "先查", "先看")):
+    if head.startswith(("让我先", "先定位", "先查", "先看")):
+        return True
+    if head.startswith("我先") and re.search(
+        r"(?:查|读|定位|核对|翻|看看)",
+        head[:60],
+    ):
         return True
     return bool(
         re.search(r"(?:我先|让我先).{0,30}(?:查|读|定位|核对)", head)
