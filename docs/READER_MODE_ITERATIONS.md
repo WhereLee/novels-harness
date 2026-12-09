@@ -280,6 +280,10 @@ Browser evidence:
   It gave a stance without evidence lookup. This is acceptable for a pure value
   layer, but a specific claim such as “为女儿声誉可翻脸江湖” is still an
   unverified factual assertion; keep this as a quality risk.
+- **New-conversation lifecycle**: reader had 26 session rows and zero
+  `0 轮` rows; clicking 新对话 kept 26 rows (the empty backend session stayed
+  hidden); after the first answer it became 27 rows and the new row was titled
+  “郭靖第一次到张家口遇到谁？……”. This validates the create-then-hide flow.
 - **Reader network**: reader session load made 0 `/context` requests; lab mode
   made 1. The context panel is lab-only now, not just visually hidden.
 - **Console errors**: none.
