@@ -30,6 +30,10 @@ class _TurnCancelled(Exception):
     """Raised from a streaming callback when the user stops the turn."""
 
 
+class _StepTimeout(Exception):
+    """Raised when tool-phase reasoning exceeds its wall-clock budget."""
+
+
 _REFUSAL_MARKERS = (
     "high risk",
     "request was rejected",
@@ -70,6 +74,18 @@ _SENTENCE_LIMIT_RE = re.compile(
     r"\s*(两三句话|两句话|一句话)"
     r"(?=[，。；：\s]|判断|回答|说明|概括|总结|评价|列出|给|说|即可|就行|$)"
 )
+
+
+def _step_budget_exceeded(
+    started: float,
+    timeout: float,
+    now: float | None = None,
+) -> bool:
+    return bool(
+        timeout
+        and (now if now is not None else time.monotonic()) - started
+        >= timeout
+    )
 
 
 def _requested_char_limit(text: str) -> int | None:
@@ -458,12 +474,26 @@ class BookFriendAgent:
                 return
 
         answer_limit = _requested_char_limit(user_content)
+        tool_step_timeout_s = max(
+            0.0,
+            float(
+                os.environ.get(
+                    "BOOKFRIEND_TOOL_STEP_TIMEOUT_S", "45"
+                )
+                or 0
+            ),
+        )
+        step_budget = {"started": 0.0, "timeout": 0.0}
 
         def reasoning_cb(text: str) -> None:
             if not text:
                 return
             if cancel_check is not None and cancel_check():
                 raise _TurnCancelled
+            if _step_budget_exceeded(
+                step_budget["started"], step_budget["timeout"]
+            ):
+                raise _StepTimeout
             if "first_reasoning_ms" not in timings:
                 timings["first_reasoning_ms"] = elapsed_ms()
             reasoning_parts.append(text)
@@ -573,6 +603,7 @@ class BookFriendAgent:
         search_nudged = False
         reads_total = 0
         read_nudged = False
+        timeout_retries = 0
 
         def finish(answer: str, status: str, error: str = "") -> QuestionResult:
             self.last_usage = usage.as_dict()
@@ -634,6 +665,8 @@ class BookFriendAgent:
                     "证据够了，开始组织回答",
                 )
                 llm_started = time.monotonic()
+                step_budget["started"] = llm_started
+                step_budget["timeout"] = 0.0
                 try:
                     response = self.client.chat(
                         messages,
@@ -703,6 +736,10 @@ class BookFriendAgent:
                 f"第 {step} 轮",
             )
             llm_started = time.monotonic()
+            step_budget["started"] = llm_started
+            step_budget["timeout"] = (
+                tool_step_timeout_s if active_tools else 0.0
+            )
             try:
                 response = self.client.chat(
                     messages,
@@ -714,6 +751,41 @@ class BookFriendAgent:
                     on_delta=delta_cb,
                     on_reasoning=reasoning_cb,
                 )
+            except _StepTimeout:
+                timeout_retries += 1
+                log(
+                    event="step_timeout",
+                    step=step,
+                    retry=timeout_retries,
+                    budget_s=tool_step_timeout_s,
+                )
+                end_process(
+                    f"llm-{step}",
+                    "想太久了，先收一下",
+                    status="done",
+                )
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": (
+                            "工具阶段超时。不要继续长推理：直接调用最必要的"
+                            "一个工具，或基于已经查到的内容回答；不要再写"
+                            "英文草稿或自我辩论。"
+                        ),
+                    }
+                )
+                if timeout_retries >= 2:
+                    force_next = True
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": (
+                                "已经两次超时，现在直接回答；不要调用工具，"
+                                "不确定的地方明说。"
+                            ),
+                        }
+                    )
+                continue
             except _TurnCancelled:
                 log(event="cancelled", step=step, in_stream=True)
                 return finish(last_content, "cancelled", "用户停止")

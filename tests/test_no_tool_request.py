@@ -4,6 +4,7 @@ from bookfriend.agent import (
     _NO_ORIGINAL_RE,
     _NO_TOOL_REQUEST_RE,
     _requested_char_limit,
+    _step_budget_exceeded,
 )
 
 
@@ -47,6 +48,13 @@ def test_requested_char_limit() -> None:
     assert _requested_char_limit("第300字附近") is None
     assert _requested_char_limit("他一句话也没说") is None
     assert _requested_char_limit("这本书有 300 字") is None
+
+
+def test_step_budget_exceeded() -> None:
+    assert not _step_budget_exceeded(0.0, 45.0, now=44.9)
+    assert _step_budget_exceeded(0.0, 45.0, now=45.0)
+    assert not _step_budget_exceeded(0.0, 0.0, now=999.0)
+
 
 
 

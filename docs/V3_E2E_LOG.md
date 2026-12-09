@@ -284,6 +284,18 @@ After removing anti-spoiler and softening the length rule:
 No streamed truncation occurred. The length parser now only reacts to explicit
 phrases; the 60/120-char requests were obeyed directly.
 
+Tool-phase budget added after these runs: 45s of continuous reasoning
+(`BOOKFRIEND_TOOL_STEP_TIMEOUT_S`) abandons that call, nudges “one tool or
+answer”, and after two timeouts disables tools. Browser spot checks:
+
+- 欧阳克之死, new question: 88.8s, 92 chars, 5 LLM / 5 tools; steps were
+  14.3 / 21.3 / 12.6 / 35.4s, so the 45s budget did not fire; answer correct.
+- 杨康之死, fresh session: 35.1s, correct 100-char answer, 13 process steps;
+  no timeout.
+- The 45s budget is therefore a backstop for the earlier 45s/87s planning
+  pattern, not a universal speedup. Decision logic is unit-tested; the
+  exception path needs a deliberately slow run to observe fire.
+
 ## Next iterations
 
 - Docs (README/SCOPE/ARCHITECTURE) now match the 12/12/180 defaults, 24 search

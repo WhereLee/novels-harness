@@ -179,6 +179,13 @@ shows `quoted` as 引用 and other spans as 原文/查过.
   absent schema and still emitted `search_text` calls, so `allowed_tools` is now
   checked before `BookTools.execute`; blocked calls return a note instead of
   running.
+- Tool-phase reasoning has a 45s wall-clock budget
+  (`BOOKFRIEND_TOOL_STEP_TIMEOUT_S`). If exceeded, that call is abandoned and a
+  nudge asks for the one necessary tool or an answer; after two timeouts tools
+  are disabled. This targets the observed 45s/87s planning steps. Final answer
+  text is not truncated; only an overlong reasoning phase is interrupted.
+  Recent 35s/89s spot checks had no single reasoning phase over 45s, so the
+  budget did not fire; it is a backstop, not a universal speedup.
 - Research subagents are off by default (`BOOKFRIEND_ENABLE_RESEARCH=on` to
   opt in); the model repeatedly chose them on multi-hop questions and added
   30–90s per call with little benefit. When enabled they are capped at 8 steps /
