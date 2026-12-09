@@ -4,7 +4,6 @@ from bookfriend.agent import (
     _NO_ORIGINAL_RE,
     _NO_TOOL_REQUEST_RE,
     _requested_char_limit,
-    _trim_answer_to_limit,
 )
 
 
@@ -43,8 +42,4 @@ def test_requested_char_limit() -> None:
     assert _requested_char_limit("第19章讲了什么") is None
 
 
-def test_trim_answer_to_limit_prefers_sentence_boundary() -> None:
-    text = "第一句先说明判断。第二句继续展开细节。第三句收尾。"
-    assert _trim_answer_to_limit(text, 14) == "第一句先说明判断。"
-    assert _trim_answer_to_limit(text, 1000) == text
 

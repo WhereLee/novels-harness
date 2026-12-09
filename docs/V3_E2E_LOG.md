@@ -207,14 +207,15 @@ This is down from 123–161s stopped runs on the same topic.
 The long multi-hop run remained unstable: with search gating and the read
 nudge it reached 3 reads, then still spent 44s+ invoking research; a later run
 spent 111s / 2866 tokens on the final draft after the 1500-char request, and was
-stopped at 165.9s. Two more safeguards are now in place:
+stopped at 165.9s. The safeguards now in place:
 
 - research is off by default (`BOOKFRIEND_ENABLE_RESEARCH=on` opts in);
-- explicit word limits cut the streamed answer at 1.1x (sentence boundary) and
-  finalize the partial answer, instead of generating another ~1200 tokens;
 - main-turn caps lowered 80 steps / 60 tools / 900s -> 12 / 12 / 180s via
   `BOOKFRIEND_MAX_STEPS`, `BOOKFRIEND_MAX_TOOL_CALLS`,
-  `BOOKFRIEND_TIME_BUDGET_S`.
+  `BOOKFRIEND_TIME_BUDGET_S`;
+- a proposed 1.1x streamed-answer cut was **removed** after review: it can drop
+  the third item or the qualifying evidence. Length is enforced by prompt + one
+  post-generation compression/quote retry instead.
 
 These need a fresh E2E run; the last long run was stopped during research, not
 during the final answer. The compact 300-char run already completed in 50.8s
@@ -228,8 +229,8 @@ Post-cap sanity check (黄蓉第一次正式出场，80 字内):
 - no research, no retry, length limit obeyed.
 
 The app remains healthy after the cap/gating changes; long multi-hop is the
-remaining stress case, but now bounded by 12 tools / 180s and streamed length
-cuts.
+remaining stress case, but now bounded by 12 tools / 180s and the 4096-token
+answer cap. The streamed length cut was removed to protect answer completeness.
 
 Final long stress run (1500-char 三次饶命, research off, hard caps):
 
@@ -243,18 +244,14 @@ Final long stress run (1500-char 三次饶命, research off, hard caps):
 
 ## Next iterations
 
-- Re-run the long multi-hop question with research off and the streaming cut;
-  confirm it reaches a ≤1500-char answer in <90s.
-- Validate phrase-first search on the long multi-hop question; expect fewer
-  wrong-chapter reads.
-- Validate the read nudge/force on the multi-hop question and a shorter
-  three-instance question; if the planning step still explodes, consider a
-  per-tool-step output cap or a tool-planning model.
-- Re-run the multi-hop question after the tool-phase brevity rule; if it still
-  over-plans, consider a per-tool-step output cap or a tool-planning model.
-- Inspect prompt/cache composition and trim duplication if safe.
+- Quality review (2026-12-10): README/SCOPE still advertised 80/60/900
+  defaults and the research subagent; align current docs before adding more
+  machinery.
+- Test the post-generation compression retry on an answer that goes well past
+  its explicit limit (no stream cut now); check that all requested items survive.
+- If multi-hop planning still dominates, try a smaller/faster tool-planning
+  model and keep the main model for final synthesis.
 - Consider a two-pass map build (all chapter summaries first, then cast/scenes)
   so navigation covers every chapter instead of falling back to opening lines.
-- Clean up or hide failed/error turns so they do not remain in the session
-  history after a retry.
-- Test a book with many chapters and a cold session with no prior context.
+- Test a much larger book (斗破/都市) for upload, search and read latency.
+- Optionally hide failed/error turns in the session UI.

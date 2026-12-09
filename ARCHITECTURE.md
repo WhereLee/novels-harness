@@ -72,12 +72,16 @@ Old Journal entries keep their old fingerprint and are skipped by Librarian.
 
 1. Load session history and state ledger.
 2. Build the system prompt: fixed rules → book profile → reading prior.
-3. ReAct loop: model chooses tools, Python validates and executes.
+3. ReAct loop: model chooses tools, Python validates and executes. The loop is
+   bounded (default 12 steps / 12 tools / 180s); repeated search without a read
+   disables search tools, and removed tools are rejected at execution time.
 4. Tool observations are bounded; old observations are compacted. Compaction
    keeps a recent window and folds older messages into a summary plus Journal
    memory anchors.
 5. Finalize: optional verifier, quote provenance check, sycophancy rewrite,
-   paragraph dedupe, optional claim check.
+   paragraph dedupe, optional claim check. Explicit length requests are handled
+   by the prompt plus one post-generation compression retry, not by truncating
+   the live stream.
 6. Persist the turn to Session and Journal, emit SSE events.
 
 ## Knowledge sedimentation + evaluation

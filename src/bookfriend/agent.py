@@ -30,10 +30,6 @@ class _TurnCancelled(Exception):
     """Raised from a streaming callback when the user stops the turn."""
 
 
-class _AnswerLimitReached(Exception):
-    """Raised when a streamed answer exceeds an explicit reader limit."""
-
-
 _REFUSAL_MARKERS = (
     "high risk",
     "request was rejected",
@@ -76,16 +72,6 @@ def _requested_char_limit(text: str) -> int | None:
         return 100
     return None
 
-
-def _trim_answer_to_limit(text: str, limit: int) -> str:
-    value = text.strip()
-    if len(value) <= limit:
-        return value
-    cut = value[:limit]
-    boundary = max(cut.rfind(char) for char in "。！？!?\n")
-    if boundary >= int(limit * 0.5):
-        return cut[: boundary + 1].rstrip()
-    return cut.rstrip() + "…"
 
 _QUOTE_MARKS = str.maketrans("", "", "“”‘’\"'「」『』")
 
@@ -457,7 +443,6 @@ class BookFriendAgent:
                 return
 
         answer_limit = _requested_char_limit(user_content)
-        answer_buffer: list[str] = []
 
         def reasoning_cb(text: str) -> None:
             if not text:
@@ -478,13 +463,6 @@ class BookFriendAgent:
                 return
             if cancel_check is not None and cancel_check():
                 raise _TurnCancelled
-            answer_buffer.append(text)
-            if (
-                answer_limit is not None
-                and sum(len(part) for part in answer_buffer)
-                > int(answer_limit * 1.1)
-            ):
-                raise _AnswerLimitReached
             if "first_delta_ms" not in timings:
                 timings["first_delta_ms"] = elapsed_ms()
             if on_delta is not None:
@@ -641,7 +619,6 @@ class BookFriendAgent:
                     "证据够了，开始组织回答",
                 )
                 llm_started = time.monotonic()
-                answer_buffer.clear()
                 try:
                     response = self.client.chat(
                         messages,
@@ -651,25 +628,6 @@ class BookFriendAgent:
                         extra_body=extra_body,
                         on_delta=delta_cb,
                         on_reasoning=reasoning_cb,
-                    )
-                except _AnswerLimitReached:
-                    answer = _trim_answer_to_limit(
-                        "".join(answer_buffer),
-                        answer_limit or 0,
-                    )
-                    log(
-                        event="answer_limit",
-                        step=step,
-                        chars=len(answer),
-                        limit=answer_limit,
-                        forced=True,
-                    )
-                    claim_check = False
-                    if not answer:
-                        return finish("", "failed", "回答超过字数上限")
-                    return finish(
-                        answer + "\n\n（已到字数上限，先到这里。）",
-                        "ok",
                     )
                 except _TurnCancelled:
                     log(event="cancelled", step=step, in_stream=True)
@@ -730,7 +688,6 @@ class BookFriendAgent:
                 f"第 {step} 轮",
             )
             llm_started = time.monotonic()
-            answer_buffer.clear()
             try:
                 response = self.client.chat(
                     messages,
@@ -741,24 +698,6 @@ class BookFriendAgent:
                     extra_body=extra_body,
                     on_delta=delta_cb,
                     on_reasoning=reasoning_cb,
-                )
-            except _AnswerLimitReached:
-                answer = _trim_answer_to_limit(
-                    "".join(answer_buffer),
-                    answer_limit or 0,
-                )
-                log(
-                    event="answer_limit",
-                    step=step,
-                    chars=len(answer),
-                    limit=answer_limit,
-                )
-                claim_check = False
-                if not answer:
-                    return finish("", "failed", "回答超过字数上限")
-                return finish(
-                    answer + "\n\n（已到字数上限，先到这里。）",
-                    "ok",
                 )
             except _TurnCancelled:
                 log(event="cancelled", step=step, in_stream=True)

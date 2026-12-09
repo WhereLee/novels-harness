@@ -148,9 +148,11 @@ shows `quoted` as 引用 and other spans as 原文/查过.
   over 1.2x the limit triggers one retry that combines quote cleanup with
   compression. The prompt treats the number as a hard cap. A 2845-token first
   draft was rewritten to 1089 chars this way.
-- With an explicit limit, streaming content is cut at 1.1x (preferring a
-  sentence boundary) and the partial answer is finalized. This prevents a
-  model from generating 2800+ answer tokens after the reader asked for 1500.
+- We deliberately do **not** truncate streamed answers at the explicit limit:
+  cutting a long answer can remove the third item or the qualifying evidence.
+  The limit is enforced by the prompt plus one post-generation compression /
+  quote retry, with the 4096 output cap and turn budget as outer bounds. This is
+  the quality-first choice; the earlier 1.1x stream cut was removed.
 - Main-turn hard caps default to 12 steps / 12 tool calls / 180s (`BOOKFRIEND_MAX_STEPS`,
   `BOOKFRIEND_MAX_TOOL_CALLS`, `BOOKFRIEND_TIME_BUDGET_S` override them); the
   research child is 8/6/90s. Previously 80/60/900s let a wandering turn run for

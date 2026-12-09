@@ -20,8 +20,8 @@ scene, a line, or an interpretation — not a one-glance summary.
 
 - One book per deployment; upload `.txt` / `.md`.
 - Chapter split, chapter map, optional reading profile.
-- Chat with original-text tools, streaming, citations, ask-user, research
-  subagent and web-search fallback.
+- Chat with original-text tools, streaming, citations, ask-user, web-search
+  fallback, and an optional research subagent (off by default).
 - Session resume, cancellation, context compaction.
 - Per-book Journal → candidate Wiki / prior → manual promotion; optional
   probe-based strategy experiments and regression evaluation.

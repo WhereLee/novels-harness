@@ -51,17 +51,18 @@ npm run dev
 ```text
 BOOKFRIEND_PROTOCOL=responses           # 或 chat_completions
 BOOKFRIEND_PROTOCOL_FALLBACK=chat_completions
-BOOKFRIEND_MAX_STEPS=80
-BOOKFRIEND_MAX_TOOL_CALLS=60
-BOOKFRIEND_TIME_BUDGET_S=900
+BOOKFRIEND_MAX_STEPS=12
+BOOKFRIEND_MAX_TOOL_CALLS=12
+BOOKFRIEND_TIME_BUDGET_S=180
 BOOKFRIEND_MAX_OUTPUT_TOKENS=4096
+BOOKFRIEND_ENABLE_RESEARCH=off          # 研究子 Agent 默认关闭；on 才开放
 BOOKFRIEND_CONTEXT_TOKENS=650000
 BOOKFRIEND_OUTPUT_RESERVE_TOKENS=65536
 BOOKFRIEND_COMPACT_AT_TOKENS=520000
 BOOKFRIEND_KEEP_RECENT_TOKENS=120000
 BOOKFRIEND_TOOL_RESULT_TOKENS=120000
 BOOKFRIEND_COMPACTION_SUMMARY_TOKENS=2000
-BOOKFRIEND_SEARCH_MAX_HITS=60
+BOOKFRIEND_SEARCH_MAX_HITS=24
 BOOKFRIEND_SEARCH_HIT_CAP=200
 BOOKFRIEND_READ_MAX_LINES=1000
 BOOKFRIEND_READ_MAX_CHARS=60000
@@ -79,7 +80,7 @@ BOOKFRIEND_USE_PRIOR=off                 # 阅读先验选择是实验，默认�
 1. 拖入 `.txt` / `.md`，填书名、作者（可选）；
 2. 系统读取、检测编码、切章；上传完成后直接可用；
 3. 进入书房，问一个人、一段情节，或者一个你拿不准的地方；
-4. agent 查目录、搜原文、读章节，必要时问你一个问题，或派研究子 Agent 查证据；
+4. agent 查目录、搜原文、读章节，必要时问你一个问题；研究子 Agent 默认关闭，可用 `BOOKFRIEND_ENABLE_RESEARCH=on` 开启；
 5. 回答流式出现；引用分“回答引用”和“本轮查过”两类，可点开原文；
 6. 刷新/重启后，会话和阅读偏好都在。
 
@@ -137,7 +138,7 @@ PYTHONPATH=src python -m bookfriend.evaluation --book <book_id>
 - 稳定前缀缓存：固定规则 → 阅读偏好 → 历史；usage 记录 `cached_tokens` / `cache_miss_tokens`。
 - 协议：默认 OpenAI Responses（无状态 `input` + `function_call_output`），流式 reasoning 和工具事件驱动过程面板；Chat Completions 只作应急回退。
 - 过程面板：流式时默认展开，步骤追加，完成后折叠，刷新可恢复；停止/错误保持展开。
-- 工具：目录、原文检索（多关键词/章内过滤）、读章、统计、章节卡、Wiki、联网、研究子 Agent、提问、阅读档案更新。
+- 工具：目录、原文检索（多关键词/章内过滤/连续短语优先）、读章、统计、章节卡、Wiki、联网、提问、阅读档案更新；研究子 Agent 默认关闭，需 `BOOKFRIEND_ENABLE_RESEARCH=on`。
 - 证据护栏：0 工具引文重写、未核引文去引号、归属检查、可选 verifier。
 - 会话：append-only JSONL，刷新恢复，支持多会话、停止/重试、手动压缩。
 - 前端：React + Vite；纸色/墨色/少量朱砂；桌面与移动端；引用侧栏；知识库面板。
