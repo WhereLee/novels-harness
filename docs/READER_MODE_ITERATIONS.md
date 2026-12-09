@@ -809,6 +809,38 @@ Fixes:
 
 Remaining from this review: “first appearance” still depends on map/search
 coverage; the current 射雕 map summaries omit 黄蓉, so the fast path can still
-pick a later scene even when the quote is correctly verified. Remaining reviewer suggestions are
+pick a later scene even when the quote is correctly verified.
+
+### Round 2 quote measurements after hardening
+
+- Yang Kang quote request: 14.4s with 4 LLM / 4 tools in the clean run;
+  after stricter verification/override gating, another run took 23.5s and
+  returned a verified quote from `第40章 华山论剑`
+  (“他难道不是中了老毒物的蛇毒而死吗”). It is evidence for the death, though
+  not the death-scene sentence.
+- Another Yang Kang run regressed to 104s / 10 LLM / 9 tools and ended with an
+  honest “没读到原句” because broad search hits pointed at chapters 26/35/39.
+  `read_hint_override` was tightened to chapter-start reads only and latest
+  search hints only to prevent old/irrelevant hits dragging it away.
+- 黄蓉 first-appearance request varied 13.5s–87.4s; the fast path found real
+  quotes but sometimes a later scene, and the current map cannot disambiguate.
+- Conclusion: quote mode is a clear latency win on well-scoped questions, but
+  ambiguous “first appearance”/distributed-event questions still depend on map
+  and search quality. Do not claim universal latency improvement.
+
+### Round 2 review 2
+
+The second reviewer repeated the three quote-mode concerns: over/under-triggered
+quote intent, read-hint override replacing explicit ranges, and deterministic
+short extraction dropping explanations. The current tree already contains the
+fixes from review 1; we added the missing “原文里/中怎么说” phrasing and
+confirmed:
+
+- `原文说杨康为什么…` -> not quote mode;
+- `原文里怎么说` / `贴一下那段原文` / `给我原文` -> quote mode;
+- `引用一句原文，100字内解释为什么` -> quote mode but **not** short-quote
+  extraction (explicit analysis is preserved);
+- read-hint override only applies to chapter-start reads (`start <= 5`,
+  `end <= 100`) and only the latest search’s hints. Remaining reviewer suggestions are
 structural (evidence envelope, forced factual tools, lab bundle, policy
 unification) rather than today-visible reader bugs.

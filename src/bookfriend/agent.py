@@ -70,8 +70,12 @@ _NO_ORIGINAL_RE = re.compile(
     r"(?:不要|不用|不必|别|只|仅).{0,6}(?:查|读|看)?原文"
 )
 _QUOTE_REQUEST_RE = re.compile(
-    r"(?:引用|摘录|原句|原话|台词|哪一句|哪句话|书里怎么写的|书上怎么写的"
-    r"|(?:用|按|找出|给我|来).{0,6}原文|原文(?:是|说|怎么|哪|第))"
+    r"(?:引用|摘录|贴|发|给出|找出|原句|原话|台词|哪一句|哪句话"
+    r"|书里怎么写的|书上怎么写的"
+    r"|(?:用|按|贴|发|给出|找出|给我|来).{0,8}"
+    r"(?:原文|原句|原话|这段|那段|一句)"
+    r"|(?:原文|原句|原话)(?:里|中)?"
+    r"(?:是|为|哪一句|哪句话|怎么写的|怎么说|如何说))"
 )
 _QUOTE_REFUSAL_RE = re.compile(
     r"(?:不要|不用|不必|别|无需|不需).{0,8}(?:引用|原文|原句|原话)"
@@ -169,6 +173,15 @@ def _wants_quote(text: str) -> bool:
     if _QUOTE_REFUSAL_RE.search(text):
         return False
     return bool(_QUOTE_REQUEST_RE.search(text))
+
+
+_QUOTE_ANALYSIS_RE = re.compile(
+    r"(?:解释|为什么|为何|原因|评价|分析|看法|判断|展开|说说|讲讲|议论)"
+)
+
+
+def _quote_only_request(text: str) -> bool:
+    return _wants_quote(text) and not _QUOTE_ANALYSIS_RE.search(text)
 
 
 def _is_refusal(text: str) -> bool:
@@ -600,6 +613,7 @@ class BookFriendAgent:
         tools_forbidden = tool_mode == "none"
         verification_tools = tool_mode == "all"
         quote_mode = verification_tools and _wants_quote(question)
+        quote_only = verification_tools and _quote_only_request(question)
         if tool_mode == "none":
             active_tools: list[dict[str, Any]] = []
         elif tool_mode == "map_only":
@@ -635,7 +649,7 @@ class BookFriendAgent:
                 "不是身份揭晓、换装或再次相遇后的场景；可先用 book_memory"
                 "确认章节，再比较命中的章和行，选最早且符合描述的那段。"
             )
-            if answer_limit and answer_limit <= 120:
+            if quote_only and answer_limit and answer_limit <= 120:
                 messages[0]["content"] = (
                     str(messages[0]["content"])
                     + "\n用户要求很短：只写一句原文（加引号）和出处；"
@@ -1124,7 +1138,7 @@ class BookFriendAgent:
                     )
                     short_quote = ""
                     if (
-                        quote_mode
+                        quote_only
                         and answer_limit
                         and answer_limit <= 120
                         and answer_quotes
@@ -1263,6 +1277,7 @@ class BookFriendAgent:
                 if quote_mode and call.name == "read_chapter":
                     chapter = int(args.get("chapter", 0) or 0)
                     start = int(args.get("start", 1) or 1)
+                    requested_end = int(args.get("end", 0) or 0)
                     hints = search_hints.get(chapter, [])
                     if hints:
                         latest = max(hint[3] for hint in hints)
@@ -1276,24 +1291,48 @@ class BookFriendAgent:
                             return abs(start - hint[0])
 
                         best = min(current, key=_hint_distance)
-                        if _hint_distance(best) > 20:
+                        contains_hit = bool(
+                            requested_end
+                            and start - 10 <= best[0] <= requested_end + 10
+                        )
+                        chapter_start_read = bool(
+                            start <= 5
+                            and (
+                                not requested_end
+                                or requested_end <= 100
+                            )
+                        )
+                        if (
+                            chapter_start_read
+                            and _hint_distance(best) > 20
+                            and not contains_hit
+                        ):
+                            new_start = max(1, best[0] - 20)
+                            new_end = min(
+                                max(
+                                    best[0] + 40,
+                                    requested_end or best[2],
+                                ),
+                                new_start + 120,
+                            )
                             args_for_exec = {
                                 **args,
-                                "start": best[1],
-                                "end": best[2],
+                                "start": new_start,
+                                "end": new_end,
                             }
                             read_hint_note = (
                                 f"已按搜索命中位置读第 {chapter} 章"
-                                f"第 {best[1]}–{best[2]} 行"
+                                f"第 {new_start}–{new_end} 行"
                             )
                             log(
                                 event="read_hint_override",
                                 chapter=chapter,
                                 requested_start=start,
+                                requested_end=requested_end,
                                 hit_line=best[0],
-                                start=best[1],
-                                end=best[2],
-                                search_seq=latest,
+                                start=new_start,
+                                end=new_end,
+                                search_seq=best[3],
                             )
                 if usage.tool_calls >= tool_limit:
                     observation = {
