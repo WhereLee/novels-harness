@@ -148,8 +148,71 @@ Verification of `map_only` on 第03章: 8.2s, 2 LLM calls, 1 `book_memory` call,
 Remaining latency is final-answer generation (22.1s for 653 tokens in that
 turn); tool/planning calls are 2–6s.
 
+## Iteration 7: tool-phase overthinking on multi-hop
+
+Re-ran the 三次饶命 multi-hop question in a fresh session. It reached 10 process
+steps and was stopped at 123.9s with no final answer:
+
+- step 1: 2 broad searches, 2.1s;
+- step 2: 61.2s / 1672 completion tokens just to emit two `read_chapter` calls;
+- step 3: 32.6s / 1023 tokens to emit one more `read_chapter`;
+- trace showed English self-debate in the process panel (against the Chinese
+  reasoning guidance).
+
+The earlier fixed run of the same question was 38.6s, so this is model variance
+plus overlong tool-phase planning. Added a prompt rule: one-sentence tool
+intent, at most two tools per turn, no long analysis/English drafts, and
+anchor-first multi-hop searching.
+
+A second run with the brevity prompt still over-read: 161.7s, 9 tool calls,
+5 reads of chapter 38/39, and an 84.7s / 2335-token planning step. It was
+stopped without a final answer. A third run reached the answer in 151.2s:
+planning 29.5s, but the first draft was 2845 tokens (ignoring the 1500-char
+ask) and a quote retry rewrote it to 1089 chars.
+
+Changes:
+
+- explicit word limits are parsed (`1500 字内`, `600 字`, `两三句话`); a final
+  answer over 1.2x the limit triggers one combined compression/quote retry.
+- prompt now treats an explicit word limit as a hard cap.
+- after 3 reads the agent nudges “answer if you have enough”; at 5 reads it
+  disables tools and forces a final answer.
+- the final-answer draft remains provider-bound (28–30 tok/s); length control
+  is the main lever left for those turns.
+
+A compact 300-char version (“只列三次，每次一句话”) avoided the long final
+answer but exposed two more costs:
+
+- the model chose the `research` subagent and hung past 80s; research is now
+  capped at 8 steps / 6 tools / 90s and is removed for ≤400-char requests.
+- a spaced pattern “饶 你 性命” returned 3119 broad hits, and the model then
+  read the wrong chapters (40/37) and spent 40s/46s planning. The search tool
+  now tries the contiguous phrase first: “饶你性命” has 4 hits, “郭靖三次”
+  has 1. “帮主 传 黄蓉” still uses the broad AND because the phrase has no hit.
+
+Verification of the compact question after phrase-first search, the ≤400-char
+research filter, and the hard length cap:
+
+- 50.8s, 5 LLM calls, 5 tools, 43.96k prompt / 1.30k completion, 274 chars
+  (limit 300);
+- searches `饶你 饶我性命` (18 hits) and regex
+  `饶你三次|三次不死|饶了他` (15 hits); read chapter 38 lines 265–295 and
+  60–170; no research, no retries;
+- answer correctly places all three in 第37章《从天而降》 and keeps the
+  concise three-point structure. Planning steps were 5.5 / 3.9 / 2.3 / 15.7s,
+  final answer 23.3s.
+
+This is down from 123–161s stopped runs on the same topic.
+
 ## Next iterations
 
+- Validate phrase-first search on the long multi-hop question; expect fewer
+  wrong-chapter reads.
+- Validate the read nudge/force on the multi-hop question and a shorter
+  three-instance question; if the planning step still explodes, consider a
+  per-tool-step output cap or a tool-planning model.
+- Re-run the multi-hop question after the tool-phase brevity rule; if it still
+  over-plans, consider a per-tool-step output cap or a tool-planning model.
 - Inspect prompt/cache composition and trim duplication if safe.
 - Consider a two-pass map build (all chapter summaries first, then cast/scenes)
   so navigation covers every chapter instead of falling back to opening lines.

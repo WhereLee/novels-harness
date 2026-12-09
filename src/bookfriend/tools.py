@@ -18,6 +18,11 @@ from .usage import Usage
 _URL_RE = re.compile(r"https?://[^\s)\]}>\"']+")
 
 _SEARCH_SNIPPET_CHARS = 180
+_REGEX_CHARS = set("\\[](){}.*+?^$|")
+
+
+def _looks_like_regex(pattern: str) -> bool:
+    return any(char in _REGEX_CHARS for char in pattern)
 
 
 def _compact_search_result(result: dict[str, Any]) -> dict[str, Any]:
@@ -64,7 +69,9 @@ BOOK_TOOL_SCHEMAS: list[dict[str, Any]] = [
             "description": (
                 "在本书原文中按关键词/正则检索，返回命中章、章内行号和上下文。"
                 "中文关键词直接传；行号是章内行号。"
-                "要找“几个人/几个词同时出现”，优先用空格分隔的关键词"
+                "中文短语不要用空格拆开；如果用了空格，系统会先尝试"
+                "去掉空格按连续短语检索（例如“饶 你 性命”会试“饶你性命”）。"
+                "要找多个词同时出现，优先用空格分隔的关键词"
                 "（例如“黄药师 洪七公 降龙十八掌”），会按同时命中数排序；"
                 "不要为了同时匹配写 .* 正则，正则结果按文档顺序返回且容易截断。"
                 "已知章号时传 chapter，可只在该章内检索。"
@@ -401,17 +408,57 @@ class BookTools:
                 )
                 chapter = args.get("chapter")
                 chapter = int(chapter) if chapter is not None else None
-                result = self.book.search(
-                    pattern,
-                    max_hits=max_hits,
-                    chapter=chapter,
-                )
+                phrase = re.sub(r"\s+", "", pattern)
+                phrase_note = ""
+                if (
+                    phrase
+                    and phrase != pattern
+                    and not _looks_like_regex(pattern)
+                ):
+                    phrase_result = self.book.search(
+                        phrase,
+                        max_hits=max_hits,
+                        chapter=chapter,
+                    )
+                    broad_result = self.book.search(
+                        pattern,
+                        max_hits=max_hits,
+                        chapter=chapter,
+                    )
+                    phrase_total = int(phrase_result.get("total", 0))
+                    broad_total = int(broad_result.get("total", 0))
+                    if phrase_total and (
+                        broad_total == 0
+                        or phrase_total * 10 <= broad_total
+                    ):
+                        result = phrase_result
+                        result["matched_as"] = "phrase"
+                        result["broad_total"] = broad_total
+                        phrase_note = (
+                            f"空格可能是拆开的连续短语，已按“{phrase}”"
+                            f"检索（宽匹配 {broad_total} 处）。"
+                        )
+                    else:
+                        result = broad_result
+                        result["matched_as"] = "terms"
+                        if phrase_total:
+                            result["phrase_total"] = phrase_total
+                else:
+                    result = self.book.search(
+                        pattern,
+                        max_hits=max_hits,
+                        chapter=chapter,
+                    )
                 if result.get("truncated"):
                     result["note"] = (
                         f"命中 {result.get('total', 0)} 处，只带回 "
                         f"{len(result.get('hits', []))} 条；"
                         "请改用更具体的关键词组合、加 chapter，"
                         "或先 stats 看分布，不要重复同样的大范围搜索。"
+                    )
+                if phrase_note:
+                    result["note"] = (
+                        f"{phrase_note} {result.get('note', '')}".strip()
                     )
                 return _compact_search_result(result)
             if name == "read_chapter":

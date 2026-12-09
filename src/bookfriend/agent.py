@@ -56,6 +56,20 @@ _NO_TOOL_REQUEST_RE = re.compile(
 _NO_ORIGINAL_RE = re.compile(
     r"(?:不要|不用|不必|别|只|仅).{0,6}(?:查|读|看)?原文"
 )
+_CHAR_LIMIT_RE = re.compile(r"(\d{2,4})\s*字")
+
+
+def _requested_char_limit(text: str) -> int | None:
+    match = _CHAR_LIMIT_RE.search(text)
+    if match:
+        return int(match.group(1))
+    if "两三句话" in text:
+        return 250
+    if "两句话" in text:
+        return 200
+    if "一句话" in text:
+        return 100
+    return None
 
 _QUOTE_MARKS = str.maketrans("", "", "“”‘’\"'「」『』")
 
@@ -488,6 +502,7 @@ class BookFriendAgent:
             tool_mode = "all"
         tools_forbidden = tool_mode == "none"
         verification_tools = tool_mode == "all"
+        answer_limit = _requested_char_limit(user_content)
         if tool_mode == "none":
             active_tools: list[dict[str, Any]] = []
         elif tool_mode == "map_only":
@@ -498,6 +513,12 @@ class BookFriendAgent:
             ]
         else:
             active_tools = self.tool_schemas
+        if answer_limit is not None and answer_limit <= 400:
+            active_tools = [
+                schema
+                for schema in active_tools
+                if schema.get("function", {}).get("name") != "research"
+            ]
         end_process("question", "知道该往哪查了")
         log(
             event="question_start",
@@ -513,6 +534,7 @@ class BookFriendAgent:
             thinking=thinking or "default",
             tool_mode=tool_mode,
             tools_forbidden=tools_forbidden,
+            answer_limit=answer_limit,
         )
         last_content = ""
         force_next = False
@@ -523,6 +545,8 @@ class BookFriendAgent:
         half_retry = False
         searches_since_read = 0
         search_nudged = False
+        reads_total = 0
+        read_nudged = False
 
         def finish(answer: str, status: str, error: str = "") -> QuestionResult:
             self.last_usage = usage.as_dict()
@@ -817,29 +841,49 @@ class BookFriendAgent:
                             "上面的细节先当待核。）"
                         )
                     misses = self._unverified_quotes(answer, observed_spans)
-                    if misses and not quote_retry and verification_tools:
+                    over_limit = bool(
+                        answer_limit
+                        and len(answer) > int(answer_limit * 1.2)
+                    )
+                    retry_quotes = bool(misses and verification_tools)
+                    if (retry_quotes or over_limit) and not quote_retry:
                         quote_retry = True
                         last_content = ""
-                        log(event="quote_retry", quotes=misses[:5])
+                        if retry_quotes:
+                            log(event="quote_retry", quotes=misses[:5])
+                        if over_limit:
+                            log(
+                                event="length_retry",
+                                chars=len(answer),
+                                limit=answer_limit,
+                            )
+                        parts: list[str] = []
+                        if retry_quotes:
+                            parts.append(
+                                "以下引文没有在本地原文中找到：\n"
+                                + "\n".join(
+                                    f"- “{quote[:120]}”"
+                                    for quote in misses[:5]
+                                )
+                            )
+                        if over_limit:
+                            parts.append(
+                                f"回答约 {len(answer)} 字，超过用户要求的 "
+                                f"{answer_limit} 字。请压缩到 {answer_limit} 字以内，"
+                                "保留判断和最关键的证据，不要新增内容。"
+                            )
+                        parts.append(
+                            "请重写回答：只保留工具能查到的原文；"
+                            "没有原文依据的引号改成转述或“我记得，待核”。"
+                            "不要新增未核对的事实。"
+                            "不要在回答里解释这次校对或重试过程，"
+                            "直接给读者最终回答。"
+                        )
                         messages.append(
                             {"role": "assistant", "content": answer}
                         )
                         messages.append(
-                            {
-                                "role": "user",
-                                "content": (
-                                    "以下引文没有在本地原文中找到：\n"
-                                    + "\n".join(
-                                        f"- “{quote[:120]}”"
-                                        for quote in misses[:5]
-                                    )
-                                    + "\n请重写回答：只保留工具能查到的原文；"
-                                    "找不到的引文去掉引号，改成转述或"
-                                    "“我记得，待核”。不要新增未核对的事实。"
-                                    "不要在回答里解释这次校对或重试过程，"
-                                    "直接给读者最终回答。"
-                                ),
-                            }
+                            {"role": "user", "content": "\n\n".join(parts)}
                         )
                         continue
                     if misses and "暂不作为原文引用" not in answer:
@@ -967,6 +1011,40 @@ class BookFriendAgent:
                 searches_since_read = 0
             elif searches:
                 searches_since_read += searches
+            reads_total += reads
+            if reads_total >= 3 and not read_nudged and not force_next:
+                read_nudged = True
+                log(
+                    event="tool_nudge",
+                    reason="reads_without_answer",
+                    reads=reads_total,
+                )
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": (
+                            f"你已经读了 {reads_total} 段原文。证据够就"
+                            "直接回答；不要再读同一章，缺什么就在回答里"
+                            "说没查到。"
+                        ),
+                    }
+                )
+            if reads_total >= 5 and not force_next:
+                force_next = True
+                log(
+                    event="tool_force",
+                    reason="read_budget",
+                    reads=reads_total,
+                )
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": (
+                            "本轮已经读了 5 段原文，不能再调用工具。"
+                            "请基于已读内容直接回答；不确定的地方明说。"
+                        ),
+                    }
+                )
             if searches_since_read >= 2 and not search_nudged and not force_next:
                 search_nudged = True
                 log(
@@ -1147,9 +1225,9 @@ class BookFriendAgent:
             self.book,
             self.provider,
             self.model,
-            max_steps=30,
-            max_tool_calls=24,
-            time_budget_s=300.0,
+            max_steps=8,
+            max_tool_calls=6,
+            time_budget_s=90.0,
             max_tokens=self.max_tokens,
             temperature=self.temperature,
             budget=self.budget,

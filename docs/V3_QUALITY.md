@@ -113,6 +113,11 @@ shows `quoted` as 引用 and other spans as 原文/查过.
   chars; the schema recommends 8–12 hits for broad keywords and `read_chapter`
   for exact quotations. This addresses the 27k-char search observations seen in
   a cold-session turn.
+- Spaced Chinese patterns are also tried as a contiguous phrase first. If the
+  phrase has ≤1/10 of the broad AND hits (and at least one hit), the phrase
+  result wins: “饶 你 性命” went from 3119 broad hits to 4 exact hits;
+  “郭靖 三次” from 3247 to 1. “帮主 传 黄蓉” stays broad because the phrase has
+  no hit. This turns an over-broad planning step into a targeted chapter hit.
 - `book_memory` no-match responses report the real card count and, for scene
   queries, the matched character's key chapters. Successful map reads say the
   cards are navigation only and must be verified by `read_chapter`.
@@ -139,6 +144,15 @@ shows `quoted` as 引用 and other spans as 原文/查过.
   only `book_memory` is exposed (`tool_mode=map_only`) and original-text
   verification retries are skipped. Disabling every tool made a map question
   hallucinate a long unrelated essay.
+- Explicit word limits (`1500 字内`, `600 字`, `两三句话`) are parsed; an answer
+  over 1.2x the limit triggers one retry that combines quote cleanup with
+  compression. The prompt treats the number as a hard cap. A 2845-token first
+  draft was rewritten to 1089 chars this way.
+- After 3 `read_chapter` calls the agent nudges “answer if you have enough”;
+  at 5 reads it removes tools and forces a final answer.
+- Research subagents are capped at 8 steps / 6 tools / 90s (was 30/24/300s) and
+  are removed from the tool list for requests of ≤400 characters. A compact
+  300-char question otherwise invoked research and hung past 80s.
 - `BOOKFRIEND_READ_MAX_CHARS` docs/default aligned at 60000.
 - `min_citations` counts `read_chapter` spans only; search hits are candidates,
   not citations.

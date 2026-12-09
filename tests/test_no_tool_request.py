@@ -1,6 +1,10 @@
 from __future__ import annotations
 
-from bookfriend.agent import _NO_TOOL_REQUEST_RE, _NO_ORIGINAL_RE
+from bookfriend.agent import (
+    _NO_ORIGINAL_RE,
+    _NO_TOOL_REQUEST_RE,
+    _requested_char_limit,
+)
 
 
 def test_no_tool_request_matches_full_disable_requests() -> None:
@@ -28,3 +32,11 @@ def test_no_original_request_is_detected() -> None:
         "不要读原文，只看卡片。",
     ):
         assert _NO_ORIGINAL_RE.search(text), text
+
+
+def test_requested_char_limit() -> None:
+    assert _requested_char_limit("控制在 600 字内") == 600
+    assert _requested_char_limit("回答 1500 字以内") == 1500
+    assert _requested_char_limit("用两三句话给判断") == 250
+    assert _requested_char_limit("只回答一句话") == 100
+    assert _requested_char_limit("第19章讲了什么") is None
