@@ -597,6 +597,7 @@ class BookFriendAgent:
             tool_mode = "all"
         tools_forbidden = tool_mode == "none"
         verification_tools = tool_mode == "all"
+        quote_mode = verification_tools and _wants_quote(question)
         if tool_mode == "none":
             active_tools: list[dict[str, Any]] = []
         elif tool_mode == "map_only":
@@ -605,6 +606,27 @@ class BookFriendAgent:
                 for schema in self.tool_schemas
                 if schema.get("function", {}).get("name") == "book_memory"
             ]
+        elif quote_mode:
+            # A quote request is a locate-and-read task, not a broad research
+            # task.  Keep the original-text tools and drop wiki/web/research
+            # planning surface so the model does not wander.
+            allowed_names = {
+                "list_chapters",
+                "search_text",
+                "read_chapter",
+            }
+            active_tools = [
+                schema
+                for schema in self.tool_schemas
+                if schema.get("function", {}).get("name")
+                in allowed_names
+            ]
+            messages[0]["content"] = (
+                str(messages[0]["content"])
+                + "\n\n[本轮任务：用户点名要原文]\n"
+                "先定位一次，读命中位置前后文；读到可引用的句子就回答。"
+                "不要为了找更漂亮的句子反复换关键词。"
+            )
         else:
             active_tools = self.tool_schemas
         if answer_limit is not None and answer_limit <= 400:
@@ -627,6 +649,7 @@ class BookFriendAgent:
             tool_limit=tool_limit,
             thinking=thinking or "default",
             tool_mode=tool_mode,
+            quote_mode=quote_mode,
             tools_forbidden=tools_forbidden,
             answer_limit=answer_limit,
         )
