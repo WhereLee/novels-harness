@@ -22,6 +22,7 @@ import type {
 
 type Props = {
   detail: BookDetail;
+  labMode: boolean;
   onBack: () => void;
 };
 
@@ -447,7 +448,7 @@ function CitationDrawer({
   );
 }
 
-export default function ChatView({ detail, onBack }: Props) {
+export default function ChatView({ detail, labMode, onBack }: Props) {
   const book = detail.book;
   const [sessions, setSessions] = useState<SessionMeta[]>([]);
   const [activeSession, setActiveSession] = useState<SessionMeta | null>(null);
@@ -1050,47 +1051,49 @@ export default function ChatView({ detail, onBack }: Props) {
               {book.author || "佚名"} · {book.chapter_count} 节
             </div>
           </div>
-          <div className="chat-header-right">
-            <span className="ready-dot" />
-            <span className="header-mode">
-              {profile?.confidence
-                ? `阅读档案 ${confidenceLabel(profile.confidence)}`
-                : "通用阅读模式"}
-            </span>
-            <button
-              type="button"
-              className="context-chip knowledge-chip"
-              title="查看 Wiki、阅读策略、探针和评测"
-              onClick={() => {
-                setKnowledgeOpen(true);
-                setContextOpen(false);
-              }}
-            >
-              <span className="context-chip-label">知识</span>
-              <strong>库</strong>
-            </button>
-            <button
-              type="button"
-              className={`context-chip ${contextOpen ? "is-open" : ""}`}
-              aria-expanded={contextOpen}
-              title="查看上下文预算和压缩"
-              onClick={() => {
-                setContextOpen((value) => !value);
-                setConfirmCompact(false);
-                setCompactNotice("");
-                setContextError("");
-              }}
-            >
-              <span className="context-chip-label">上下文</span>
-              <strong>
-                {contextInfo ? `${Math.round(contextPercent)}%` : "…"}
-              </strong>
-              <span className="context-track">
-                <span style={{ width: `${contextPercent}%` }} />
+          {labMode && (
+            <div className="chat-header-right">
+              <span className="ready-dot" />
+              <span className="header-mode">
+                {profile?.confidence
+                  ? `阅读档案 ${confidenceLabel(profile.confidence)}`
+                  : "通用阅读模式"}
               </span>
-            </button>
-          </div>
-          {contextOpen && (
+              <button
+                type="button"
+                className="context-chip knowledge-chip"
+                title="查看 Wiki、阅读策略、探针和评测"
+                onClick={() => {
+                  setKnowledgeOpen(true);
+                  setContextOpen(false);
+                }}
+              >
+                <span className="context-chip-label">知识</span>
+                <strong>库</strong>
+              </button>
+              <button
+                type="button"
+                className={`context-chip ${contextOpen ? "is-open" : ""}`}
+                aria-expanded={contextOpen}
+                title="查看上下文预算和压缩"
+                onClick={() => {
+                  setContextOpen((value) => !value);
+                  setConfirmCompact(false);
+                  setCompactNotice("");
+                  setContextError("");
+                }}
+              >
+                <span className="context-chip-label">上下文</span>
+                <strong>
+                  {contextInfo ? `${Math.round(contextPercent)}%` : "…"}
+                </strong>
+                <span className="context-track">
+                  <span style={{ width: `${contextPercent}%` }} />
+                </span>
+              </button>
+            </div>
+          )}
+          {labMode && contextOpen && (
             <section className="context-panel" aria-label="上下文预算">
               <div className="context-panel-head">
                 <div>
@@ -1382,7 +1385,7 @@ export default function ChatView({ detail, onBack }: Props) {
         />
       )}
 
-      {knowledgeOpen && (
+      {labMode && knowledgeOpen && (
         <KnowledgePanel
           bookId={book.id}
           onClose={() => setKnowledgeOpen(false)}

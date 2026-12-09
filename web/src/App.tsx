@@ -3,6 +3,7 @@ import { getBook, getHealth, listBooks, uploadBook } from "./api";
 import type { BookDetail, BookRecord, Health } from "./types";
 import ChatView from "./components/ChatView";
 import LibraryView from "./components/LibraryView";
+import { readSurfaceMode } from "./lib/surface";
 
 export default function App() {
   const [books, setBooks] = useState<BookRecord[]>([]);
@@ -10,6 +11,7 @@ export default function App() {
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [loadError, setLoadError] = useState("");
   const [health, setHealth] = useState<Health | null>(null);
+  const [surfaceMode] = useState(() => readSurfaceMode());
 
   const refreshBooks = useCallback(async () => {
     try {
@@ -76,6 +78,7 @@ export default function App() {
     return (
       <ChatView
         detail={activeBook}
+        labMode={surfaceMode === "lab"}
         onBack={() => {
           setActiveBook(null);
           void refreshBooks();
