@@ -523,6 +523,15 @@ class BookFriendAgent:
                 return
 
         answer_limit = _requested_char_limit(question)
+        quote_budget_s = max(
+            0.0,
+            float(
+                os.environ.get(
+                    "BOOKFRIEND_QUOTE_TIME_BUDGET_S",
+                    "90",
+                )
+            ),
+        )
         tool_step_timeout_s = max(
             0.0,
             float(
@@ -822,6 +831,18 @@ class BookFriendAgent:
             elapsed = time.monotonic() - started
             if elapsed >= self.time_budget_s:
                 force_next = True
+            if (
+                quote_mode
+                and quote_budget_s
+                and elapsed >= quote_budget_s
+                and not force_next
+            ):
+                force_next = True
+                log(
+                    event="quote_budget",
+                    elapsed_ms=int(elapsed * 1000),
+                    budget_s=quote_budget_s,
+                )
 
             if force_next:
                 if last_content:
