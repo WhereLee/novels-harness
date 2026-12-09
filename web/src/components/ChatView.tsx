@@ -1045,9 +1045,11 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
       }
     } finally {
       abortRef.current = null;
+      unansweredUserRef.current = null;
       setStreaming(false);
       clearLiveTurn();
       setStatus("");
+      window.requestAnimationFrame(() => inputRef.current?.focus());
     }
   };
 
