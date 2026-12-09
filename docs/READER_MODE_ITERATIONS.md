@@ -769,6 +769,19 @@ Measurements for the same 黄蓉 question varied:
   cannot correct this; map navigation quality is the limiting factor for this
   ambiguous question.
 
-This is now a content/map-quality issue, not a citation-provenance issue. Remaining reviewer suggestions are
+This is now a content/map-quality issue, not a citation-provenance issue.
+
+Additional guards:
+
+- `read_hint_override` rewrites a quote-mode `read_chapter(chapter, start=1)` to
+  the nearest search-hit window when it is far from the hit. The 87.4s run used
+  two overrides (chapter 8, lines 375–435) and produced a verified quoted
+  citation.
+- Tool traces now record `args_for_exec`, not the model’s original args, so
+  citation provenance matches the actual read range.
+- The chapter-summary prompt now requires naming a main character on first
+  appearance / identity reveal. Existing map rows are not backfilled; the
+  current `射雕` map summaries for chapters 7/8 still omit 黄蓉, which is why
+  `book_memory` cannot resolve “第一次出场” reliably. Remaining reviewer suggestions are
 structural (evidence envelope, forced factual tools, lab bundle, policy
 unification) rather than today-visible reader bugs.
