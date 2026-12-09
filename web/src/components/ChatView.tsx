@@ -70,16 +70,6 @@ function normalizeCitationText(text: string): string {
     .replace(/[“”‘’"'「」『』…]/g, "");
 }
 
-function isPlanningPreamble(text: string): boolean {
-  const head = text.replace(/\s+/g, " ").trim().slice(0, 160);
-  if (!head || head.length > 120) return false;
-  if (/^(让我先|先定位|先查|先看)/.test(head)) return true;
-  if (/^我先/.test(head) && /(?:查|读|定位|核对|翻|看看)/.test(head.slice(0, 60))) {
-    return true;
-  }
-  return /(?:我先|让我先).{0,30}(?:查|读|定位|核对)/.test(head);
-}
-
 function formatTokens(value?: number): string {
   if (typeof value !== "number" || Number.isNaN(value)) return "—";
   if (value >= 100_000) return `${Math.round(value / 1000)}K`;
@@ -572,6 +562,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
   const [cancelling, setCancelling] = useState(false);
   const [loadingSession, setLoadingSession] = useState(false);
   const [streamingText, setStreamingText] = useState("");
+  const [streamingNarration, setStreamingNarration] = useState("");
   const [streamingReasoning, setStreamingReasoning] = useState("");
   const [streamingProcess, setStreamingProcess] = useState<ProcessStep[]>([]);
   const [streamingElapsed, setStreamingElapsed] = useState(0);
@@ -599,6 +590,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const streamBufferRef = useRef("");
   const streamFrameRef = useRef<number | null>(null);
+  const streamingNarrationRef = useRef("");
   const reasoningBufferRef = useRef("");
   const reasoningFrameRef = useRef<number | null>(null);
   const streamingProcessRef = useRef<ProcessStep[]>([]);
@@ -658,9 +650,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
             role: "assistant",
             content:
               turn.status === "cancelled"
-                ? turn.answer &&
-                  turn.answer !== "（已停止）" &&
-                  !isPlanningPreamble(turn.answer)
+                ? turn.answer && turn.answer !== "（已停止）"
                   ? turn.answer
                   : "（已停止）"
                 : turn.answer,
@@ -808,6 +798,21 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
     setStreamingText("");
   };
 
+  const commitNarration = () => {
+    const text = streamingTextRef.current.trim();
+    if (!text) return;
+    const prior = streamingNarrationRef.current.trim();
+    const next = prior ? `${prior}\n\n${text}` : text;
+    streamingNarrationRef.current = next;
+    setStreamingNarration(next);
+    clearStreamText();
+  };
+
+  const clearNarration = () => {
+    streamingNarrationRef.current = "";
+    setStreamingNarration("");
+  };
+
   const appendReasoning = (text: string) => {
     reasoningBufferRef.current += text;
     streamingReasoningRef.current = reasoningBufferRef.current;
@@ -849,16 +854,19 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
 
   const clearLiveTurn = () => {
     clearStreamText();
+    clearNarration();
     clearReasoning();
     clearProcess();
     setStreamingElapsed(0);
   };
 
   const freezeLiveTurn = (state: "failed" | "cancelled") => {
+    const narration = streamingNarrationRef.current.trim();
     const text = streamingTextRef.current.trim();
+    const combined = [narration, text].filter(Boolean).join("\n\n");
     const reasoning = streamingReasoningRef.current;
     const process = [...streamingProcessRef.current];
-    if (!text && !reasoning.trim() && !process.length) return;
+    if (!combined && !reasoning.trim() && !process.length) return;
     setMessages((current) => [
       ...current,
       {
@@ -866,10 +874,10 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
         role: "assistant",
         content:
           state === "cancelled"
-            ? text && !isPlanningPreamble(text)
-              ? `${text}\n\n（已停止，未完成）`
+            ? combined
+              ? `${combined}\n\n（已停止，未完成）`
               : "（已停止）"
-            : text || "（这次没有答完）",
+            : combined || "（这次没有答完）",
         process,
         reasoning,
         status: state,
@@ -972,6 +980,8 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
           setStatus(event.data.message);
         } else if (event.kind === "delta") {
           appendStreamText(event.data.text);
+        } else if (event.kind === "narration_commit") {
+          commitNarration();
         } else if (event.kind === "delta_reset") {
           clearStreamText();
         } else if (event.kind === "reasoning") {
@@ -1504,6 +1514,11 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
                   compact={!labMode}
                   elapsedMs={streamingElapsed}
                 />
+                {streamingNarration && (
+                  <div className="assistant-text narration-text">
+                    <RichText text={streamingNarration} />
+                  </div>
+                )}
                 {streamingText && (
                   <div className="assistant-text">
                     <RichText text={streamingText} />

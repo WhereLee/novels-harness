@@ -1030,3 +1030,41 @@ Remaining:
   quoted text, but this needs more samples.
 - Cross-run stance can still vary if the search path differs; the current
   sample is stable.
+
+## Round 2 — interleaved narration
+
+The reader asked why the agent no longer says something, calls a tool, says
+more, and keeps going.  The old server cleared streamed prose as soon as a tool
+committed, and the prompt forbade reader-facing text before tools.
+
+Fixes:
+
+- Prompt now allows one short natural sentence before a tool call
+  (“我先翻一下第38章”) and forbids internal planning/drafts.
+- Server emits `narration_commit` when a tool-call response carried streamed
+  prose; the frontend moves it to a muted live narration block instead of
+  deleting it.
+- A retry `delta_reset` clears only the current answer draft, not narration.
+- The agent accumulates narration and prepends it to the final answer, so the
+  words survive completion and refresh.
+- A planning-only guard retries once when the final content is only
+  “再读/确认一下”; a repeat becomes a failed turn instead of a fake answer.
+- Removed `_looks_like_planning` / `isPlanningPreamble` filtering so narration
+  is persisted and shown after cancel/refresh.
+
+Evidence:
+
+- Browser run G: 48.7s, 4 LLM, 4 tools, 667 chars, 3 quoted, 1 narration.
+  Live log: “我先翻翻郭靖母亲李萍…” first appeared as a draft, then moved to
+  the muted narration block, then the final answer streamed below it.  Final
+  message kept both; no console errors.
+- SSE run H with a quote retry: 67.1s, 4 LLM, 3 tools, 965 chars, 1 narration,
+  1 quoted.  Narration stayed through the retry; final answer complete.
+- A run that ended with “再读这章末尾，确认李萍最后的选择。” exposed the
+  planning-only failure; the guard now retries that shape.
+
+Remaining:
+
+- Narration adds 10–20s and can repeat obvious steps.
+- Explicit word limits include narration; decide whether to exempt it.
+- A cancel before the first narration still shows only “（已停止）”.

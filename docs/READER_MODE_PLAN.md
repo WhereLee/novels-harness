@@ -40,8 +40,12 @@ engine, hide the lab.
 - [x] Journal entries/digest are filtered by corpus fingerprint.
 - [x] Session/Journal readers tolerate invalid UTF-8.
 - [x] Canonical reader question “你觉得对郭靖影响最大的是谁” passes: final
-  smoke 35.3s, 3 LLM calls, 3 tools, 2 quoted citations, no stream/final stance
-  flip, no console errors. Full run table: `docs/CANONICAL_READER_TEST.md`.
+  narration smoke 48.7s, 4 LLM calls, 4 tools, 3 quoted citations, no
+  stream/final stance flip, no console errors. Full run table:
+  `docs/CANONICAL_READER_TEST.md`.
+- [x] Interleaved narration: a short natural sentence before tools stays visible
+  in a muted live block, survives retries and completion, and is included in the
+  final message; a planning-only ending is retried instead of accepted.
 - [x] Tool-phase timeout only fires before a step's first content delta; forced
   rewrites show `重新整理回答`; retries preserve the judgment and cannot
   silently switch people.

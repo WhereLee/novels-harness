@@ -738,12 +738,14 @@ class BookFriendAgent:
             answer_limit=answer_limit,
         )
         last_content = ""
+        narration_parts: list[str] = []
         force_next = False
         refusal_retries = 0
         quote_retry = False
         source_retry = False
         raw_tool_retry = False
         half_retry = False
+        planning_retry = False
         searches_since_read = 0
         search_nudged = False
         reads_total = 0
@@ -751,6 +753,19 @@ class BookFriendAgent:
         timeout_retries = 0
 
         def finish(answer: str, status: str, error: str = "") -> QuestionResult:
+            # A tool-using turn may narrate between calls.  Keep those short
+            # reader-facing lines, but do not duplicate them when the final
+            # answer already repeats the same lead-in.
+            if narration_parts:
+                final_text = answer.strip()
+                pieces = [
+                    part
+                    for part in narration_parts
+                    if part and part not in final_text
+                ]
+                if final_text:
+                    pieces.append(final_text)
+                answer = "\n\n".join(pieces)
             self.last_usage = usage.as_dict()
             result = self._finalize(
                 question,
@@ -1110,6 +1125,15 @@ class BookFriendAgent:
                 )
             usage.add(response)
             self.last_usage = usage.as_dict()
+            if response.tool_calls and response.content.strip():
+                narration = response.content.strip()
+                if not narration_parts or narration_parts[-1] != narration:
+                    narration_parts.append(narration)
+                    log(
+                        event="narration",
+                        chars=len(narration),
+                        preview=narration[:120],
+                    )
             if not response.tool_calls and response.content.strip():
                 last_content = response.content.strip()
 
@@ -1168,6 +1192,30 @@ class BookFriendAgent:
                                     "“接受一半”这类笼统说法。直接说"
                                     "具体哪一点你接受、哪一点不接受，"
                                     "再重写回答。"
+                                ),
+                            }
+                        )
+                        continue
+                    if self._is_planning_only(answer):
+                        if planning_retry:
+                            return finish(
+                                "",
+                                "failed",
+                                "模型只给出了下一步计划，没有回答",
+                            )
+                        planning_retry = True
+                        last_content = ""
+                        log(event="planning_retry")
+                        messages.append(
+                            {"role": "assistant", "content": answer}
+                        )
+                        messages.append(
+                            {
+                                "role": "user",
+                                "content": (
+                                    "不要只描述下一步要查什么。证据够了就"
+                                    "直接给读者判断和依据；不够就现在调用"
+                                    "工具，不要用一句计划话结束。"
                                 ),
                             }
                         )
@@ -2400,6 +2448,31 @@ class BookFriendAgent:
     @staticmethod
     def _has_half_phrase(answer: str) -> bool:
         return bool(_HALF_PHRASE_RE.search(answer))
+
+    @staticmethod
+    def _is_planning_only(answer: str) -> bool:
+        """True for a short "let me read/search next" non-answer.
+
+        Interleaved narration is allowed before tools, but a turn must not end
+        with only a plan.  Keep this strict: a short judgment or a sentence
+        with an actual conclusion is not planning.
+        """
+
+        head = " ".join(answer.split())
+        if not head or len(head) > 80:
+            return False
+        if re.search(
+            r"(?:是|应该是|我觉得|我认为|判断|因为|所以|不是|而是)",
+            head,
+        ):
+            return False
+        return bool(
+            re.search(
+                r"(?:再|先|让我|我)?(?:读|查|看|翻|确认|核对|定位)"
+                r"(?:一下|一遍|这|那|第|章|页|原文|末尾|开头)?",
+                head,
+            )
+        )
 
     @classmethod
     def extract_quote_candidates(cls, answer: str) -> list[str]:

@@ -37,6 +37,9 @@ Required:
    “我接受一半”式和稀泥.
 6. **Natural ending.** A follow-up question or a conversational hook is welcome,
    but not mandatory; it must not be a generic “你想聊哪一面”.
+7. **Interleaved narration.** A short natural sentence before a tool call
+   (“我先翻一下第38章”) is welcome and must stay visible. It is not internal
+   planning, and it must never replace the final answer.
 
 ## Metrics to record
 
@@ -109,14 +112,54 @@ the per-step timeout polish.
   errors.
 - Status log: `在翻书` -> `接着看` -> answer. No stream/final stance flip.
 
+### Interleaved narration (new)
+
+The reader asked for the agent to say something, call a tool, say more, and
+keep going.  The old server cleared streamed prose as soon as a tool committed,
+and the prompt forbade reader-facing text before tools, so that behavior was
+lost.  It is now restored:
+
+- The prompt allows one short, natural sentence before a tool call.
+- The server sends `narration_commit` when a tool-call response carried prose;
+  the frontend moves that prose into a muted live narration block instead of
+  deleting it.
+- A retry (`delta_reset`) clears only the current answer draft, not the
+  narration.
+- The agent accumulates narration and prepends it to the final answer, so the
+  words do not disappear on completion or refresh.
+- A planning-only guard retries once if the model tries to end with
+  “我再读一下/我确认一下” instead of an answer.
+
+Browser evidence:
+
+- **Run G**: 48.7s, 4 LLM calls, 4 tools, 667 chars, 3 quoted citations,
+  1 narration (`我先翻翻郭靖母亲李萍和师父洪七公的关键场景…`).
+  Live log showed the sentence first as a draft, then moved to the muted
+  narration block, then the final answer streamed below it.  Final message kept
+  both.  No console errors.
+- **Run H** (SSE probe, quote retry): 67.1s, 4 LLM calls, 3 tools, 965 chars,
+  1 narration, 1 quoted citation.  The retry cleared the answer draft but the
+  narration stayed visible, and the final answer was complete.
+- A separate run exposed the failure this guard fixes: the model ended after
+  “再读这章末尾，确认李萍最后的选择。” and the turn contained no answer.
+  The planning-only guard now retries that shape; a repeat is reported as a
+  failed turn instead of a fake answer.
+
 ### Stability and remaining risks
 
-- The last five runs all chose 李萍; the earlier two runs (before the timeout
-  and stance-preservation fixes) chose 洪七公+黄蓉 and 江南七怪.  The stance is
-  now stable across independent sessions in this sample.
+- Runs B–H all chose 李萍; the earlier two runs (before the timeout and
+  stance-preservation fixes) chose 洪七公+黄蓉 and 江南七怪.  The stance is now
+  stable across independent sessions in this sample.
 - Run D shows a retry can still add a new quote and cost 20–25s.  The retry
   prompt now forbids introducing new quoted text, and unverified quotes are
   converted to plain text with an inline `（这句我没在原文里核到）` caveat.
+- Interleaved narration adds time and can repeat the obvious (“我先翻一下第38章”).
+  Runs G/H were 48.7s/67.1s, still inside 90s but slower than the clean 30–35s
+  runs.  The prompt asks for one short sentence, not a paragraph.
+- For an explicit word limit, narration is still part of the final text.  A
+  future pass should decide whether to exclude it or count it.
+- A cancel before the first narration is committed still shows only
+  “（已停止）”; a cancel after a narration keeps the narrated lines.
 - The 45s step budget is now per-step and is disabled only after that step
   starts producing reader-facing content.  A provider call that hangs after
   the first delta still has no hard deadline; this remains a provider-layer

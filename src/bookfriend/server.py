@@ -4,7 +4,6 @@ import asyncio
 import json
 import os
 import queue
-import re
 import threading
 import time
 import uuid
@@ -806,22 +805,6 @@ def _journal_anchors(
         return {}
 
 
-def _looks_like_planning(text: str) -> bool:
-    head = " ".join(str(text or "").split())[:160]
-    if not head or len(head) > 120:
-        return False
-    if head.startswith(("让我先", "先定位", "先查", "先看")):
-        return True
-    if head.startswith("我先") and re.search(
-        r"(?:查|读|定位|核对|翻|看看)",
-        head[:60],
-    ):
-        return True
-    return bool(
-        re.search(r"(?:我先|让我先).{0,30}(?:查|读|定位|核对)", head)
-    )
-
-
 def _status_message(event: dict[str, Any]) -> str:
     kind = event.get("event")
     if kind == "llm_start":
@@ -1482,12 +1465,7 @@ def get_session(session_id: str) -> dict[str, Any]:
         "turns": [
             {
                 "question": turn.get("question", ""),
-                "answer": (
-                    "（已停止）"
-                    if turn.get("status") == "cancelled"
-                    and _looks_like_planning(turn.get("answer", ""))
-                    else turn.get("answer", "")
-                ),
+                "answer": turn.get("answer", ""),
                 "status": turn.get("status", ""),
                 "error": turn.get("error", ""),
                 "elapsed_ms": turn.get("elapsed_ms", 0),
@@ -1744,10 +1722,14 @@ def send_message(
 
     def sink(event: dict[str, Any]) -> None:
         nonlocal delta_seen
-        # A model may stream a preamble before deciding to call a tool or
-        # before a length/quote retry.  That prose is provisional; clear it
-        # when the next LLM turn starts.  The final answer streams in the last
-        # LLM turn and is never reset after that.
+        # Content that accompanies a tool call is reader-facing narration.
+        # Keep it and let the next turn append to the same message.  A turn
+        # that starts after a no-tool answer is a retry/rewrite, not a tool
+        # continuation, so its provisional draft is still cleared below.
+        if event.get("event") == "llm_end" and event.get("tool_calls"):
+            if delta_seen:
+                events.put(("narration_commit", None))
+            delta_seen = False
         if event.get("event") == "llm_start" and delta_seen:
             events.put(("delta_reset", None))
             events.put(("status", {"event": "rewrite"}))
@@ -1766,15 +1748,6 @@ def send_message(
         else:
             process_snapshot.append(step)
         events.put(("process", step))
-        # Clear a planning preamble as soon as the model commits to a tool,
-        # without waiting for the next LLM turn.  This also covers a turn that
-        # is cancelled during tool execution.
-        if (
-            step.get("kind") == "thinking"
-            and step.get("status") == "done"
-            and str(step.get("detail", "")).startswith("要查：")
-        ):
-            events.put(("delta_reset", None))
 
     def on_delta(text: str) -> None:
         nonlocal delta_seen
@@ -1848,17 +1821,11 @@ def send_message(
             if cancel_event.is_set():
                 result.status = "cancelled"
                 result.error = result.error or "用户停止"
-                # Keep a substantive partial answer, but never persist a
-                # planning preamble as if it were the reader-facing response.
+                # Keep whatever the reader already saw, including a
+                # between-tools narration, but mark the turn as unfinished.
                 partial = str(result.answer or "").strip()
-                if (
-                    partial
-                    and partial != "（已停止）"
-                    and not _looks_like_planning(partial)
-                ):
-                    result.answer = (
-                        partial + "\n\n（已停止，未完成）"
-                    )
+                if partial and partial != "（已停止）":
+                    result.answer = partial + "\n\n（已停止，未完成）"
                 else:
                     result.answer = "（已停止）"
                     result.citations = []
@@ -1999,6 +1966,8 @@ def send_message(
                     )
             elif kind == "delta":
                 yield _sse("delta", {"text": str(data)})
+            elif kind == "narration_commit":
+                yield _sse("narration_commit", {})
             elif kind == "delta_reset":
                 yield _sse("delta_reset", {})
             elif kind == "reasoning":
