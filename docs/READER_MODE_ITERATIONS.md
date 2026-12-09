@@ -910,6 +910,61 @@ Fixes:
 Remaining map risk: the current 射雕 map still has no `郭靖`/`黄蓉` entity and
 its chapter 7/8 summaries omit 黄蓉, so “first appearance” questions can remain
 slow or pick a later scene even with correct citations. This is data coverage,
-not a citation bug. Remaining reviewer suggestions are
+not a citation bug.
+
+### Round 2 reviews #8–#10 — final edge cases
+
+Review 8:
+
+- The quote-budget early return skipped local quote/length checks.
+- 8–11 character quotes were ignored by the main `min_len=12` checks and could
+  trigger a false “no quote” retry.
+- `read_hint_override` could rewrite an explicit “chapter opening” read.
+
+Fixes:
+
+- Budget exhaustion now still marks unverified quotes, appends the honest
+  “no original sentence” note, and adds an overage note; it only skips the extra
+  LLM retry.
+- Main final-answer quote detection uses `min_len=8`; `_unverified_quotes` now
+  checks short quotes with a citation cue.
+- `read_hint_override` skips questions asking for 开头/章首/第一段/开篇.
+
+Review 9:
+
+- The active reader session could disappear from the sidebar when
+  `answered_count=0`.
+- Reloaded `error` turns were not recognized as failed and had no retry entry.
+- The focus restore could steal focus from an open citation drawer.
+
+Fixes:
+
+- The active session is always included in the reader sidebar.
+- `loadSession` includes `error` status in failure styling and restores an
+  error banner/retry action for a trailing error turn.
+- Focus restore is skipped while `.drawer-layer` exists.
+
+Review 10 (docs):
+
+- README described verifier and two-kind citations as current, but the Web path
+  does not wire verifier/claim check and reader shows only quoted citations.
+- Reader plan status contradicted its own checked browser-acceptance item.
+
+Fixes:
+
+- README now labels verifier/claim check as experimental/not wired, and
+  describes reader-quoted vs lab-audit citations.
+- Reader plan status now states exactly what passed and what remains (real
+  replacement, map coverage).
+
+Final browser checks:
+
+- Session switch: active row changes, composer re-enabled, no console errors.
+- Normal turn: answer `黄蓉`, textarea refocused, no console errors.
+- Cancel: `（已停止）` + continue entry, no console errors.
+- Lab lazy chunk still loads on demand; reader bundle ~261KB, lab chunk ~9KB.
+
+At this point all 10 Round 2 review passes have returned and their actionable
+findings have been addressed or explicitly deferred. Remaining reviewer suggestions are
 structural (evidence envelope, forced factual tools, lab bundle, policy
 unification) rather than today-visible reader bugs.
