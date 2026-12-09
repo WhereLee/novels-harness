@@ -890,6 +890,26 @@ Standalone checks:
   (`session_records` / `journal_entries` scripts).
 - `JournalStore.digest(corpus_fingerprint="new")` returned only the new entry.
 - `_wants_quote` cases: analysis “原文说…” false; “原文里怎么说/贴一下那段原文”
-  true; “引用+解释” not treated as quote-only. Remaining reviewer suggestions are
+  true; “引用+解释” not treated as quote-only.
+
+### Round 2 review 7 — navigation and event races
+
+Fixes:
+
+- Turn cancel/done events are now installed under `_turn_state_lock`, and the
+  worker only removes its own token; the two-event installation window is
+  closed.
+- Journal backfill now applies the same cancelled/error rules as live append:
+  no citations, `（已停止）` for cancelled, empty excerpt for error.
+- `BookMap` query matches a character/scene name embedded in a natural-language
+  query (`instr(query, name) > 0`), not only `name LIKE %query%`.
+- Character ordering puts unknown `first_chapter=0` after known chapters;
+  scene chapter lists are sorted and scenes are ordered by earliest chapter.
+- Quote-mode hint warns that `first_chapter=0/空` is not authoritative.
+
+Remaining map risk: the current 射雕 map still has no `郭靖`/`黄蓉` entity and
+its chapter 7/8 summaries omit 黄蓉, so “first appearance” questions can remain
+slow or pick a later scene even with correct citations. This is data coverage,
+not a citation bug. Remaining reviewer suggestions are
 structural (evidence envelope, forced factual tools, lab bundle, policy
 unification) rather than today-visible reader bugs.
