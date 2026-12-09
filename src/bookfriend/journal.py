@@ -365,7 +365,7 @@ class JournalStore:
         for entry in self.entries(session_id=session_id):
             if entry.status in ("cancelled", "error"):
                 continue
-            if corpus_fingerprint is not None:
+            if corpus_fingerprint:
                 entry_fingerprint = (
                     entry.corpus_fingerprint or fallback_fingerprint or ""
                 )

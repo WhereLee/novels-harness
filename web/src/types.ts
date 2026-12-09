@@ -243,6 +243,7 @@ export type ChatMessage = {
   error?: boolean;
   staleCorpus?: boolean;
   toolCalls?: number;
+  observedSpans?: number;
   process?: ProcessStep[];
   reasoning?: string;
   elapsedMs?: number;
@@ -257,6 +258,7 @@ export type DonePayload = {
   usage: Record<string, number>;
   ask: Ask | null;
   citations: Citation[];
+  observed_spans?: number;
   process?: ProcessStep[];
   reasoning?: string;
   timings?: Record<string, number>;

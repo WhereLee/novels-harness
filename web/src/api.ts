@@ -81,6 +81,7 @@ export type SessionDetail = {
     elapsed_ms?: number;
     ask: SessionMeta["pending_ask"];
     citations: Citation[];
+    observed_spans?: number;
     stale_corpus?: boolean;
     reasoning?: string;
     process?: ProcessStep[];

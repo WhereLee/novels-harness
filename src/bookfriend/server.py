@@ -549,7 +549,7 @@ def _is_current_turn(
     corpus_fingerprint: str | None,
     fallback_fingerprint: str,
 ) -> bool:
-    if corpus_fingerprint is None:
+    if not corpus_fingerprint:
         return True
     turn_fingerprint = str(
         turn.get("corpus_fingerprint") or fallback_fingerprint or ""
@@ -1452,6 +1452,7 @@ def get_session(session_id: str) -> dict[str, Any]:
                 "timings": turn.get("timings", {}),
                 "protocol": turn.get("protocol", ""),
                 "usage": turn.get("usage", {}),
+                "observed_spans": turn.get("observed_spans", 0),
                 "stale_corpus": _turn_is_stale(record, turn, meta),
                 "citations": _turn_citations(record, turn, meta),
             }
@@ -1782,7 +1783,7 @@ def send_message(
                 meta.answered_count = _answered_count(store)
                 if meta.title == "新对话" and text:
                     meta.title = " ".join(text.split())[:28]
-                meta.pending_ask = result.ask or meta.pending_ask
+                meta.pending_ask = None
                 manager.save(meta)
                 events.put(
                     (
@@ -1911,6 +1912,7 @@ def send_message(
                         "usage": result.usage,
                         "ask": result.ask,
                         "citations": _citations(record, result),
+                        "observed_spans": result.observed_spans,
                         "process": result.process,
                         "reasoning": result.reasoning,
                         "timings": result.timings,

@@ -51,6 +51,7 @@ class SessionStore:
             "usage": result.usage,
             "tool_trace": result.tool_trace,
             "citations": result.citations,
+            "observed_spans": result.observed_spans,
             "corpus_fingerprint": corpus_fingerprint,
             "trace": result.trace,
             "state": state or {},
@@ -116,7 +117,7 @@ class SessionStore:
         fallback_fingerprint: str = "",
     ) -> list[dict[str, Any]]:
         def is_current(record: dict[str, Any]) -> bool:
-            if corpus_fingerprint is None:
+            if not corpus_fingerprint:
                 return True
             turn_fingerprint = str(
                 record.get("corpus_fingerprint") or fallback_fingerprint or ""

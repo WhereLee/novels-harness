@@ -313,7 +313,7 @@ const MessageRow = memo(function MessageRow({
           )}
         {readerMode &&
           !interrupted &&
-          message.toolCalls === 0 &&
+          message.observedSpans === 0 &&
           message.content.trim() && (
             <span className="citation-note">本轮未查原文</span>
           )}
@@ -613,6 +613,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
               typeof turn.usage?.tool_calls === "number"
                 ? turn.usage.tool_calls
                 : undefined,
+            observedSpans: turn.observed_spans,
             status: turn.status,
             process: turn.process,
             reasoning: turn.reasoning,
@@ -921,6 +922,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
                   typeof data.usage?.tool_calls === "number"
                     ? data.usage.tool_calls
                     : undefined,
+                observedSpans: data.observed_spans,
                 status: data.status,
                 process: data.process,
                 reasoning: data.reasoning,
@@ -968,9 +970,6 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
       if (exc instanceof DOMException && exc.name === "AbortError") {
         freezeLiveTurn("cancelled");
         const turn = activeTurnRef.current;
-        if (turn?.fromAsk && turn.askBefore) {
-          setPendingAsk(turn.askBefore);
-        }
         if (turn) setStoppedText(turn.text);
       } else {
         freezeLiveTurn("failed");
@@ -992,29 +991,16 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
   const stop = () => {
     const turn = activeTurnRef.current;
     freezeLiveTurn("cancelled");
-    if (turn?.fromAsk && turn.askBefore) {
-      setPendingAsk(turn.askBefore);
-    }
     if (turn) setStoppedText(turn.text);
     if (activeSession && turn) {
       const sessionId = activeSession.id;
-      const title = turn?.text.trim().replace(/\s+/g, " ").slice(0, 28);
       void cancelSession(sessionId)
-        .then(() => {
-          setSessions((current) =>
-            current.map((session) =>
-              session.id === sessionId
-                ? {
-                    ...session,
-                    message_count: session.message_count + 1,
-                    title:
-                      session.title === "新对话" && title
-                        ? title
-                        : session.title,
-                  }
-                : session,
-            ),
-          );
+        .then(async () => {
+          try {
+            setSessions(await listSessions(book.id));
+          } catch {
+            // Keep the current list; the conversation state is already local.
+          }
         })
         .catch((exc) => {
           setError(

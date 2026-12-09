@@ -210,6 +210,7 @@ class QuestionResult:
     process: list[dict[str, Any]] = field(default_factory=list)
     timings: dict[str, int] = field(default_factory=dict)
     protocol: str = ""
+    observed_spans: int = 0
 
 
 class BookFriendAgent:
@@ -1798,6 +1799,7 @@ class BookFriendAgent:
                     }
                 )
         result = self._result(question, answer, status, started, usage, trace, error)
+        result.observed_spans = len(observed_spans)
         if answer and observed_spans:
             marked = mark_quoted(
                 observed_spans,
