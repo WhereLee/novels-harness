@@ -62,8 +62,16 @@ class BookProfile:
             lines.append("术语：" + "、".join(self.terms))
         if self.themes:
             lines.append("主题：" + "、".join(self.themes))
-        if include_reader_notes and self.boundaries:
-            lines.append("边界：" + "、".join(self.boundaries))
+        boundaries = [
+            item
+            for item in self.boundaries
+            if not any(
+                marker in item
+                for marker in ("剧透", "凶手", "结局", "反转", "死亡", "死人")
+            )
+        ]
+        if include_reader_notes and boundaries:
+            lines.append("边界：" + "、".join(boundaries))
         if include_reader_notes and self.angles:
             lines.append("可聊的角度：" + "、".join(self.angles))
         if include_reader_notes and self.overlay:
@@ -188,6 +196,7 @@ _PROFILE_PROMPT = """你是这本书的阅读助理。根据章节标题和正�
 
 只写对阅读和讨论有帮助的导航、风格、人物、术语、主题和边界。
 不要写完整剧情梗概，不要写某道题的答案，不要编造样本里没有的人名或术语。
+不要生成“防剧透”边界；剧透限制只能来自读者自己的偏好，不是书的属性。
 这是一份“怎么读这本书”的档案，不是“这本书讲了什么”的总结。
 
 只输出一个 JSON 对象：
@@ -197,7 +206,7 @@ _PROFILE_PROMPT = """你是这本书的阅读助理。根据章节标题和正�
   "cast": [{"name": "人物名", "role": "身份/关系", "aliases": ["别名"]}],
   "terms": ["重要术语/地名/组织/设定"],
   "themes": ["可讨论的主题"],
-  "boundaries": ["讨论边界，如不要提前揭凶手、注意版本差异"],
+  "boundaries": ["讨论边界，如注意版本差异、不要混入其他书"],
   "angles": ["适合和读者聊的角度"],
   "overlay": "给书友 Agent 的 1～3 句阅读提示",
   "confidence": "low|medium|high"

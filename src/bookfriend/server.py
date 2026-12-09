@@ -23,6 +23,7 @@ from novel_harness.config import (
     PROJECT_ROOT,
     get_model,
     get_provider_config,
+    load_env,
 )
 from novel_harness.llm import make_client
 from .agent import BookFriendAgent, QuestionResult
@@ -61,6 +62,8 @@ from .reader import (
 from .sessions import SessionManager, SessionMeta
 from .state import chat_state
 from .usage import Usage
+
+load_env()
 
 MODEL_ALIAS = os.environ.get("BOOKFRIEND_MODEL", "mimo-flash")
 LIBRARY_ROOT = Path(

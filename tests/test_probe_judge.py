@@ -82,6 +82,16 @@ def test_judge_reports_failure_from_json() -> None:
     assert usage["llm_calls"] == 1
 
 
+def test_judge_treats_string_false_as_false() -> None:
+    client = FakeJudgeClient('{"passed": "false", "reason": "不合格"}')
+    passed, _, _ = ProbeJudge(client).judge(
+        make_probe({"judge": "必须给出结论"}),
+        "回答",
+    )
+
+    assert passed is False
+
+
 def test_judge_accepts_fenced_json() -> None:
     client = FakeJudgeClient('```json\n{"passed": true, "reason": "ok"}\n```')
     passed, reason, _ = ProbeJudge(client).judge(

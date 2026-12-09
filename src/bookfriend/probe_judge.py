@@ -80,7 +80,15 @@ class ProbeJudge:
         }
         try:
             data = _parse_json(response.content)
-            passed = bool(data.get("passed"))
+            raw = data.get("passed")
+            if isinstance(raw, bool):
+                passed = raw
+            else:
+                passed = str(raw or "").strip().lower() in (
+                    "true",
+                    "1",
+                    "yes",
+                )
             reason = str(data.get("reason") or "")[:300]
             return passed, reason, usage
         except (ValueError, json.JSONDecodeError) as exc:

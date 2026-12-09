@@ -76,7 +76,7 @@ def test_build_profile_parses_agent_json(tmp_path: Path) -> None:
     assert profile.cast[0]["name"] == "张三"
     assert profile.confidence == "medium"
     assert profile.boundaries == ["不要提前揭凶手"]
-    assert "不要提前揭凶手" in profile.summary()
+    assert "不要提前揭凶手" not in profile.summary()
     assert "射雕" not in profile.summary()
 
 

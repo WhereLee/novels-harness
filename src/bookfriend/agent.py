@@ -820,7 +820,7 @@ class BookFriendAgent:
                 )
             usage.add(response)
             self.last_usage = usage.as_dict()
-            if response.content.strip():
+            if not response.tool_calls and response.content.strip():
                 last_content = response.content.strip()
 
             if cancel_check is not None and cancel_check():
@@ -998,9 +998,6 @@ class BookFriendAgent:
                     }
                 )
                 continue
-
-            if response.content.strip():
-                last_content = response.content.strip()
 
             messages.append(
                 {
