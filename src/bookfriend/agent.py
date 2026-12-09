@@ -2449,7 +2449,7 @@ class BookFriendAgent:
         ]
         if not quotes:
             return ""
-        quote = quotes[0]
+        quote = min(quotes, key=len)
         normalized = self._normalize_quote(quote)
         title = ""
         for span in observed_spans:
