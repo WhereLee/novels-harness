@@ -231,6 +231,16 @@ The app remains healthy after the cap/gating changes; long multi-hop is the
 remaining stress case, but now bounded by 12 tools / 180s and streamed length
 cuts.
 
+Final long stress run (1500-char 三次饶命, research off, hard caps):
+
+- 143.3s, 6 LLM calls, 8 tools, 63.6k prompt / 4.4k completion, 931-char answer;
+- search gate fired after the two searches in step 2; reads followed; read
+  nudge fired at 4 reads; no research;
+- final draft 1240 tokens / 48s, quote retry 1224 tokens / 28s, final answer
+  931 chars (under 1500), correct three instances with original passages;
+- the 180s cap was not reached. This is quality-preserving but still the most
+  expensive shape; simple/compact questions are 3–50s.
+
 ## Next iterations
 
 - Re-run the long multi-hop question with research off and the streaming cut;
