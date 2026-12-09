@@ -106,3 +106,14 @@ Run: `python -m pytest -q` and `cd web && npm run build`.
 
 Current result: 314 Python tests pass; production web build passes.
 
+## Resume notes
+
+- Branch: `feat/v3-quality`.
+- Checkpoints: `adfe127` (legacy CLI/evidence), `b4a81ea` (caches/ingestion),
+  `9ef26be` (polish/docs).
+- Product entry point: `bookfriend` / `python -m bookfriend`.
+- Do not reintroduce `bookfriend/cli.py` benchmark/chat commands or
+  `data/book_memory`; those paths were deliberately removed.
+- Remaining product decisions: profile/prior scope (currently book-level),
+  corpus replacement flow, autonomous flywheel, optional character/scene cards.
+
