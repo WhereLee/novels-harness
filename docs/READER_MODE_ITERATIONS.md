@@ -269,6 +269,17 @@ Browser evidence:
   `corpus_fingerprint` to `stale-test`, reloaded the reader session -> the
   answer showed “这条回答基于旧正文，替换后仅作历史保留。” and its citations
   were hidden. Restored the original log afterwards.
+- **Value question**: “评价一下黄药师，先给判断，100字内。” -> 33.1s,
+  3 LLM / 1 tool, 150 chars. It used two short quotes (“性子本爱迁怒旁人”,
+  “目中无人，不屑分辩”) but the old reader rule treated them as no quote
+  because citation anchoring required 12+ chars. Added a citation-only 8-char
+  floor: `extract_quoted_texts(..., min_len=8)` now anchors short exact phrases
+  for the drawer, while the explicit “give me a full original sentence” guard
+  still requires 12+ chars.
+- **Value question, second run**: 8.5s, 1 LLM, 0 tools, 82 chars, 0 citations.
+  It gave a stance without evidence lookup. This is acceptable for a pure value
+  layer, but a specific claim such as “为女儿声誉可翻脸江湖” is still an
+  unverified factual assertion; keep this as a quality risk.
 - **Reader network**: reader session load made 0 `/context` requests; lab mode
   made 1. The context panel is lab-only now, not just visually hidden.
 - **Console errors**: none.

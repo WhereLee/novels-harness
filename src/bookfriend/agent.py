@@ -1791,7 +1791,7 @@ class BookFriendAgent:
         if answer and observed_spans:
             marked = mark_quoted(
                 observed_spans,
-                self.extract_quoted_texts(answer),
+                self.extract_quoted_texts(answer, min_len=8),
             )
             selected = rank_spans_for_answer(marked, answer, limit=12)
             result.citations = citations_from_spans(
@@ -2088,17 +2088,24 @@ class BookFriendAgent:
         return out
 
     @classmethod
-    def extract_quoted_texts(cls, answer: str) -> list[str]:
+    def extract_quoted_texts(
+        cls,
+        answer: str,
+        *,
+        min_len: int = 12,
+    ) -> list[str]:
         """All paired quotes, without requiring a nearby attribution cue.
 
         Used only to anchor citations to observed text; verification still uses
-        `extract_quote_candidates`, which is deliberately stricter.
+        `extract_quote_candidates`, which is deliberately stricter.  Citation
+        anchoring accepts shorter phrases than the “user asked for a full
+        sentence” guard.
         """
 
         out: list[str] = []
         for match in _QUOTE_RE.finditer(answer):
             quote = match.group(1).strip()
-            if not (12 <= len(quote) <= 200):
+            if not (min_len <= len(quote) <= 200):
                 continue
             if quote not in out:
                 out.append(quote)
