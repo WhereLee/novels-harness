@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import statistics
 from datetime import datetime, timezone
 from pathlib import Path
@@ -30,6 +31,7 @@ class SessionStore:
         with self.path.open("a", encoding="utf-8", newline="") as fh:
             fh.write(json.dumps(record, ensure_ascii=False) + "\n")
             fh.flush()
+            os.fsync(fh.fileno())
         self._records_cache = None
 
     def append(

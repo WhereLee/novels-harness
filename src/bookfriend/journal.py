@@ -147,7 +147,7 @@ class JournalEntry:
         if not self.answer_chars:
             self.answer_chars = len(raw_answer)
         self.answer_truncated = bool(
-            self.answer_truncated or len(raw_answer) >= MAX_ANSWER_CHARS
+            self.answer_truncated or len(raw_answer) > MAX_ANSWER_CHARS
         )
         self.answer_excerpt = _clip(raw_answer, MAX_ANSWER_CHARS)
         self.error = _clip(self.error, MAX_ERROR_CHARS)
