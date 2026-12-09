@@ -544,19 +544,54 @@ def _make_agent(
     )
 
 
-def _last_answer(store: Any) -> str:
+def _is_current_turn(
+    turn: dict[str, Any],
+    corpus_fingerprint: str | None,
+    fallback_fingerprint: str,
+) -> bool:
+    if corpus_fingerprint is None:
+        return True
+    turn_fingerprint = str(
+        turn.get("corpus_fingerprint") or fallback_fingerprint or ""
+    )
+    return bool(turn_fingerprint and turn_fingerprint == corpus_fingerprint)
+
+
+def _last_answer(
+    store: Any,
+    *,
+    corpus_fingerprint: str | None = None,
+    fallback_fingerprint: str = "",
+) -> str:
     for turn in reversed(store.turns()):
+        if not _is_current_turn(
+            turn,
+            corpus_fingerprint,
+            fallback_fingerprint,
+        ):
+            continue
         answer = str(turn.get("answer", "")).strip()
         if answer:
             return answer
     return ""
 
 
-def _last_tools(store: Any) -> list[str]:
+def _last_tools(
+    store: Any,
+    *,
+    corpus_fingerprint: str | None = None,
+    fallback_fingerprint: str = "",
+) -> list[str]:
     turns = store.turns()
     if not turns:
         return []
     trace = turns[-1].get("tool_trace", [])
+    if not _is_current_turn(
+        turns[-1],
+        corpus_fingerprint,
+        fallback_fingerprint,
+    ):
+        return []
     return [
         str(item.get("tool"))
         for item in trace
@@ -1662,8 +1697,16 @@ def send_message(
                 topic=record.title,
                 turn=len(store.turns()) + 1,
                 user_text=text,
-                last_answer=_last_answer(store),
-                last_tools=_last_tools(store),
+                last_answer=_last_answer(
+                    store,
+                    corpus_fingerprint=record.corpus_fingerprint,
+                    fallback_fingerprint=meta.corpus_fingerprint,
+                ),
+                last_tools=_last_tools(
+                    store,
+                    corpus_fingerprint=record.corpus_fingerprint,
+                    fallback_fingerprint=meta.corpus_fingerprint,
+                ),
                 goal="",
                 book_title=record.title,
             )
