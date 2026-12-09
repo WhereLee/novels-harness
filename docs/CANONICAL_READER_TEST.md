@@ -102,6 +102,7 @@ the per-step timeout polish.
 ### Final smoke (run F)
 
 - **35.3s**, 3 LLM calls, 3 tools, 683 chars, 2 quoted citations.
+- First reasoning at 0.8s; first answer content at 22.9s; final at 35.3s.
 - Judgment: 李萍, 江南七怪 second; concrete 第38章 锦囊密令 scene; comparison
   with 江南七怪, 洪七公, 丘处机, 成吉思汗; natural follow-up.
 - No quote retry, no unverified-quote note, no “重新整理” status, no console
