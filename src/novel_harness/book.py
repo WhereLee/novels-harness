@@ -199,6 +199,7 @@ class Book:
                 "line": line_no,
                 "read_hint": {
                     "chapter": seq,
+                    "line": line_no,
                     "start": max(1, line_no - 20),
                     "end": line_no + 40,
                 },
@@ -243,6 +244,7 @@ class Book:
                     "line": line_no,
                     "read_hint": {
                         "chapter": seq,
+                        "line": line_no,
                         "start": max(1, line_no - 20),
                         "end": line_no + 40,
                     },

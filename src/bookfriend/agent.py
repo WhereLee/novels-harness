@@ -447,7 +447,8 @@ class BookFriendAgent:
         process_steps: list[dict[str, Any]] = []
         timings: dict[str, int] = {}
         observed_spans: list[EvidenceSpan] = []
-        search_hints: dict[int, list[tuple[int, int]]] = {}
+        search_hints: dict[int, list[tuple[int, int, int, int]]] = {}
+        search_seq = 0
 
         def log(**fields: Any) -> None:
             event = {
@@ -614,6 +615,7 @@ class BookFriendAgent:
             allowed_names = {
                 "book_memory",
                 "list_chapters",
+                "stats",
                 "search_text",
                 "read_chapter",
             }
@@ -1131,7 +1133,6 @@ class BookFriendAgent:
                         short_quote = self._short_quote_answer(
                             answer,
                             observed_spans,
-                            misses,
                         )
                     if short_quote:
                         log(
@@ -1264,33 +1265,35 @@ class BookFriendAgent:
                     start = int(args.get("start", 1) or 1)
                     hints = search_hints.get(chapter, [])
                     if hints:
-                        def _hint_distance(
-                            hint: tuple[int, int],
-                        ) -> int:
-                            if hint[0] - 10 <= start <= hint[1] + 10:
-                                return 0
-                            return min(
-                                abs(start - hint[0]),
-                                abs(start - hint[1]),
-                            )
+                        latest = max(hint[3] for hint in hints)
+                        current = [
+                            hint for hint in hints if hint[3] == latest
+                        ]
 
-                        best = min(hints, key=_hint_distance)
+                        def _hint_distance(
+                            hint: tuple[int, int, int, int],
+                        ) -> int:
+                            return abs(start - hint[0])
+
+                        best = min(current, key=_hint_distance)
                         if _hint_distance(best) > 20:
                             args_for_exec = {
                                 **args,
-                                "start": best[0],
-                                "end": best[1],
+                                "start": best[1],
+                                "end": best[2],
                             }
                             read_hint_note = (
                                 f"已按搜索命中位置读第 {chapter} 章"
-                                f"第 {best[0]}–{best[1]} 行"
+                                f"第 {best[1]}–{best[2]} 行"
                             )
                             log(
                                 event="read_hint_override",
                                 chapter=chapter,
                                 requested_start=start,
-                                start=best[0],
-                                end=best[1],
+                                hit_line=best[0],
+                                start=best[1],
+                                end=best[2],
+                                search_seq=latest,
                             )
                 if usage.tool_calls >= tool_limit:
                     observation = {
@@ -1323,6 +1326,7 @@ class BookFriendAgent:
                         and call.name == "search_text"
                         and isinstance(observation, dict)
                     ):
+                        search_seq += 1
                         for hit in observation.get("hits", []):
                             hint = (
                                 hit.get("read_hint")
@@ -1334,12 +1338,44 @@ class BookFriendAgent:
                             hint_chapter = int(
                                 hint.get("chapter", 0) or 0
                             )
+                            hint_line = int(hint.get("line", 0) or 0)
                             hint_start = int(hint.get("start", 0) or 0)
                             hint_end = int(hint.get("end", 0) or 0)
-                            if hint_chapter and hint_start and hint_end:
+                            if (
+                                hint_chapter
+                                and hint_line
+                                and hint_start
+                                and hint_end
+                            ):
                                 search_hints.setdefault(
                                     hint_chapter, []
-                                ).append((hint_start, hint_end))
+                                ).append(
+                                    (
+                                        hint_line,
+                                        hint_start,
+                                        hint_end,
+                                        search_seq,
+                                    )
+                                )
+                    elif (
+                        call.name == "search_text"
+                        and isinstance(observation, dict)
+                    ):
+                        # Keep read_hint as a quote-mode affordance only; it is
+                        # noise for ordinary search turns.
+                        observation = {
+                            **observation,
+                            "hits": [
+                                {
+                                    key: value
+                                    for key, value in hit.items()
+                                    if key != "read_hint"
+                                }
+                                if isinstance(hit, dict)
+                                else hit
+                                for hit in observation.get("hits", [])
+                            ],
+                        }
                 observed_spans.extend(
                     spans_from_observation(
                         call.name,
@@ -2435,17 +2471,35 @@ class BookFriendAgent:
         self._last_recalled_quotes = recalled
         return misses
 
+    def _quote_is_observed(
+        self,
+        quote: str,
+        observed_spans: list[EvidenceSpan],
+    ) -> bool:
+        parts = [
+            self._normalize_quote(part)
+            for part in re.split(r"……|…|\.\.\.", quote)
+            if len(self._normalize_quote(part)) >= 8
+        ] or [self._normalize_quote(quote)]
+        texts = [
+            self._normalize_quote(span.text) for span in observed_spans
+        ]
+        if len(parts) > 1:
+            return all(
+                any(part in text for text in texts) for part in parts
+            )
+        return any(parts[0] in text for text in texts)
+
     def _short_quote_answer(
         self,
         answer: str,
         observed_spans: list[EvidenceSpan],
-        misses: list[str],
     ) -> str:
-        """Deterministically keep one verified quote for a short quote request."""
+        """Deterministically keep one quote verified in this turn's reads."""
         quotes = [
             quote
             for quote in self.extract_quoted_texts(answer, min_len=8)
-            if quote not in misses
+            if self._quote_is_observed(quote, observed_spans)
         ]
         if not quotes:
             return ""
