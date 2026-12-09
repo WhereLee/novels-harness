@@ -628,8 +628,8 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
     setPendingAsk(data.pending_ask);
     setError("");
     setStatus("");
-    void refreshContext(sessionId);
-  }, [refreshContext]);
+    if (labMode) void refreshContext(sessionId);
+  }, [labMode, refreshContext]);
 
   useEffect(() => {
     if (book.status !== "ready") return;
@@ -913,7 +913,7 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
                 : session,
             ),
           );
-          void refreshContext(activeSession.id);
+          if (labMode) void refreshContext(activeSession.id);
         } else if (event.kind === "cancelled") {
           freezeLiveTurn("cancelled");
           setPendingAsk(askBefore);
