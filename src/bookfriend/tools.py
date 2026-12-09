@@ -106,6 +106,8 @@ BOOK_TOOL_SCHEMAS: list[dict[str, Any]] = [
             "description": (
                 "读取某一章的一段原文，返回带章内行号的文本。"
                 "先 list_chapters/search_text 定位章号，再读需要的那一段。"
+                "chapter 是内部序号；回答里请用返回的 title 指章节，"
+                "不要把内部序号直接写进回答。"
                 "遇到“他/她/它/此人/该人/某X”等代称时，读命中位置前后文确认指代，不要猜。"
             ),
             "parameters": {

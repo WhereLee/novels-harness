@@ -68,7 +68,8 @@ _NO_ORIGINAL_RE = re.compile(
     r"(?:不要|不用|不必|别|只|仅).{0,6}(?:查|读|看)?原文"
 )
 _QUOTE_REQUEST_RE = re.compile(
-    r"(?:引用|摘录|原文|原句|原话|台词|哪一句|哪句话|书里怎么写的|书上怎么写的)"
+    r"(?:引用|摘录|原句|原话|台词|哪一句|哪句话|书里怎么写的|书上怎么写的"
+    r"|(?:用|按|找出|给我|来).{0,6}原文|原文(?:是|说|怎么|哪|第))"
 )
 _QUOTE_REFUSAL_RE = re.compile(
     r"(?:不要|不用|不必|别|无需|不需).{0,8}(?:引用|原文|原句|原话)"
@@ -716,7 +717,23 @@ class BookFriendAgent:
                 chars=len(answer),
                 limit=answer_limit,
             )
-            return response.content.strip() or answer
+            rewritten = response.content.strip() or answer
+            residual = self._unverified_quotes(rewritten, observed_spans)
+            if residual:
+                log(event="forced_quote_unverified", quotes=residual[:5])
+                rewritten = self._mark_unverified_quotes(rewritten, residual)
+            if (
+                _wants_quote(question)
+                and rewritten
+                and not self.extract_quoted_texts(rewritten)
+                and "没找到可直接引用" not in rewritten
+            ):
+                rewritten = (
+                    rewritten.rstrip()
+                    + "\n\n（这轮没找到可直接引用的原句，"
+                    "以上是转述。）"
+                )
+            return rewritten
 
         for step in range(1, self.max_steps + 1):
             if cancel_check is not None and cancel_check():
