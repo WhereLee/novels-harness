@@ -525,3 +525,46 @@ Browser evidence:
   `observed_spans=8`, `本轮未引用原句` shown, no `本轮未查原文`.
 - Cancel-only session: 36 rows before and after; successful follow-up in the
   same session makes it appear with `1 轮`.
+
+## Independent subagent review #4
+
+The fourth reviewer found no immediate data-loss P0, but flagged:
+
+- Mixed answers can contain `recalled` quotes (real in the full book, not read
+  this turn); a global “按记忆保留” note and a suppressed “未引用原句” warning
+  can make them look verified.
+- Cancel always returned `cancelled: true` even when no turn was active; the
+  client could show `（已停止）` while the server had already saved a complete
+  answer.
+- Old sessions with missing fingerprints can show history in the UI while the
+  model context filters it out, so a follow-up can appear to contradict history.
+
+### Judgment
+
+Accepted and fixed:
+
+- The reader now shows both `本轮未引用原句` and `本轮有引文未回读原文` when
+  applicable; the recalled warning is no longer suppressed.
+- `cancelSession` now waits for the worker’s completion event (up to 8s) and
+  returns `{cancelled, settled}`. When `settled`, the client reloads the session
+  from the server; a completed answer replaces the local `（已停止）` instead of
+  diverging.
+- The reader shows a session-level banner when any turn is stale: “这个会话含
+  旧正文历史，新提问不会带入旧轮次。建议新建对话。”
+- Cancel-only sessions remain hidden via `answered_count`; a successful
+  follow-up makes the session visible.
+
+Deferred:
+
+- Per-quote `verified/recalled/unverified` status and exact quote hashes. The
+  reader currently uses a global recalled note plus observed-span/quoted-citation
+  signals; a full evidence envelope is still the right structural fix.
+- Forcing a read/search for factual no-tool answers. They are labeled
+  `本轮未查原文` but not blocked.
+
+Browser evidence:
+
+- Cancel test: 39 rows, cancelled conversation shows `（已停止）`, first sidebar
+  row remains a previous successful session, no console errors.
+- Cancel API waits and returns settled; canonical reload replaces the local
+  placeholder when the worker has already finished.
