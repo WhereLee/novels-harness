@@ -210,6 +210,7 @@ export type SessionMeta = {
   updated_at: string;
   pending_ask: Ask | null;
   message_count: number;
+  answered_count?: number;
 };
 
 export type Citation = {

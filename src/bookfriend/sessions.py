@@ -25,6 +25,7 @@ class SessionMeta:
     updated_at: str = field(default_factory=_now)
     pending_ask: dict[str, Any] | None = None
     message_count: int = 0
+    answered_count: int = 0
     prior_id: str = ""
     corpus_fingerprint: str = ""
 
@@ -41,10 +42,16 @@ class SessionMeta:
             "updated_at",
             "pending_ask",
             "message_count",
+            "answered_count",
             "prior_id",
             "corpus_fingerprint",
         }
-        return cls(**{key: value for key, value in data.items() if key in allowed})
+        values = {
+            key: value for key, value in data.items() if key in allowed
+        }
+        if "answered_count" not in values:
+            values["answered_count"] = values.get("message_count", 0)
+        return cls(**values)
 
 
 class SessionManager:

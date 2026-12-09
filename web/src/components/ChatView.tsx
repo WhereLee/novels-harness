@@ -1061,7 +1061,10 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
   const starters = starterPrompts(detail);
   const visibleSessions = labMode
     ? sessions
-    : sessions.filter((session) => session.message_count > 0);
+    : sessions.filter(
+        (session) =>
+          (session.answered_count ?? session.message_count) > 0,
+      );
   const contextPercent = contextInfo
     ? Math.min(
         100,

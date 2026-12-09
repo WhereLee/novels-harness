@@ -557,6 +557,14 @@ def _is_current_turn(
     return bool(turn_fingerprint and turn_fingerprint == corpus_fingerprint)
 
 
+def _answered_count(store: Any) -> int:
+    return sum(
+        1
+        for turn in store.turns()
+        if turn.get("status") not in ("cancelled", "error")
+    )
+
+
 def _last_answer(
     store: Any,
     *,
@@ -1771,6 +1779,7 @@ def send_message(
                 )
                 _append_journal(record, meta, store, result)
                 meta.message_count = len(store.turns())
+                meta.answered_count = _answered_count(store)
                 if meta.title == "新对话" and text:
                     meta.title = " ".join(text.split())[:28]
                 meta.pending_ask = result.ask or meta.pending_ask
@@ -1793,6 +1802,7 @@ def send_message(
             )
             _append_journal(record, meta, store, result)
             meta.message_count = len(store.turns())
+            meta.answered_count = _answered_count(store)
             meta.pending_ask = result.ask
             if meta.title == "新对话" and text:
                 meta.title = " ".join(text.split())[:28]
@@ -1823,6 +1833,7 @@ def send_message(
                     store.append(failed, state=state or {})
                     _append_journal(record, meta, store, failed)
                     meta.message_count = len(store.turns())
+                    meta.answered_count = _answered_count(store)
                     manager.save(meta)
                 except Exception:  # noqa: BLE001 - keep original error visible
                     log.exception("bookfriend: 未处理异常")
