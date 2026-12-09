@@ -1281,10 +1281,14 @@ def compact_session(session_id: str) -> dict[str, Any]:
 @app.delete("/api/sessions/{session_id}")
 def delete_session(session_id: str) -> dict[str, Any]:
     record, meta, manager = _session_or_404(session_id)
+    with _active_lock:
+        if session_id in _active_sessions:
+            raise HTTPException(status_code=409, detail="会话正在处理中")
     removed = _journal_store(record).delete_session(session_id)
     deleted = manager.delete(meta.id)
     with _session_books_lock:
         _session_books.pop(session_id, None)
+    _cancel_events.pop(session_id, None)
     return {"deleted": deleted, "journal_entries_removed": removed}
 
 

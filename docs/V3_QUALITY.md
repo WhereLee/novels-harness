@@ -1,6 +1,6 @@
 # V3 Quality Pass
 
-Status: in progress
+Status: core quality pass complete; remaining items are product-scope decisions.
 
 ## Product order
 
@@ -103,3 +103,6 @@ shows `quoted` as 引用 and other spans as 原文/查过.
 - context budget default summary tokens
 
 Run: `python -m pytest -q` and `cd web && npm run build`.
+
+Current result: 314 Python tests pass; production web build passes.
+
