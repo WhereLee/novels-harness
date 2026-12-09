@@ -59,6 +59,35 @@ _UNQUOTED_SOURCE_RE = re.compile(
     r"(?!\s*[“\"「『])"
     r"([^“”\"「」『』\n。！？]{8,200})"
 )
+_DISCLAIM_MARKERS = (
+    "没在原文",
+    "未在原文",
+    "不在原文",
+    "原文里没有",
+    "原文中没有",
+    "原文没写",
+    "书里没有",
+    "书里没写",
+    "搜不到",
+    "没搜到",
+    "找不到",
+    "没找到",
+    "没核到",
+    "未核到",
+    "没核对",
+    "未核对",
+    "暂不作为原文引用",
+    "不作为原文引用",
+    "不拿它当依据",
+    "不能当依据",
+    "不是原文",
+    "非原文",
+    "不属于原文",
+    "凭印象",
+    "我的印象",
+    "记不清",
+    "待核",
+)
 
 _NO_TOOL_REQUEST_RE = re.compile(
     r"(?:不要|不用|不必|别|无需|不需)(?:再)?"
@@ -548,14 +577,18 @@ class BookFriendAgent:
             ),
         )
         step_budget = {"started": 0.0, "timeout": 0.0}
+        step_stream = {"delta": False}
 
         def reasoning_cb(text: str) -> None:
             if not text:
                 return
             if cancel_check is not None and cancel_check():
                 raise _TurnCancelled
-            if _step_budget_exceeded(
-                step_budget["started"], step_budget["timeout"]
+            if (
+                not step_stream["delta"]
+                and _step_budget_exceeded(
+                    step_budget["started"], step_budget["timeout"]
+                )
             ):
                 raise _StepTimeout
             if "first_reasoning_ms" not in timings:
@@ -572,10 +605,17 @@ class BookFriendAgent:
                 return
             if cancel_check is not None and cancel_check():
                 raise _TurnCancelled
-            if _step_budget_exceeded(
-                step_budget["started"], step_budget["timeout"]
+            # Once this step has started producing reader-facing content, do
+            # not cut it off for the tool-phase reasoning budget.  A final
+            # discussion answer can legitimately run longer than 45s.
+            if (
+                not step_stream["delta"]
+                and _step_budget_exceeded(
+                    step_budget["started"], step_budget["timeout"]
+                )
             ):
                 raise _StepTimeout
+            step_stream["delta"] = True
             if "first_delta_ms" not in timings:
                 timings["first_delta_ms"] = elapsed_ms()
             if on_delta is not None:
@@ -764,6 +804,7 @@ class BookFriendAgent:
                 if (
                     missing_requested_quote
                     and "没找到可直接引用" not in answer
+                    and "没在原文里核到" not in answer
                 ):
                     answer = (
                         answer.rstrip()
@@ -777,7 +818,10 @@ class BookFriendAgent:
                     )
                 return answer
             if not misses and not over_limit:
-                if missing_requested_quote:
+                if (
+                    missing_requested_quote
+                    and "没在原文里核到" not in answer
+                ):
                     return (
                         answer.rstrip()
                         + "\n\n（这轮没找到可直接引用的原句，"
@@ -803,8 +847,11 @@ class BookFriendAgent:
                     "结尾说明原因，不要删证据，也不要新增内容。"
                 )
             parts.append(
-                "请重写回答：只保留工具能查到的原文；没有原文依据的引号"
-                "改成转述或“我记得，待核”。不要新增未核对的事实。"
+                "请重写回答：保持原回答的判断、立场和段落结构；只修正引文、"
+                "长度或未核内容，不要换人、不要换结论。只保留工具能查到的"
+                "原文；没有原文依据的引号改成转述或“我记得，待核”。"
+                "重写时不要引入任何新的引号原句；新写的每一句引文都必须"
+                "来自本轮工具结果，否则改成转述。不要新增未核对的事实。"
                 "不要在回答里解释这次校对或重试过程，直接给读者最终回答。"
             )
             retry_messages = [
@@ -846,6 +893,7 @@ class BookFriendAgent:
                 and rewritten
                 and not self.extract_quoted_texts(rewritten)
                 and "没找到可直接引用" not in rewritten
+                and "没在原文里核到" not in rewritten
             ):
                 rewritten = (
                     rewritten.rstrip()
@@ -905,6 +953,7 @@ class BookFriendAgent:
                 llm_started = time.monotonic()
                 step_budget["started"] = llm_started
                 step_budget["timeout"] = 0.0
+                step_stream["delta"] = False
                 try:
                     response = self.client.chat(
                         messages,
@@ -980,6 +1029,7 @@ class BookFriendAgent:
             step_budget["timeout"] = (
                 tool_step_timeout_s if active_tools else 0.0
             )
+            step_stream["delta"] = False
             try:
                 response = self.client.chat(
                     messages,
@@ -1260,8 +1310,12 @@ class BookFriendAgent:
                                 "不要删证据，也不要新增内容。"
                             )
                         parts.append(
-                            "请重写回答：只保留工具能查到的原文；"
+                            "请重写回答：保持原回答的判断、立场和段落结构；"
+                            "只修正引文、长度或未核内容，不要换人、不要换结论。"
+                            "只保留工具能查到的原文；"
                             "没有原文依据的引号改成转述或“我记得，待核”。"
+                            "重写时不要引入任何新的引号原句；新写的每一句"
+                            "引文都必须来自本轮工具结果，否则改成转述。"
                             "不要新增未核对的事实。"
                             "不要在回答里解释这次校对或重试过程，"
                             "直接给读者最终回答。"
@@ -1273,14 +1327,14 @@ class BookFriendAgent:
                             {"role": "user", "content": "\n\n".join(parts)}
                         )
                         continue
-                    if misses and "暂不作为原文引用" not in answer:
+                    if misses:
                         log(event="quote_unverified", quotes=misses[:5])
                         answer = self._mark_unverified_quotes(answer, misses)
                     if (
                         requested_quote_unverified
                         and answer
                         and "没找到可直接引用" not in answer
-                        and "暂不作为原文引用" not in answer
+                        and "没在原文里核到" not in answer
                     ):
                         answer = (
                             answer.rstrip()
@@ -2486,6 +2540,42 @@ class BookFriendAgent:
         text = re.sub(r"(?m)^\s*\d+\t", "", text)
         return "".join(text.split()).translate(_QUOTE_MARKS)
 
+    @staticmethod
+    def _quote_is_disclaimed(answer: str, quote: str) -> bool:
+        """True when the answer itself says this quote is not verified text.
+
+        A reader-facing answer may mention a famous line and explicitly say
+        "this is not in the uploaded text".  That is honest, not a citation,
+        so it must not trigger another rewrite or a duplicate warning note.
+        """
+
+        variants = {
+            quote,
+            quote.strip("“”\"「」『』 "),
+        }
+        for variant in variants:
+            if not variant:
+                continue
+            start = 0
+            while True:
+                index = answer.find(variant, start)
+                if index < 0:
+                    break
+                # Do not inspect the quote body itself: a character may say
+                # "我找不到她" inside a perfectly valid quotation.
+                window = (
+                    answer[max(0, index - 60) : index]
+                    + answer[
+                        index + len(variant) : index + len(variant) + 120
+                    ]
+                )
+                if any(
+                    marker in window for marker in _DISCLAIM_MARKERS
+                ):
+                    return True
+                start = index + len(variant)
+        return False
+
     def _unverified_quotes(
         self,
         answer: str,
@@ -2560,7 +2650,10 @@ class BookFriendAgent:
             )
 
         unresolved = [
-            quote for quote in candidates if not contained_in_observed(quote)
+            quote
+            for quote in candidates
+            if not contained_in_observed(quote)
+            and not self._quote_is_disclaimed(answer, quote)
         ]
         if not unresolved:
             self._last_recalled_quotes = []
@@ -2640,24 +2733,43 @@ class BookFriendAgent:
 
     @staticmethod
     def _mark_unverified_quotes(answer: str, misses: list[str]) -> str:
+        """Turn unverified quotes into plain text with a local caveat.
+
+        A trailing list of quote fragments reads like a system note.  Putting
+        the caveat next to the sentence keeps the answer conversational while
+        still telling the reader that the line is a paraphrase, not source
+        text.
+        """
+
+        marked = answer
+        inserted = 0
         for quote in misses:
-            answer = answer.replace(f"“{quote}”", quote)
-            answer = answer.replace(f"\"{quote}\"", quote)
-            answer = answer.replace(f"「{quote}」", quote)
-            answer = answer.replace(f"『{quote}』", quote)
-        labels = "、".join(
-            quote[:18].strip("“”\"「」『』 ") + ("…" if len(quote) > 18 else "")
-            for quote in misses[:3]
-        )
-        return (
-            answer.rstrip()
-            + (
-                f"\n\n（{labels}：这些我没在原文里核到，先按转述算，"
-                "暂不作为原文引用。）"
-                if labels
-                else ""
-            )
-        )
+            replaced = False
+            for left, right in (
+                ("“", "”"),
+                ('"', '"'),
+                ("「", "」"),
+                ("『", "』"),
+            ):
+                target = f"{left}{quote}{right}"
+                if target in marked:
+                    marked = marked.replace(
+                        target,
+                        f"{quote}（这句我没在原文里核到）",
+                        1,
+                    )
+                    replaced = True
+                    break
+            if not replaced and quote in marked:
+                marked = marked.replace(
+                    quote,
+                    f"{quote}（这句我没在原文里核到）",
+                    1,
+                )
+                replaced = True
+            if replaced:
+                inserted += 1
+        return marked if inserted else answer
 
     @staticmethod
     def _strip_sycophantic_opener(text: str) -> str:

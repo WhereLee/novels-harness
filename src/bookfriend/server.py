@@ -826,6 +826,8 @@ def _status_message(event: dict[str, Any]) -> str:
     kind = event.get("event")
     if kind == "llm_start":
         return "在翻书"
+    if kind == "rewrite":
+        return "重新整理回答"
     if kind == "compaction":
         return "翻回前面看看"
     if kind == "tool_nudge":
@@ -1748,6 +1750,7 @@ def send_message(
         # LLM turn and is never reset after that.
         if event.get("event") == "llm_start" and delta_seen:
             events.put(("delta_reset", None))
+            events.put(("status", {"event": "rewrite"}))
             delta_seen = False
         events.put(("status", event))
 

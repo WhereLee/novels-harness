@@ -976,3 +976,57 @@ Final quote smoke after all fixes:
   one reader citation, conversational latency. Remaining reviewer suggestions are
 structural (evidence envelope, forced factual tools, lab bundle, policy
 unification) rather than today-visible reader bugs.
+
+## Round 2 — canonical reader question
+
+Following the user's feedback, artificial 50/100-character and spoiler tests
+were replaced by one natural question: “你觉得对郭靖影响最大的是谁”.
+The full test definition and run table are in
+`docs/CANONICAL_READER_TEST.md`.
+
+Baseline problems:
+
+- 82.2s; the 45s step timeout cut a final answer after content had started.
+  The stream opened with 黄蓉 and the final answer with 洪七公+黄蓉, a silent
+  stance flip.
+- The retry prompt could change the judgment (one run switched to 江南七怪),
+  and a retry could introduce a second unverified quote.
+- Unverified quotes received a trailing system-style note that repeated the
+  quote fragments.
+
+Fixes:
+
+- The 45s step budget is now per step and only fires before that step's first
+  content delta; once an answer is visible, it is not cut off.
+- A forced rewrite emits a visible `重新整理回答` status and resets the partial
+  draft, so the reader does not see a silent stance flip.
+- The retry prompt preserves the original judgment and paragraph structure,
+  and forbids introducing new quoted text that is not in this turn's tool
+  results.
+- Famous lines not found in tool output are not quoted as original text.
+- Unverified quotes are de-quoted and get a local
+  `（这句我没在原文里核到）` caveat instead of a trailing fragment list.
+- Comparison questions must pick one first-place person, not an “A+B” combo.
+- The 90s quote budget still skips only the extra rewrite, not local quote
+  validation.
+
+Browser results after fixes:
+
+- 35.9s / 4 LLM / 4 tools / 592 chars / 4 quoted — 李萍.
+- 25.2s / 3 LLM / 3 tools / 630 chars / 3 quoted — 李萍.
+- 55.7s / 5 LLM / 5 tools / 837 chars / 1 quoted — one quote retry, inline
+  caveat path.
+- 30.6s / 3 LLM / 3 tools / 590 chars / 5 quoted — no retry, no caveat note,
+  no console errors.
+- 35.3s / 3 LLM / 3 tools / 683 chars / 2 quoted — final smoke after the
+  per-step timeout polish; no retry, no caveat note, no console errors.
+- The last five runs all chose 李萍; no stream/final stance flip; status stayed
+  `在翻书` -> `接着看`.
+
+Remaining:
+
+- A provider call has no hard deadline after the first content delta.
+- One run still spent 20–25s on a quote retry; the rewrite prompt now bans new
+  quoted text, but this needs more samples.
+- Cross-run stance can still vary if the search path differs; the current
+  sample is stable.

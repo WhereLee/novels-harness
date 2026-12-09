@@ -1,10 +1,11 @@
 # Reader Mode Development Plan
 
 Branch: `feat/reader-mode` (pushed to origin).
-Status: reader surface, compact process, quoted-only citations, session cleanup
-and quote fast path implemented. Browser acceptance passed for
-open/ask/citation/refresh/cancel/retry/lab; real corpus replacement and map
-first-appearance coverage remain pending.
+Status: reader surface, compact process, quoted-only citations, session cleanup,
+quote fast path and the canonical reader question are implemented. Browser
+acceptance passed for open/ask/citation/refresh/cancel/retry/lab and for
+“你觉得对郭靖影响最大的是谁”; real corpus replacement and map first-appearance
+coverage remain pending.
 Dependency: `docs/READER_MODE_RESET.md`.
 
 Coding guardrails: `docs/CODING_PREFERENCES.md`.
@@ -38,6 +39,14 @@ engine, hide the lab.
   or settle a new turn.
 - [x] Journal entries/digest are filtered by corpus fingerprint.
 - [x] Session/Journal readers tolerate invalid UTF-8.
+- [x] Canonical reader question “你觉得对郭靖影响最大的是谁” passes: final
+  smoke 35.3s, 3 LLM calls, 3 tools, 2 quoted citations, no stream/final stance
+  flip, no console errors. Full run table: `docs/CANONICAL_READER_TEST.md`.
+- [x] Tool-phase timeout only fires before a step's first content delta; forced
+  rewrites show `重新整理回答`; retries preserve the judgment and cannot
+  silently switch people.
+- [x] Unverified quotes are de-quoted with an inline caveat instead of a
+  trailing system note.
 - [ ] Real corpus-replacement + old-session browser acceptance.
 - [ ] Map first-appearance coverage for ambiguous character questions.
 
