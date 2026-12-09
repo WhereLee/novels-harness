@@ -1397,6 +1397,17 @@ button:focus-visible,
   font-size: 11px;
 }
 
+.drawer-quote {
+  margin: 4px 0 10px;
+  border-left: 2px solid var(--accent);
+  background: var(--accent-soft);
+  padding: 8px 10px;
+  font-family: var(--serif);
+  font-size: 14px;
+  line-height: 1.8;
+  white-space: pre-wrap;
+}
+
 .drawer-text {
   flex: 1;
   overflow-y: auto;

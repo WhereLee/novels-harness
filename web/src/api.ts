@@ -81,7 +81,7 @@ export type SessionDetail = {
     elapsed_ms?: number;
     ask: SessionMeta["pending_ask"];
     citations: Citation[];
-    observed_spans?: number;
+    observed_spans?: number | null;
     stale_corpus?: boolean;
     reasoning?: string;
     process?: ProcessStep[];
@@ -293,8 +293,8 @@ export async function readChapter(
   line: number,
   lineEnd?: number,
 ): Promise<{ text: string; title: string }> {
-  const start = Math.max(1, line - 8);
-  const end = Math.max(line + 12, (lineEnd ?? line) + 4);
+  const start = Math.max(1, line - 3);
+  const end = Math.max(line + 3, (lineEnd ?? line) + 2);
   return readJson<{ text: string; title: string }>(
     await fetch(
       `/api/books/${bookId}/chapters/${seq}?start=${start}&end=${end}`,

@@ -327,6 +327,9 @@ const MessageRow = memo(function MessageRow({
             这条回答基于旧正文，替换后仅作历史保留。
           </div>
         )}
+        {message.status === "cancelled" && (
+          <div className="message-note">这次已停止，可以重试。</div>
+        )}
         {message.status === "failed" && (
           <div className="message-note">这次没有答好，可以重试。</div>
         )}
@@ -520,7 +523,12 @@ function CitationDrawer({
             引用与当前正文不一致，可能来自旧正文。
           </div>
         ) : (
-          <pre className="drawer-text">{text}</pre>
+          <>
+            {citation.text && (
+              <div className="drawer-quote">{citation.text}</div>
+            )}
+            <pre className="drawer-text">{text}</pre>
+          </>
         )}
         <div className="drawer-foot">引用只用于回到原文；不是替你下结论。</div>
       </aside>
@@ -612,10 +620,13 @@ export default function ChatView({ detail, labMode, onBack }: Props) {
           mapped.push({
             id: `${sessionId}-a-${turnIndex}`,
             role: "assistant",
-            content: turn.answer,
+            content:
+              turn.status === "cancelled"
+                ? "（已停止）"
+                : turn.answer,
             citations: turn.citations,
             staleCorpus: turn.stale_corpus,
-            observedSpans: turn.observed_spans,
+            observedSpans: turn.observed_spans ?? undefined,
             status: turn.status,
             process: turn.process,
             reasoning: turn.reasoning,

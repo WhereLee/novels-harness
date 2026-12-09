@@ -1453,7 +1453,7 @@ def get_session(session_id: str) -> dict[str, Any]:
                 "timings": turn.get("timings", {}),
                 "protocol": turn.get("protocol", ""),
                 "usage": turn.get("usage", {}),
-                "observed_spans": turn.get("observed_spans", 0),
+                "observed_spans": turn.get("observed_spans"),
                 "stale_corpus": _turn_is_stale(record, turn, meta),
                 "citations": _turn_citations(record, turn, meta),
             }
