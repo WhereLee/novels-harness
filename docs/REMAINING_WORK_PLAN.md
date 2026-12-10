@@ -134,18 +134,16 @@ become a real product requirement. Document the loss window.
 - Added `@playwright/test`, `playwright.config.ts`, and `e2e/` with:
   - desktop library → session load;
   - narration switch persistence across reload;
-  - citation drawer open/Escape;
+  - citation drawer open/Escape and focus trap;
   - 1440 reading measure and composer focus;
-  - mobile drawer narration switch + no horizontal overflow.
-- Uses the installed Chrome channel; `npm run test:e2e`.
-- All 5 pass once a session with citations exists in the local library.
-
-Still to add:
-
-- Real streaming/stop/reconnect via a fake SSE route.
-- Screenshot baselines at 390 / 768 / 1440 for empty, long answer, streaming,
-  stopped, error, citation drawer.
-- CI wiring for `npm run test:e2e`.
+  - mobile drawer narration switch + no horizontal overflow;
+  - ask card, cancelled/continue, error/retry via deterministic SSE.
+- Uses the installed Chrome channel; `npm run test:e2e` (14 tests).
+- Visual baselines: `e2e/visual.spec.ts` — library at 390/768/1440, with
+  user-specific book rows masked; baselines live in
+  `e2e/visual.spec.ts-snapshots/`.
+- Still to add: chat-page visual baselines (dynamic messages need masking),
+  real streaming/stop/reconnect against a fake slow server, CI wiring.
 
 ### 9. 1440 / long content / keyboard / reduced motion
 
