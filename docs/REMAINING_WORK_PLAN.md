@@ -106,8 +106,11 @@ Done unit coverage:
 Still to add:
 
 - a fake-provider integration script committed under `tests/` or `scripts/`;
-- CI wiring (currently validation is `ruff + pytest + npm lint/test/build` and
-  `npm run test:e2e` locally).
+- E2E in CI (needs a seeded book/library or a synthetic fixture).
+
+CI: `.github/workflows/checks.yml` runs ruff + pytest and `npm ci && lint &&
+test && build` on push/PR. Playwright stays local because it needs a seeded
+library and a real Chrome channel.
 
 ### 6. Durable turn state across restart
 
