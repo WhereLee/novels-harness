@@ -37,7 +37,9 @@ from .evidence import (
     rank_spans_for_answer,
     spans_from_tool_trace,
 )
-from .harness.shadow import ShadowTurn, shadow_path
+from .harness.shadow import ShadowTurn, diff_legacy_messages, shadow_path
+from .harness.store import load_session
+from .harness.projections import default_registry
 from .ingest import ingest_bytes, replace_book_text
 from .internal_auth import InternalAuthMiddleware
 from .journal import JournalEntry, JournalStore
@@ -1943,6 +1945,26 @@ def get_session(session_id: str) -> dict[str, Any]:
         "active_turn": _active_turn_payload(record, meta, store),
         "pending_ask": meta.pending_ask,
     }
+
+
+@app.get("/api/sessions/{session_id}/harness")
+def get_session_harness(session_id: str) -> dict[str, Any]:
+    """Read-only projection of the parallel harness shadow log."""
+
+    record, meta, manager = _session_or_404(session_id)
+    path = shadow_path(record.sessions_dir, session_id)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="这一轮还没有 harness shadow")
+    session = load_session(path)
+    view = default_registry().session_view(session)
+    view["diff"] = diff_legacy_messages(
+        manager.store(meta).messages(
+            corpus_fingerprint=record.corpus_fingerprint,
+            fallback_fingerprint=meta.corpus_fingerprint,
+        ),
+        session,
+    )
+    return view
 
 
 @app.get("/api/sessions/{session_id}/journal")

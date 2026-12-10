@@ -551,6 +551,12 @@ def test_session_and_chat_stream(
     ]
     assert shadow_session.derive_messages()[-1]["content"] == "张三在第一段出场。"
 
+    harness = client.get(f"/api/sessions/{session['id']}/harness")
+    assert harness.status_code == 200, harness.text
+    harness_data = harness.json()
+    assert harness_data["diff"]["ok"] is True
+    assert harness_data["projections"]["sessionList"]["answered_count"] == 1
+
     deleted = client.delete(f"/api/sessions/{session['id']}").json()
     assert deleted["deleted"] is True
     assert shadow.exists() is False

@@ -61,7 +61,7 @@ src/bookfriend/harness/
 `tests/test_harness_book_tools.py` 覆盖 BookTools → ToolRegistry → pipeline。
 `tests/test_harness_shadow.py` 覆盖 shadow turn 写入、幂等、error 收尾。
 
-当前：`17 passed`（Phase 1 + 2 合计），全量后端 `386 passed`，ruff clean。
+当前：`18 passed`（Phase 1 + 2 合计），全量后端 `387 passed`，ruff clean。
 
 ## Shadow write
 
@@ -76,17 +76,21 @@ data/books/<book>/sessions/<session>.harness.jsonl
 - 完成/取消/异常时写 `assistant/message` + `turn/end`；
 - 写失败只记录日志，不影响用户请求；
 - 删除 session 时一并删除 `.harness.jsonl`；
-- 现有 `test_server.py` 已断言 shadow 文件内容和删除行为。
+- 现有 `test_server.py` 已断言 shadow 文件内容和删除行为；
+- 新增只读接口 `GET /api/sessions/{id}/harness`：返回 shadow 的 projection + 与旧 transcript 的 `diff`；
+- 新增 CLI：`python -m bookfriend.harness.cli diff <legacy.jsonl> <shadow.jsonl>`。
+
+`diff` 只比较 user/assistant 文本；system prompt、tool result、source metadata 留到 projection 阶段比较。
 
 ## 还没做
 
 - 没有把 `BookTools` 的 timeout/approval/parallel batch 接进来；
 - 没有把 AgentLoop 接到 FastAPI/SSE/前端；
-- 没有把 shadow 结果用于自动对比（目前只写，不自动 diff）；
+- 没有自动触发 shadow diff（目前可通过 `/harness` 或 CLI 手动查看）；
 - 没有真正的 system-prompt sections/admission（Phase 2 只用单段 system prompt）。
 
 下一步（Phase 2 收尾）：
 
-1. 加 shadow diff 工具，比较旧 transcript 与新 transcript；
-2. 把 AgentLoop 的 `on_delta` 接到现有 SSE 做双跑；
+1. 把 AgentLoop 的 `on_delta` 接到现有 SSE 做双跑；
+2. 用 `/harness` 的 diff 做一轮真实会话对照；
 3. 通过后再切 API/前端。

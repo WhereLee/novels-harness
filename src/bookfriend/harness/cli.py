@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .legacy import import_legacy_session
 from .projections import default_registry
+from .shadow import diff_legacy_messages
 from .store import load_session
 
 
@@ -55,6 +56,15 @@ def cmd_import(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_diff(args: argparse.Namespace) -> int:
+    from bookfriend.session import SessionStore
+
+    legacy = SessionStore(Path(args.legacy))
+    shadow = load_session(Path(args.shadow))
+    _print_json(diff_legacy_messages(legacy.messages(), shadow))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="bookfriend-harness")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -73,6 +83,11 @@ def build_parser() -> argparse.ArgumentParser:
     legacy.add_argument("--book-id", default="")
     legacy.add_argument("--title", default="")
     legacy.set_defaults(func=cmd_import)
+
+    diff = sub.add_parser("diff", help="diff legacy messages with a shadow session")
+    diff.add_argument("legacy")
+    diff.add_argument("shadow")
+    diff.set_defaults(func=cmd_diff)
     return parser
 
 

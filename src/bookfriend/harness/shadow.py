@@ -12,7 +12,7 @@ from typing import Any
 
 from ..agent import QuestionResult
 from .events import now_ms
-from .session import SessionHeader
+from .session import Session, SessionHeader
 from .store import JsonlSessionStore, load_session
 
 
@@ -112,4 +112,44 @@ def shadow_path(sessions_dir: Path, session_id: str) -> Path:
     return Path(sessions_dir) / f"{session_id}.harness.jsonl"
 
 
-__all__ = ["ShadowTurn", "shadow_path"]
+def diff_legacy_messages(
+    legacy_messages: list[dict[str, Any]],
+    shadow_session: Session,
+) -> dict[str, Any]:
+    """Compare the legacy transcript with the shadow transcript.
+
+    Only user/assistant text is compared. System prompts, tool results, and
+    source metadata are intentionally excluded: Phase 3 will compare those
+    through projections, not by treating them as chat messages.
+    """
+
+    legacy = [
+        {"role": str(message.get("role")), "content": str(message.get("content", ""))}
+        for message in legacy_messages
+        if message.get("role") in {"user", "assistant"}
+    ]
+    shadow = [
+        {"role": str(message.get("role")), "content": str(message.get("content", ""))}
+        for message in shadow_session.derive_messages()
+        if message.get("role") in {"user", "assistant"}
+    ]
+    mismatches: list[str] = []
+    if len(legacy) != len(shadow):
+        mismatches.append(f"message count: legacy={len(legacy)} shadow={len(shadow)}")
+    for index, (left, right) in enumerate(zip(legacy, shadow, strict=False)):
+        if left["role"] != right["role"]:
+            mismatches.append(f"message {index} role: {left['role']} != {right['role']}")
+        if left["content"].strip() != right["content"].strip():
+            mismatches.append(
+                f"message {index} content differs: "
+                f"{left['content'][:60]!r} != {right['content'][:60]!r}"
+            )
+    return {
+        "ok": not mismatches,
+        "legacy_messages": len(legacy),
+        "shadow_messages": len(shadow),
+        "mismatches": mismatches,
+    }
+
+
+__all__ = ["ShadowTurn", "diff_legacy_messages", "shadow_path"]
