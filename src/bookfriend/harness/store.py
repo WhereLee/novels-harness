@@ -153,4 +153,26 @@ def load_session(path: Path) -> Session:
     return JsonlSessionStore.open(Path(path))
 
 
-__all__ = ["HEADER_TYPE", "JsonlSessionStore", "load_session"]
+def load_session_readonly(path: Path) -> Session:
+    """Read the committed prefix without writing repair events.
+
+    Use this for projections over a session that may still have a live writer.
+    The repair-on-open path is only for the writer taking ownership.
+    """
+
+    store = JsonlSessionStore(Path(path))
+    header, inherited, events, _torn = store._read()
+    return Session(
+        header,
+        events,
+        inherited_event_count=inherited,
+        sink=None,
+    )
+
+
+__all__ = [
+    "HEADER_TYPE",
+    "JsonlSessionStore",
+    "load_session",
+    "load_session_readonly",
+]

@@ -48,6 +48,12 @@
 4. [17-migration-saas](17-migration-saas.md) — 迁移阶段、删除清单、SaaS seams
 5. [18-decisions](18-decisions.md) — ADR
 
+实现进度（不在 wiki 内，避免把状态和证据混在一起）：
+
+- [HARNESS_PHASE_1](../HARNESS_PHASE_1.md) — 事件日志、持久化、投影、CLI
+- [HARNESS_PHASE_2](../HARNESS_PHASE_2.md) — ToolRegistry、LLM seam、AgentLoop、shadow write
+- [HARNESS_PHASE_3](../HARNESS_PHASE_3.md) — projection API、前端 runtime、3A 读路径切换
+
 ## 2. 页面结构
 
 ```text

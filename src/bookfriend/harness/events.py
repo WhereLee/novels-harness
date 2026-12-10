@@ -142,6 +142,7 @@ def event_message(event: SessionEvent) -> dict[str, Any] | None:
             "role": "user",
             "content": content,
             **({"source": data["source"]} if "source" in data else {}),
+            **({"turn_id": data["turn_id"]} if "turn_id" in data else {}),
         }
     if event.type == "system/message":
         return {

@@ -208,44 +208,71 @@ test("active turn snapshot reattaches after reload", async ({
     process: [],
     last_event_seq: 4,
     elapsed_ms: 5000,
-    started_at: "2026-12-10T00:00:00+00:00",
+    started_at: Date.now() - 5000,
     interrupted: false,
   };
-  const finalTurn = {
-    question: active.question,
-    answer: "已经写到一半，继续写完。",
-    turn_id: active.turn_id,
-    status: "ok",
-    error: "",
-    elapsed_ms: 6000,
-    ask: null,
-    reasoning: "",
-    process: [],
-    timings: {},
-    protocol: "",
-    usage: {},
-    observed_spans: 1,
-    stale_corpus: false,
-    citations: [],
-  };
 
-  await page.route(`**/api/sessions/${sessionId}`, async (route) => {
-    if (route.request().method() !== "GET") {
-      await route.continue();
-      return;
-    }
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        ...detail,
-        messages: [],
-        turns: completed ? [finalTurn] : [],
-        active_turn: completed ? null : active,
+  await page.route(
+    `**/api/sessions/${sessionId}/projections`,
+    async (route) => {
+      if (route.request().method() !== "GET") {
+        await route.continue();
+        return;
+      }
+      const finalMessages = [
+        {
+          id: "m1",
+          seq: 1,
+          role: "user",
+          content: active.question,
+          turn_id: active.turn_id,
+        },
+        {
+          id: "m2",
+          seq: 2,
+          role: "assistant",
+          content: "已经写到一半，继续写完。",
+          turn_id: active.turn_id,
+          status: "ok",
+          observed_spans: 1,
+        },
+      ];
+      const sessionList = {
+        id: sessionId,
+        book_id: detail.session.book_id,
+        title: active.question,
+        message_count: completed ? 2 : 1,
+        answered_count: completed ? 1 : 0,
+        active_turn_id: completed ? "" : active.turn_id,
+        active_question: completed ? "" : active.question,
+        active_started_at: completed ? 0 : Date.now() - 5000,
         pending_ask: null,
-      }),
-    });
-  });
+        status: completed ? "ok" : "running",
+        updated_at: Date.now(),
+      };
+      const latestTurn = {
+        ...active,
+        status: completed ? "ok" : "running",
+        text: completed ? "已经写到一半，继续写完。" : active.text,
+      };
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          session: detail.session,
+          seq: completed ? 2 : 1,
+          book: detail.book,
+          projections: {
+            transcript: { messages: completed ? finalMessages : [] },
+            sessionList,
+            activeTurn: completed ? null : active,
+            latestTurn,
+            pendingAsk: null,
+          },
+        }),
+      });
+    },
+  );
   await page.route(
     `**/api/sessions/${sessionId}/turns/*/stream`,
     async (route) => {

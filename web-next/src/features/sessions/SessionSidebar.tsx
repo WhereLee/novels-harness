@@ -1,15 +1,15 @@
 import { useMemo, useState } from "react";
-import type { BookRecord, SessionMeta } from "../../types";
+import type { BookRecord, HarnessSessionRow } from "../../types";
 import { formatRelative, groupLabel } from "../../lib/format";
 import { PlusIcon } from "../../ui/icons";
 
 type Props = {
   book: BookRecord;
-  sessions: SessionMeta[];
+  sessions: HarnessSessionRow[];
   activeId?: string;
-  onSelect: (session: SessionMeta) => void;
+  onSelect: (session: HarnessSessionRow) => void;
   onNew: () => void;
-  onDelete?: (session: SessionMeta) => void;
+  onDelete?: (session: HarnessSessionRow) => void;
   busy?: boolean;
 };
 
@@ -30,7 +30,8 @@ export function SessionSidebar({
     const visible = sessions
       .filter(
         (session) =>
-          (session.answered_count ?? session.message_count) > 0 ||
+          session.answered_count > 0 ||
+          session.message_count > 0 ||
           Boolean(session.active_turn_id) ||
           session.id === activeId,
       )
@@ -43,7 +44,7 @@ export function SessionSidebar({
         (a, b) =>
           new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime(),
       );
-    const byGroup = new Map<string, SessionMeta[]>();
+    const byGroup = new Map<string, HarnessSessionRow[]>();
     for (const session of visible) {
       const label = groupLabel(session.updated_at);
       byGroup.set(label, [...(byGroup.get(label) ?? []), session]);
@@ -110,7 +111,7 @@ export function SessionSidebar({
                         >
                           {session.active_turn_id
                             ? "正在回答"
-                            : `${session.answered_count ?? session.message_count} 轮`}
+                            : `${session.answered_count || session.message_count} 轮`}
                         </span>
                         <span>{formatRelative(session.updated_at)}</span>
                       </span>

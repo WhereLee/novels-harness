@@ -557,6 +557,27 @@ def test_session_and_chat_stream(
     assert harness_data["diff"]["ok"] is True
     assert harness_data["projections"]["sessionList"]["answered_count"] == 1
 
+    projections = client.get(f"/api/sessions/{session['id']}/projections")
+    assert projections.status_code == 200, projections.text
+    projection_data = projections.json()
+    assert projection_data["projections"]["transcript"]["messages"][-1][
+        "content"
+    ] == "张三在第一段出场。"
+    assert projection_data["projections"]["pendingAsk"] is None
+
+    rows = client.get(f"/api/books/{book['id']}/harness/sessions").json()
+    assert [row["id"] for row in rows] == [session["id"]]
+    assert rows[0]["title"] == "张三什么时候出场？"
+    assert rows[0]["status"] == "ok"
+
+    # Old sessions are backfilled from the turn-level log on first read.
+    shadow.unlink()
+    backfilled = client.get(f"/api/sessions/{session['id']}/projections").json()
+    assert backfilled["projections"]["transcript"]["messages"][-1][
+        "content"
+    ] == "张三在第一段出场。"
+    assert shadow.is_file()
+
     deleted = client.delete(f"/api/sessions/{session['id']}").json()
     assert deleted["deleted"] is True
     assert shadow.exists() is False

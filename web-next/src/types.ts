@@ -251,6 +251,72 @@ export type ProcessStep = {
   elapsed_ms?: number;
 };
 
+export type HarnessTranscriptMessage = {
+  id: string;
+  seq: number;
+  role: "user" | "assistant" | "tool" | "system" | "developer";
+  content: string;
+  turn_id?: string;
+  status?: string;
+  citations?: Citation[];
+  ask?: Ask | null;
+  process?: ProcessStep[];
+  reasoning?: string;
+  elapsed_ms?: number;
+  timings?: Record<string, number>;
+  protocol?: string;
+  observed_spans?: number;
+  interrupted?: boolean;
+  error?: string;
+  stale_corpus?: boolean;
+  tool_trace?: Array<Record<string, unknown>>;
+};
+
+export type HarnessActiveTurn = {
+  turn_id: string;
+  question: string;
+  status: string;
+  status_text: string;
+  text: string;
+  reasoning: string;
+  process: ProcessStep[];
+  elapsed_ms: number;
+  last_event_seq: number;
+  started_at: number;
+};
+
+export type HarnessSessionRow = {
+  id: string;
+  book_id: string;
+  title: string;
+  message_count: number;
+  answered_count: number;
+  active_turn_id: string;
+  active_question: string;
+  active_started_at: number;
+  pending_ask: Ask | null;
+  status: string;
+  updated_at: number;
+};
+
+export type SessionProjectionView = {
+  session: {
+    id: string;
+    created_at: number;
+    book_id: string;
+    title: string;
+  };
+  seq: number;
+  book: BookRecord;
+  projections: {
+    transcript: { messages: HarnessTranscriptMessage[] };
+    sessionList: HarnessSessionRow;
+    activeTurn: HarnessActiveTurn | null;
+    latestTurn: HarnessActiveTurn | null;
+    pendingAsk: Ask | null;
+  };
+};
+
 export type ChatMessage = {
   id?: string;
   role: "user" | "assistant";

@@ -4,7 +4,7 @@ from pathlib import Path
 
 from bookfriend.agent import QuestionResult
 from bookfriend.harness.shadow import ShadowTurn, diff_legacy_messages, shadow_path
-from bookfriend.harness.store import load_session
+from bookfriend.harness.store import load_session, load_session_readonly
 
 
 def make_result(answer: str = "答案") -> QuestionResult:
@@ -63,7 +63,45 @@ def test_shadow_finish_is_idempotent_and_handles_error(tmp_path: Path) -> None:
     assert len([event for event in session.events if event.type == "turn/end"]) == 1
 
 
-def test_diff_legacy_messages_detects_match_and_mismatch(tmp_path: Path) -> None:
+def test_shadow_attempt_is_live_but_not_in_transcript(tmp_path: Path) -> None:
+    from bookfriend.harness.projections import default_registry
+
+    path = shadow_path(tmp_path, "s4")
+    shadow = ShadowTurn(
+        path,
+        session_id="s4",
+        book_id="b1",
+        title="",
+        turn_id="turn-4",
+        question="q",
+    )
+    shadow.attempt(
+        text="写到一半",
+        reasoning="想一下",
+        process=[{"id": "p", "status": "running"}],
+        status_text="在翻书",
+        elapsed_ms=1200,
+        last_event_seq=6,
+    )
+    live = load_session_readonly(path)
+    projections = default_registry().snapshot(live)
+    assert projections["activeTurn"]["text"] == "写到一半"
+    assert projections["activeTurn"]["last_event_seq"] == 6
+    assert [message["role"] for message in projections["transcript"]["messages"]] == [
+        "user"
+    ]
+
+    shadow.finish(make_result("完整回答"))
+    final = default_registry().snapshot(load_session(path))
+    assert final["activeTurn"] is None
+    assert [message["role"] for message in final["transcript"]["messages"]] == [
+        "user",
+        "assistant",
+    ]
+    assert final["transcript"]["messages"][-1]["content"] == "完整回答"
+
+
+def test_diff_legacy_messages_detect_match_and_mismatch(tmp_path: Path) -> None:
     path = shadow_path(tmp_path, "s3")
     shadow = ShadowTurn(
         path,

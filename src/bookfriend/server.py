@@ -37,8 +37,9 @@ from .evidence import (
     rank_spans_for_answer,
     spans_from_tool_trace,
 )
+from .harness.legacy import materialize_legacy_session
 from .harness.shadow import ShadowTurn, diff_legacy_messages, shadow_path
-from .harness.store import load_session
+from .harness.store import load_session_readonly
 from .harness.projections import default_registry
 from .ingest import ingest_bytes, replace_book_text
 from .internal_auth import InternalAuthMiddleware
@@ -177,6 +178,7 @@ _turn_runtime_lock = threading.Lock()
 _turn_runtimes: OrderedDict[str, TurnRuntime] = OrderedDict()
 _active_turn_by_session: dict[str, str] = {}
 _send_lock = threading.Lock()
+_harness_lock = threading.Lock()
 MAX_TURN_RUNTIMES = max(
     8,
     int(os.environ.get("BOOKFRIEND_TURN_RUNTIMES", "128")),
@@ -467,7 +469,11 @@ def _active_turn_payload(
     }
 
 
-def _start_turn_snapshotter(store: Any, runtime: TurnRuntime) -> None:
+def _start_turn_snapshotter(
+    store: Any,
+    runtime: TurnRuntime,
+    shadow: ShadowTurn | None = None,
+) -> None:
     """Periodically project the live draft into the session log."""
 
     def loop() -> None:
@@ -489,6 +495,15 @@ def _start_turn_snapshotter(store: Any, runtime: TurnRuntime) -> None:
                     last_event_seq=seq,
                     elapsed_ms=int(snapshot["elapsed_ms"]),
                 )
+                if shadow is not None:
+                    shadow.attempt(
+                        text=str(snapshot["text"]),
+                        reasoning=str(snapshot["reasoning"]),
+                        process=list(snapshot["process"]),
+                        status_text=str(snapshot["status_text"]),
+                        elapsed_ms=int(snapshot["elapsed_ms"]),
+                        last_event_seq=seq,
+                    )
                 last_seq = seq
             except Exception:  # noqa: BLE001 - persistence must not kill the turn
                 log.exception(
@@ -517,6 +532,7 @@ def _start_shadow_turn(
             title=meta.title,
             turn_id=turn_id,
             question=question,
+            corpus_fingerprint=record.corpus_fingerprint,
         )
     except Exception:  # noqa: BLE001 - shadow is diagnostic, not user-facing
         log.exception("bookfriend: 启动 harness shadow 失败")
@@ -844,6 +860,55 @@ def _session_or_404(session_id: str) -> tuple[BookRecord, SessionMeta, SessionMa
                 _session_books[session_id] = record.id
             return record, meta, manager
     raise HTTPException(status_code=404, detail="找不到这个会话")
+
+
+def _ensure_harness_session(
+    record: BookRecord,
+    meta: SessionMeta,
+    manager: SessionManager,
+) -> Path:
+    """Return the harness log for a legacy session, backfilling it once.
+
+    Backfill is a read-path migration: old sessions keep their turn-level JSONL
+    as the import source, while every reader sees the same event projection.
+    """
+
+    path = shadow_path(record.sessions_dir, meta.id)
+    if path.is_file():
+        return path
+    with _harness_lock:
+        if not path.is_file():
+            materialize_legacy_session(
+                manager.store(meta).path,
+                path,
+                session_id=meta.id,
+                book_id=record.id,
+                title=meta.title,
+            )
+    return path
+
+
+def _harness_view(
+    record: BookRecord,
+    meta: SessionMeta,
+    session: Any,
+) -> dict[str, Any]:
+    view = default_registry().session_view(session)
+    view["book"] = record.to_dict()
+    projections = view["projections"]
+    if projections.get("pendingAsk") is None and meta.pending_ask:
+        projections["pendingAsk"] = meta.pending_ask
+    current_fingerprint = record.corpus_fingerprint
+    for message in projections["transcript"]["messages"]:
+        if message.get("role") != "assistant":
+            continue
+        fingerprint = str(message.get("corpus_fingerprint") or "")
+        message["stale_corpus"] = bool(
+            current_fingerprint
+            and fingerprint
+            and fingerprint != current_fingerprint
+        )
+    return view
 
 
 def _profile_updater(
@@ -1947,6 +2012,39 @@ def get_session(session_id: str) -> dict[str, Any]:
     }
 
 
+@app.get("/api/books/{book_id}/harness/sessions")
+def list_harness_sessions(book_id: str) -> list[dict[str, Any]]:
+    """Session-list projection for the new runtime."""
+
+    record = _record_or_404(book_id)
+    manager = SessionManager(record)
+    out: list[dict[str, Any]] = []
+    for meta in manager.list():
+        try:
+            _ensure_session_turn_state(record, meta, manager)
+            path = _ensure_harness_session(record, meta, manager)
+            session = load_session_readonly(path)
+            row = default_registry().snapshot(session)["sessionList"]
+            if not row.get("pending_ask") and meta.pending_ask:
+                row["pending_ask"] = meta.pending_ask
+            out.append(row)
+        except Exception:  # noqa: BLE001 - one bad row must not hide the book
+            log.exception("bookfriend: 读取会话投影失败 session=%s", meta.id)
+    out.sort(key=lambda row: int(row.get("updated_at") or 0), reverse=True)
+    return out
+
+
+@app.get("/api/sessions/{session_id}/projections")
+def get_session_projections(session_id: str) -> dict[str, Any]:
+    """The harness read model for one session, including backfilled history."""
+
+    record, meta, manager = _session_or_404(session_id)
+    _ensure_session_turn_state(record, meta, manager)
+    path = _ensure_harness_session(record, meta, manager)
+    session = load_session_readonly(path)
+    return _harness_view(record, meta, session)
+
+
 @app.get("/api/sessions/{session_id}/harness")
 def get_session_harness(session_id: str) -> dict[str, Any]:
     """Read-only projection of the parallel harness shadow log."""
@@ -1955,7 +2053,7 @@ def get_session_harness(session_id: str) -> dict[str, Any]:
     path = shadow_path(record.sessions_dir, session_id)
     if not path.is_file():
         raise HTTPException(status_code=404, detail="这一轮还没有 harness shadow")
-    session = load_session(path)
+    session = load_session_readonly(path)
     view = default_registry().session_view(session)
     view["diff"] = diff_legacy_messages(
         manager.store(meta).messages(
@@ -2451,7 +2549,6 @@ def send_message(
         runtime = TurnRuntime(turn_id, session_id, text)
         _remember_turn(runtime)
         _set_active_turn(session_id, turn_id)
-        _start_turn_snapshotter(store, runtime)
         shadow = _start_shadow_turn(
             record,
             meta,
@@ -2459,6 +2556,7 @@ def send_message(
             turn_id,
             text,
         )
+        _start_turn_snapshotter(store, runtime, shadow)
 
         process_snapshot: list[dict[str, Any]] = []
         reasoning_snapshot: list[str] = []

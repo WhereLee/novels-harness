@@ -8,6 +8,7 @@ import type {
   ContextInfo,
   DonePayload,
   ErrorPayload,
+  HarnessSessionRow,
   Health,
   KnowledgeOverview,
   KnowledgePriorItem,
@@ -16,6 +17,7 @@ import type {
   KnowledgeWikiItem,
   ProcessStep,
   SessionMeta,
+  SessionProjectionView,
   StatusPayload,
 } from "./types";
 
@@ -66,6 +68,22 @@ export async function listSessions(bookId: string): Promise<SessionMeta[]> {
 export async function createSession(bookId: string): Promise<SessionMeta> {
   return readJson<SessionMeta>(
     await fetch(`/api/books/${bookId}/sessions`, { method: "POST" }),
+  );
+}
+
+export async function listHarnessSessions(
+  bookId: string,
+): Promise<HarnessSessionRow[]> {
+  return readJson<HarnessSessionRow[]>(
+    await fetch(`/api/books/${bookId}/harness/sessions`),
+  );
+}
+
+export async function getSessionProjections(
+  sessionId: string,
+): Promise<SessionProjectionView> {
+  return readJson<SessionProjectionView>(
+    await fetch(`/api/sessions/${sessionId}/projections`),
   );
 }
 

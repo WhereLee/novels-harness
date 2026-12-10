@@ -8,7 +8,7 @@ FastAPI/agent code is not wired to it yet; that is a later migration phase.
 from .agent import AgentLoop, Inbox
 from .book_tools import register_book_tools
 from .events import SessionEvent, derive_messages, event_message
-from .legacy import import_legacy_session
+from .legacy import import_legacy_session, materialize_legacy_session
 from .llm import GenerateRequest, LegacyChatAdapter, LlmRuntime, StreamChunk
 from .projections import ProjectionRegistry, default_registry
 from .session import Session, SessionHeader
@@ -39,5 +39,6 @@ __all__ = [
     "event_message",
     "import_legacy_session",
     "load_session",
+    "materialize_legacy_session",
     "register_book_tools",
 ]

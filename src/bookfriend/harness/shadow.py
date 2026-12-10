@@ -7,6 +7,7 @@ derived transcripts before switching the API.
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +42,7 @@ class ShadowTurn:
         title: str,
         turn_id: str,
         question: str,
+        corpus_fingerprint: str = "",
     ):
         self.path = Path(path)
         if self.path.is_file():
@@ -55,22 +57,62 @@ class ShadowTurn:
                     title=title,
                 ),
             )
-        self.turn = len(self.session.events)
+        self.turn = sum(
+            1 for event in self.session.events if event.type == "turn/start"
+        )
         self.turn_id = turn_id
+        self.corpus_fingerprint = corpus_fingerprint
         self._finished = False
+        self._lock = threading.RLock()
         self.session.append(
             "turn/start",
             {"turn": self.turn, "turn_id": turn_id, "question": question},
         )
         self.session.append_surface(
             "user/message",
-            {"content": question, "source": {"kind": "user"}},
+            {
+                "content": question,
+                "source": {"kind": "user"},
+                "turn_id": turn_id,
+            },
         )
 
+    def attempt(
+        self,
+        *,
+        text: str,
+        reasoning: str,
+        process: list[dict[str, Any]],
+        status_text: str,
+        elapsed_ms: int,
+        last_event_seq: int,
+    ) -> None:
+        """Persist a live draft without adding it to the surface transcript."""
+
+        with self._lock:
+            if self._finished:
+                return
+            self.session.append(
+                "assistant/attempt",
+                {
+                    "turn_id": self.turn_id,
+                    "text": text,
+                    "reasoning": reasoning,
+                    "process": process,
+                    "status_text": status_text,
+                    "elapsed_ms": int(elapsed_ms),
+                    "last_event_seq": int(last_event_seq),
+                },
+            )
+
     def finish(self, result: QuestionResult) -> None:
-        if self._finished:
-            return
-        self._finished = True
+        with self._lock:
+            if self._finished:
+                return
+            self._finished = True
+            self._finish_locked(result)
+
+    def _finish_locked(self, result: QuestionResult) -> None:
         answer = str(result.answer or "")
         if not answer and isinstance(result.ask, dict):
             answer = str(result.ask.get("question") or "")
@@ -93,6 +135,11 @@ class ShadowTurn:
             value = getattr(result, key, None)
             if value:
                 data[key] = value
+        data["observed_spans"] = int(result.observed_spans or 0)
+        if result.error:
+            data["error"] = str(result.error)
+        if self.corpus_fingerprint:
+            data["corpus_fingerprint"] = self.corpus_fingerprint
         if result.status == "cancelled":
             data["interrupted"] = True
         self.session.append_surface("assistant/message", data)
