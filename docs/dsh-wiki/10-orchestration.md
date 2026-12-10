@@ -1395,6 +1395,20 @@ export function applyGoalEvent(state: GoalFoldState, event: SessionEvent): void 
 
 `GoalActivation` 只有 `armed` / `disarmed`，它是"本进程是否允许自动续跑"的开关，绝不写进 Session。Agent 创建时默认 disarmed；`goal/change` 提交时只有在 `pendingActivation.offset` 与事件 seq 精确匹配的那一次，才把 activation 设成 mutation 请求的值，否则一律 disarmed。
 
+**Evidence** `packages/goal/goal/src/types.ts:90-99`
+```ts
+export interface GoalView extends GoalSnapshot {
+  /** Highest admitted round number for this goal. */
+  readonly roundsStarted: number
+  /** Epoch milliseconds of the create mutation. */
+  readonly createdAt: number
+  /** Epoch milliseconds of the latest mutation. */
+  readonly updatedAt: number
+  /** Process-local continuation eligibility; never persisted. */
+  readonly activation: GoalActivation
+}
+```
+
 **Evidence** `packages/goal/goal/src/index.ts:256-271`
 ```ts
   protected async [Service.init](): Promise<void> {
@@ -1482,6 +1496,22 @@ create、resume 会 arm；pause、complete、block、clear 会 disarm。resume �
 ```
 
 每次 goal mutation 都会把 `needsCheckpoint` 置 true；driver 先 flush Session 做 durability checkpoint，flush 失败就 disarm 并放弃。checkpoint 之后要重新检查条件，因为等待期间可能来了新 mutation 或用户输入。
+
+**Evidence** `packages/goal/goal-round-driver/src/index.ts:302-313`
+```ts
+    ctx.on('goal/changed', ({ agent, change }) => {
+      const state = stateFor(agent)
+      state.needsCheckpoint = true
+      // A host-initiated pause stops goal execution: abort the live turn so the
+      // model cannot keep acting or resume in the same turn. A model-initiated
+      // pause (update_goal inside its own turn) finishes normally.
+      if (change.operation === 'pause' && agent.status === 'running'
+        && ctx.agents.currentInitiator() !== agent) {
+        agent.cancel({ kind: 'user' }, { keepInbox: true })
+      }
+      requestDrive(state)
+    })
+```
 
 **Evidence** `packages/goal/goal-round-driver/src/index.ts:146-162`
 ```ts
@@ -1659,6 +1689,13 @@ export function completionAuthority(ctx: Context, execution: GoalToolExecution):
 
 工具层的硬规则：模型不能 resume 一个 `paused` goal（必须由用户 resume）；`blocked` 在 goal-round 权限下必须已跑够 `blockedAfterConsecutiveRounds`（默认 3）轮，且必须给 `blocked_reason`。
 
+**Evidence** `packages/goal/tool-goal/src/index.ts:40-42`
+```ts
+export const Config: z<Config> = z.object({
+  blockedAfterConsecutiveRounds: z.number().step(1).min(1).default(3),
+})
+```
+
 **Evidence** `packages/goal/tool-goal/src/index.ts:281-295`
 ```ts
       if (args.action === 'pause' || args.action === 'resume') {
@@ -1765,6 +1802,22 @@ declare module '@deepseek-ai/dsh-session/types' {
 ```
 
 投影 `todos` 在 `todo/write` 时取新列表，在 `turn/start` 时清成 null：turn 结束时清单仍可见（UI 能展示刚完成的 checklist），下一 turn 开始则视为"站立计划"失效。它不会进入模型历史摘要。
+
+**Evidence** `packages/todo/tool-todo/src/types.ts:37-48`
+```ts
+declare module '@deepseek-ai/dsh-session-projection/types' {
+  interface SessionProjectionMap {
+    /**
+     * The agent's current whole todo list (the latest `todo/write` snapshot),
+     * or `null` before the first write. Whole-value rule: every `todo/write`
+     * carries the complete replacement list, so the fold is last-wins.
+     * Excluded from Session summary payloads, with `null` kept outside the
+     * exclusion mark so the pre-first-write value stays expressible.
+     */
+    todos: SessionProjectionSummaryExcluded<TodoItem[]> | null
+  }
+}
+```
 
 **Evidence** `packages/todo/tool-todo/src/index.ts:155-169`
 ```ts
