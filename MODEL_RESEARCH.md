@@ -99,7 +99,7 @@ DeepSeek 的 `deepseek-flash` 用 `deepseek_web_search`。为了多模型可比�
 
 - MiMo Console 的 Web Search Plugin 是否已开通。
 - 现有 MiMo key 对 `token-plan-cn` 是否仍有效；是否需要切到 `api.xiaomimimo.com`。
-- DeepSeek key 填入 `v2/.env.deepseek`。
+- DeepSeek key 填入 `v2/.env`（和 MiMo 共用同一个 env 文件）。
 - 是否同意“同一批原文片段”作为公平对比的输入。
 - 先用 Chat Completions 作为主协议。
 
