@@ -156,9 +156,9 @@ PYTHONPATH=src python -m bookfriend.evaluation --book <book_id>
 - 协议：默认 OpenAI Responses（无状态 `input` + `function_call_output`），流式 reasoning 和工具事件驱动过程面板；Chat Completions 只作应急回退。
 - 读者模式过程：流式时显示一行状态（在翻书/在读第 X 章），并保留 agent 在查证前后的短旁白（边查边说）；旁白不会在工具调用或重试时被清掉，完成后留在回答开头。侧栏可以关闭“边查边说（旁白）”：关闭后不再生成/显示工具前的短句，只保留状态行和最终回答，通常更快。lab 模式（`?lab=1`）保留完整步骤和 reasoning。
 - 工具：目录、原文检索（多关键词/章内过滤/连续短语优先）、读章、统计、章节卡、Wiki、联网、提问、阅读档案更新；研究子 Agent 默认关闭，需 `BOOKFRIEND_ENABLE_RESEARCH=on`。
-- 证据护栏：读者只显示本轮可定位的 `quoted` 引用；有查过记录但没有可定位引文时显示“本轮未引用原句”，无原文观察时显示“本轮未查原文”；0 工具引文重写、未核引文去引号并就地标注、归属检查。`AnswerVerifier`/`ClaimChecker` 尚未接入 Web 对话路径（实验代码）。
+- 证据护栏：读者只显示本轮可定位的 `quoted` 引用；有查过记录但没有可定位引文时显示“本轮未引用原句”，无原文观察时显示“本轮未查原文”；0 工具引文重写、未核引文去引号并就地标注、归属检查。`ClaimChecker` 可通过 `BOOKFRIEND_CLAIM_CHECK=on` 接入（默认关闭，逐 claim 判定会增加延迟）；`AnswerVerifier` 仍只用于离线/评测。
 - 会话：append-only JSONL，刷新恢复，支持多会话、停止/重试、手动压缩；reader 隐藏零消息和仅取消的会话。
-- 前端：React 19 + Vite + TypeScript，`web-next/` 是新的 reader 界面，由后端挂在 `/`；阅读列 720px，纸色/墨色/少量朱砂，会话按日期分组并可搜索，引用抽屉显示精确引文块和上下文，移动端为抽屉导航。旧界面保留在 `/legacy/?lab=1`，用于 lab/知识库/完整过程面板。
+- 前端：React 19 + Vite + TypeScript，`web-next/` 是新的 reader 界面，由后端挂在 `/`；阅读列 720px，纸色/墨色/少量朱砂，会话按日期分组并可搜索、删除，引用抽屉显示精确引文块和上下文，移动端为抽屉导航。旧界面保留在 `/legacy/?lab=1`，用于 lab/知识库/完整过程面板。Playwright 冒烟覆盖书架、会话、旁白持久化、引用抽屉、390/768/1440、长回答、reduced motion、提问卡、停止/继续、错误重试和上传对话框。
 
 ## 开发守则
 
@@ -184,4 +184,5 @@ AI 链路可靠性（turn 幂等、SSE 续传、deadline、取消）见
 
 产品验收以真实浏览器连续对话 + 后端 Journal/usage/trace 证据为准。现有
 pytest 只作回归参考，不是验收门槛；前端改动用
-`cd web-next && npm run lint && npm test && npm run build` 检查类型、测试和构建。
+`cd web-next && npm run lint && npm test && npm run build && npm run test:e2e`
+检查类型、测试、构建和真实浏览器冒烟。

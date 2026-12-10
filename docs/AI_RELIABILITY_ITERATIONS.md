@@ -307,14 +307,40 @@ The model could read four ranges around a search hit and still miss it.
 
 ### Tests
 
-- Full backend suite: 359 passed.
+- Full backend suite: 365 passed.
 - `ruff check src/bookfriend src/novel_harness tests`: clean.
 - Frontend `npm run lint`, `npm test`, `npm run build`: clean.
+- Playwright `npm run test:e2e`: 13 passed (Chrome channel, real backend
+  plus deterministic SSE routes).
+
+## Reader-facing quality pass
+
+- **First appearance:** questions containing 第一次出场/初登场/首次出现/最早
+  提到 get a turn-level search+read requirement. If the model answers from
+  `book_memory` without reading, the agent retries once. Probe: 黄蓉 first
+  appearance → 第07章 比武招亲, quoted line 143, 25.3s.
+- **Stale corpus:** old turns with a different fingerprint show
+  “这条回答基于旧正文，替换后仅作历史保留。”; their citation button is hidden
+  so rewritten line numbers cannot be opened. Verified with a disposable book
+  through the real replace API.
+- **Session list:** titles stuck on “新对话” are backfilled from the first
+  question without touching `updated_at`; each row has a confirmed delete
+  action. Deleting the active session returns to the book.
+- **Claim checker:** wired behind `BOOKFRIEND_CLAIM_CHECK=off` (default). On
+  adds one judge call per extracted claim (max 8); off keeps latency low.
+- **Cross-turn stance:** exact repeats and explicit follow-ups inherit the
+  previous answer as a stance ledger; a change requires “我改选…，因为…”.
+- **Quote read cost:** quote-mode read hints redirect only the first miss per
+  chapter; after the hit line is read, later requested ranges are allowed.
+  60.3s/6 tools → 26.9s/5 tools with the same correct citation.
 
 ## Next
 
-1. Fake provider fault suite (timeout, 429, 500, half stream, malformed SSE).
-2. Provider-level cancel that can close a silent HTTP connection.
-3. Durable turn state across server restarts, if the product needs it.
-4. Frontend polish: Playwright/visual regression, 1440/long-content states, lab
-   migration.
+1. Visual snapshot baselines and 100+ session rendering performance.
+2. Durable turn state across server restarts, if the product needs it.
+3. Faster tool-planning model or shorter planning prompts for 60–90s
+   comparison turns.
+4. Rebuild/backfill `book_map` first-appearance data (behavior is guarded, data
+   is still sampled).
+5. A per-turn “严格核对” switch instead of the env-only claim check.
+6. Non-stream request cancel that can close a silent socket immediately.
