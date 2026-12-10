@@ -158,6 +158,10 @@ bookfriend-harness project <session.jsonl> --key transcript
 >
 > 新的 V1 计划把 Phase 1 拆成 V1-01（session/event 内核）和 V1-10（旧数据迁移）。V1-01 已按本页 03/04 的源码事实落地：transcript 用 append-origin surface，model history 用 surface fold；未知非 `ignorable` 事件 fail-closed；repair 区分 `TOOL_NOT_STARTED` / `TOOL_OUTCOME_UNKNOWN`；JSONL 写打开负责 torn-tail 截断和 repair，只读打开不写；当前 lease 是单进程实现，跨进程 lease 后置。旧数据 parity 不在 V1-01，放在 V1-10。
 
+> **V1-02a 实施注记（2026-12-11）**
+>
+> V1-02 拆成 V1-02a（LLM runtime + Responses/Chat）和 V1-02b（Messages adapter）。V1-02a 已实现 provider registry、prepared call、StreamChunk/BlockAssembler、compact stream、attempt 帧、retry/fallback/timeout/cancel、usage 归一、错误分类、Responses/Chat adapter，并扩展 Session 的 reasoning/source/usage 校验。关键差异：fallback 是显式 route plan（首内容前才切换），不是 DSH 的自动 failover；retry executor 在 02a，`llm/retry` 持久化留给 V1-04；02a 不写 Session，只产生 attempt 帧；Messages 留到 02b，02a 用 fake Messages-like adapter 验证前向兼容。测试：V1-02a 90 passed，全量后端 491 passed。
+
 ### Phase 2：Agent loop + LLM + tools
 
 新增：

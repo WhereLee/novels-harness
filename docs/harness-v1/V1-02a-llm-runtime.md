@@ -1661,8 +1661,7 @@ tests/test_harness_v1_02a_sse.py
 tests/test_harness_v1_02a_assembler.py
 tests/test_harness_v1_02a_stream.py
 tests/test_harness_v1_02a_transport.py
-tests/test_harness_v1_02a_responses_adapter.py
-tests/test_harness_v1_02a_chat_adapter.py
+tests/test_harness_v1_02a_adapters.py
 tests/test_harness_v1_02a_runtime.py
 tests/test_harness_v1_02a_retry.py
 tests/test_harness_v1_02a_fallback.py
@@ -1732,26 +1731,115 @@ tests/test_harness_v1_02a_session_schema.py
 3. 如果实现中发现 wiki 12 的行号/片段漂移，按源码修正并重新跑证据审计。
 4. 证据审计必须保持 `0 missing / 0 bad range / 0 snippet miss / 0 page without evidence`。
 
-## 11. 审查记录
+## 11. 实现结果（2026-12-11）
 
-待实现后填写。审查至少覆盖：
+新增：
 
-- [ ] `StreamChunk` 字段名/位置与 DSH 对齐（`blockType`、`argumentsDelta`、`replayState`）。
-- [ ] usage 在 finish 前；finish 后 runtime 不再 yield。
-- [ ] max-tokens 同时裁剪 block 与 replay metadata。
-- [ ] interrupted prefix 不含 tool-call。
-- [ ] adapter throw 归一化；非 Error -> UNKNOWN；consumer 错误不被吞。
-- [ ] `prepare_call` 只能 dispatch 一次；config 漂移 -> INVALID_PREPARED_CALL。
-- [ ] registry dispose/replace 原子性；重复 provider 拒绝。
-- [ ] retry callback 顺序；取消时无 `retry-started`；`maxRetries` 语义。
-- [ ] fallback 只在首内容前；取消/内容后不切换。
-- [ ] cancel 真正关闭 socket；idle timeout 分类 TIMEOUT。
-- [ ] usage cache 减法与 total 一致性。
-- [ ] reasoning/source/usage schema 扩展不破坏 V1-01。
-- [ ] 02a 能在不改 runtime 的情况下注册 fake Messages-like adapter。
-- [ ] 02a 的公共类型已覆盖 thinking/tool_use/usage/replay seam。
-- [ ] core 不 import 旧模块；未改 server/API/前端。
-- [ ] 无临时 dict/thread 冒充 registry 或 retry 状态。
-- [ ] 全量测试、ruff、wiki 审计通过。
+```text
+src/bookfriend/harness/llm/
+  __init__.py
+  types.py
+  errors.py
+  cancel.py
+  sse.py
+  transport.py
+  assembler.py
+  stream.py
+  attempts.py
+  adapter.py
+  runtime.py
+  retry.py
+  fallback.py
+  config.py
+  usage.py
+  adapters/
+    __init__.py
+    common.py
+    openai_responses.py
+    openai_chat.py
+```
+
+修改：
+
+```text
+src/bookfriend/harness/session/events.py
+  # reasoning block、assistant source、usage 形状校验
+```
+
+测试：
+
+```text
+tests/test_harness_v1_02a_types.py
+tests/test_harness_v1_02a_sse.py
+tests/test_harness_v1_02a_assembler.py
+tests/test_harness_v1_02a_stream.py
+tests/test_harness_v1_02a_transport.py
+tests/test_harness_v1_02a_adapters.py
+tests/test_harness_v1_02a_runtime.py
+tests/test_harness_v1_02a_retry.py
+tests/test_harness_v1_02a_fallback.py
+tests/test_harness_v1_02a_cancel.py
+tests/test_harness_v1_02a_usage.py
+tests/test_harness_v1_02a_session_schema.py
+```
+
+结果：
+
+- V1-02a 子集：90 passed；
+- 全量后端：491 passed；
+- ruff：clean；
+- 本地真实 HTTP SSE server 覆盖首 token、取消关闭 socket、idle timeout；
+- 未接 server/API/前端；未写 Session；
+- V1-02b Messages adapter 未实现；fake Messages-like adapter 前向兼容测试已通过；
+- 旧应用仍走 `novel_harness.llm`，未改动。
+
+## 12. 审查记录
+
+### 12.1 自审发现与修复（2026-12-11）
+
+1. **`RetryExecutor` 消费 chunk 但没有 yield `AttemptChunk`**
+   `FallbackExecutor` 因此看不到“是否已经产生内容”，消费者也丢失 attempt 帧。已改为 `yield from _consume(...)`，并补 fallback 内容测试。
+2. **`UrllibHttpTransport` 使用 `read(8192)`**
+   会阻塞到缓冲区填满或 EOF，首 token 实际不流式。已改为优先 `read1(8192)`，并补本地 SSE server 首 token 测试。
+3. **idle timeout 不能中断阻塞 read**
+   watchdog 取消 token 后，socket read 仍可能等到 5s 的 server 超时。已给流式响应设置 socket read timeout，并把 `TransportError(timeout)` 映射为 `TIMEOUT`；本地 SSE test 验证 <2s。
+4. **`OpenAIResponsesAdapter.provider_info` 签名不接收 provider**
+   registry 注册真实 adapter 时直接 TypeError。已修复，并加 `LlmRuntime` + 真实 adapter 集成测试。
+5. **`AdapterRegistrationHandle.replace([])` 被拒绝**
+   与 DSH 的“空 replace 合法、dispose 前可保持零 route”不一致。已加 `allow_empty`，并补测试。
+6. **retry wait 中取消后仍可能 schedule fallback**
+   `FallbackExecutor` 在 `RetryExecutor` 返回后没有再次检查取消。已加 `cancel.cancelled` 检查，并补测试。
+7. **`AssistantStreamRecord` 没有 serializer**
+   V1-04 无法持久化 compact stream。已增加 `assistant_stream_record_to_record/from_record` 与 round-trip 测试。
+8. **空 `api_key` 没有 fail-closed**
+   adapter 会带着无认证请求发出。已加 `MISSING_CREDENTIAL` 检查与测试。
+9. **consumer 提前关闭时内层 iterator 未关闭**
+   retry/fallback 生成器被关闭时，底层 attempt/HTTP iterator 可能残留。已在 `_consume`、`FallbackExecutor` 的 `finally` 中关闭。
+10. **SSE BOM / 空 delta / 边界**
+    补了 UTF-8 BOM、空 delta、bad tool args、content filter、incomplete max-tokens、failed event 等测试。
+
+### 12.2 审查 checklist
+
+- [x] `StreamChunk` 字段名/位置与 DSH 对齐（`blockType`、`argumentsDelta`、`replayState`）。
+- [x] usage 在 finish 前；finish 后 runtime 不再 yield。
+- [x] max-tokens 同时裁剪 block 与 replay metadata。
+- [x] interrupted prefix 不含 tool-call。
+- [x] adapter throw 归一化；非 Error -> UNKNOWN；consumer 错误不被吞。
+- [x] `prepare_call` 只能 dispatch 一次；config 漂移 -> INVALID_PREPARED_CALL。
+- [x] registry dispose/replace 原子性；重复 provider 拒绝。
+- [x] retry callback 顺序；取消时无 `retry-started`；`maxRetries` 语义。
+- [x] fallback 只在首内容前；取消/内容后不切换。
+- [x] cancel 真正关闭 socket；idle timeout 分类 TIMEOUT。
+- [x] usage cache 减法与 total 一致性。
+- [x] reasoning/source/usage schema 扩展不破坏 V1-01。
+- [x] 02a 能在不改 runtime 的情况下注册 fake Messages-like adapter。
+- [x] 02a 的公共类型已覆盖 thinking/tool_use/usage/replay seam。
+- [x] core 不 import 旧模块；未改 server/API/前端。
+- [x] 无临时 dict/thread 冒充 registry 或 retry 状态。
+- [x] 全量测试、ruff、wiki 审计通过。
+
+### 12.3 结论
+
+自审无阻塞问题；V1-02a 子集 90 passed，全量后端 491 passed，ruff clean，wiki 证据审计 0/0/0/0。V1-02a 标记完成；独立子代理审查如有后续发现，按“审查发现”追加修复，不改变本次完成结论的已有证据。
 
 审查发现必须写入本文件与 `docs/开发404.md`；有阻塞问题必须修复并补测试，不能带入 V1-02b / V1-03。
