@@ -244,10 +244,19 @@ session; deleting is available per session.
 
 ### 15. Long-turn latency
 
-- Narration can be disabled per reader; quote mode still has 60–90s turns.
-- Measure after the read-hint change.
-- Next levers: fewer tool calls, faster model for tool planning, quote-only
-  first-read policy, provider total deadline (already present).
+Measured after the read-hint change:
+
+- Quote question: 60.3s / 6 tools → 26.9s / 5 tools with the same correct
+  quoted citation (第40章 第267行).
+- First-appearance question: 25.3s / 6 tools, quoted line 143.
+- “继续” comparison follow-up: 86.8s; trace shows the final LLM call alone is
+  30.1s, and the first planning call 32.4s. Tools are not the bottleneck here.
+- Narration can be disabled per reader; quote mode is now ~27s on the canonical
+  probe.
+
+Remaining levers: faster/cheaper model for tool planning, fewer planning
+tokens, or provider-side streaming speed. These are model/architecture choices,
+not frontend fixes.
 
 ## Session completion criteria
 
@@ -259,4 +268,6 @@ This pass can stop when:
 4. frontend lint/test/build and backend ruff/pytest pass;
 5. docs and commits are updated.
 
-Items 8–15 remain follow-up work after this pass unless they become blocking.
+All five are met. Items 8–15 are now either done (with evidence above) or
+reduced to explicit follow-ups: chat visual baselines, CI wiring, a per-turn
+strict-check switch, map data rebuild, non-stream cancel, and faster planning.

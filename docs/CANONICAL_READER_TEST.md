@@ -145,7 +145,22 @@ Browser evidence:
   The planning-only guard now retries that shape; a repeat is reported as a
   failed turn instead of a fake answer.
 
-### Stability and remaining risks
+### Final smoke after reader-quality pass (run I)
+
+- **155.1s**, 4 LLM calls, 3 tools, 851 chars, 5 quoted citations; first delta
+  at 130.9s.
+- Judgment: 江南六怪 (李萍 explicitly second), with concrete 第03章, 第06章
+  scenes and a comparison against 李萍/马钰/洪七公/六怪.
+- No narration (`narration:false`), no quote retry, no stream/final flip.
+- Trace: step 4 timed out at 45s after the model emitted a malformed
+  `read_chapter` tool name; the retry produced the final in 63.5s. The final
+  LLM call alone was 63.5s / 1,625 completion tokens — provider slowness, not
+  tool or frontend latency.
+- This run is an outlier vs. the 25–35s clean runs; it shows the remaining
+  model-speed risk. For a faster reader experience, narration off is the only
+  reliable lever; quote turns are ~27s after the read-hint change.
+
+## Stability and remaining risks
 
 - Runs B–H all chose 李萍; the earlier two runs (before the timeout and
   stance-preservation fixes) chose 洪七公+黄蓉 and 江南七怪.  The stance is now
