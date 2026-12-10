@@ -8,6 +8,7 @@ __pycache__/
 .pytest_cache/
 .venv/
 data/library/
+data/backups/
 web/node_modules/
 web/dist/
 web-next/node_modules/
