@@ -536,3 +536,16 @@ tests/test_harness_v1_01_projections.py
 - 服务、API、前端未改动；
 - 单进程 lease 是明确的 V1 本地实现，跨进程 lease 后置；
 - legacy 数据 parity 未做，按计划放在 V1-10。
+
+## 12. 审查记录
+
+初始提交 `6a11177` 审查后修复于 `f2c4f9f`：
+
+1. 只读 cold read 改为内存补 closers，并增加 `persisted_event_count`；
+2. `surfaceOp` 对齐 DSH：append 字符串、replace start/end、sourceEventSeqs 顶层；
+3. `append_committed` 先做 surface probe，再写 sink/内存；
+4. event data / header metadata 深层冻结，拒绝非 JSON 值；
+5. sourceEventSeqs 在构造、批量 append、committed append 中统一校验；
+6. handle 关闭后拒绝读，负 offset/length 拒绝。
+
+审查后的测试与检查：V1-01 32 passed，全量后端 401 passed，ruff clean，wiki 证据审计 0/0/0/0。
