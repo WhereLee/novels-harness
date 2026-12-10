@@ -160,7 +160,7 @@ bookfriend-harness project <session.jsonl> --key transcript
 
 > **V1-02a 实施注记（2026-12-11）**
 >
-> V1-02 拆成 V1-02a（LLM runtime + Responses/Chat）和 V1-02b（Messages adapter）。V1-02a 已实现 provider registry、prepared call、StreamChunk/BlockAssembler、compact stream、attempt 帧、retry/fallback/timeout/cancel、usage 归一、错误分类、Responses/Chat adapter，并扩展 Session 的 reasoning/source/usage 校验。关键差异：fallback 是显式 route plan（首内容前才切换），不是 DSH 的自动 failover；retry executor 在 02a，`llm/retry` 持久化留给 V1-04；02a 不写 Session，只产生 attempt 帧；Messages 留到 02b，02a 用 fake Messages-like adapter 验证前向兼容。测试：V1-02a 90 passed，全量后端 491 passed。
+> V1-02 拆成 V1-02a（LLM runtime + Responses/Chat）和 V1-02b（Messages adapter）。V1-02a 已实现 provider registry、prepared call、StreamChunk/BlockAssembler、compact stream、attempt 帧、retry/fallback/timeout/cancel、usage 归一、错误分类、Responses/Chat adapter，并扩展 Session 的 reasoning/source/usage 校验。关键差异：fallback 是显式 route plan（首内容前才切换），不是 DSH 的自动 failover；retry executor 在 02a，`llm/retry` 持久化留给 V1-04；02a 不写 Session，只产生 attempt 帧；Messages 留到 02b，02a 用 fake Messages-like adapter 验证前向兼容。测试：V1-02a 100 passed，全量后端 501 passed。
 
 ### Phase 2：Agent loop + LLM + tools
 

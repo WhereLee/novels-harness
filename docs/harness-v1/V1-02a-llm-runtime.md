@@ -1098,7 +1098,7 @@ class RetryExecutor:
    - `retry = state.retry + 1`；
    - `retry_id` 首次生成 UUID，后续复用；
    - 构造 `RetrySchedule`，先调用 `on_scheduled`（V1-04 在这里 append `llm/retry`），再 `cancel.wait(delay)`；
-   - 等待被取消 -> yield `AttemptEnd(aborted)`/结束，不调用 `on_started`；
+   - 等待被取消 -> 不再发起下一次 attempt，不调用 `on_started`；上一条 `AttemptEnd(failure)` 是最后一条 outcome，由调用方决定 turn/step 收尾；
    - 等待成功 -> 调用 `on_started`（V1-04 在这里 append `llm/retry-started`），更新 state，进入下一次 attempt。
 7. `maxRetries` 是首次之后的重试次数；`max_retries=0` 表示不重试。
 8. `always` 模式无上限，直到成功、取消或调用方停止；测试必须用 cancel 收尾。`always` 忽略 `max_retries` / `retryable_codes`，但字段仍保留在类型里，便于配置复用。
@@ -1785,8 +1785,8 @@ tests/test_harness_v1_02a_session_schema.py
 
 结果：
 
-- V1-02a 子集：90 passed；
-- 全量后端：491 passed；
+- V1-02a 子集：100 passed；
+- 全量后端：501 passed；
 - ruff：clean；
 - 本地真实 HTTP SSE server 覆盖首 token、取消关闭 socket、idle timeout；
 - 未接 server/API/前端；未写 Session；
@@ -1818,7 +1818,35 @@ tests/test_harness_v1_02a_session_schema.py
 10. **SSE BOM / 空 delta / 边界**
     补了 UTF-8 BOM、空 delta、bad tool args、content filter、incomplete max-tokens、failed event 等测试。
 
-### 12.2 审查 checklist
+### 12.2 独立审查发现与修复（2026-12-11）
+
+独立审查返回 6 个阻塞项，全部修复并补测试：
+
+1. **Chat content_filter 丢失 usage**
+   `_settle` 先调用 `_finish_reason` 抛 `CONTENT_REFUSED`，后发 usage。已改为 content_filter 时先 yield `UsageChunk` 再抛错；测试覆盖。
+2. **空 tool-call name 崩溃**
+   `ToolCallBlock` 拒绝空 name，但 DSH assembler 允许 `name: ''`；max-tokens 裁剪前先装配所有 block，截断 tool call 会崩。已允许空 name（tool runtime 再拒绝执行），并补 max-tokens 截断测试。
+3. **connect 阶段取消不可中断**
+   `urlopen` 阻塞在 connect/响应头等待，cancel callback 尚未注册。已把 connect 放入 worker thread，主线程每 50ms 检查 cancel；取消时立即 ABORTED，worker 返回后关闭响应；补本地慢 header server 测试。
+4. **缺少 totalTokens 合成**
+   provider 未给 total 时返回 None。已按 `prompt_total + output`（含 cache write）合成；补测试。
+5. **fallback 在 id-only tool-call delta 后仍可切换**
+   `_chunk_has_content` 只在 delta 有参数/name 时算内容。已改为任何 `ToolCallDelta` 都算内容；补测试。
+6. **Chat cache-write 重复计数**
+   `cache_creation_input_tokens` 被读入 cache_write，但未从 prompt_total 扣除，导致 input/cache 不 disjoint。已按契约从 Chat 归一化中移除该字段；补测试。
+
+非阻塞项同时修复：
+
+- Session usage 校验不再强制 total 与 input/output 一致（只校验形状和 reasoning 子集）；
+- Responses 未支持的 incomplete reason 改为 `INVALID_RESPONSE`；
+- Retry consumer 异常不再被当作 adapter failure 触发 retry；
+- `_for_adapter` 读取 registry 加锁；
+- SSE BOM 分片、event type mismatch 补处理；
+- IdleWatchdog 改为 deadline 检查，避免 pulse 丢失；
+- Chat `include_usage` 改为配置项；
+- 修正文档中“retry wait 取消会 yield AttemptEnd(aborted)”的不准确描述。
+
+### 12.3 审查 checklist
 
 - [x] `StreamChunk` 字段名/位置与 DSH 对齐（`blockType`、`argumentsDelta`、`replayState`）。
 - [x] usage 在 finish 前；finish 后 runtime 不再 yield。
@@ -1838,8 +1866,8 @@ tests/test_harness_v1_02a_session_schema.py
 - [x] 无临时 dict/thread 冒充 registry 或 retry 状态。
 - [x] 全量测试、ruff、wiki 审计通过。
 
-### 12.3 结论
+### 12.4 结论
 
-自审无阻塞问题；V1-02a 子集 90 passed，全量后端 491 passed，ruff clean，wiki 证据审计 0/0/0/0。V1-02a 标记完成；独立子代理审查如有后续发现，按“审查发现”追加修复，不改变本次完成结论的已有证据。
+自审 + 独立审查发现的阻塞项均已修复并补测试；V1-02a 子集 100 passed，全量后端 501 passed，ruff clean，wiki 证据审计 0/0/0/0。V1-02a 标记完成。
 
 审查发现必须写入本文件与 `docs/开发404.md`；有阻塞问题必须修复并补测试，不能带入 V1-02b / V1-03。
