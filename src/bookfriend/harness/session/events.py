@@ -87,12 +87,27 @@ def _require_str(value: Any, name: str, *, allow_empty: bool = False) -> str:
     return value
 
 
-def _validate_blocks(blocks: Any, *, allow_tool_call: bool) -> None:
+def _validate_blocks(
+    blocks: Any,
+    *,
+    allow_tool_call: bool,
+    allow_reasoning: bool = False,
+) -> None:
     for index, block in enumerate(_require_list(blocks, "message.content")):
         block = _require_dict(block, f"message.content[{index}]")
         block_type = _require_str(block.get("type"), f"content[{index}].type")
         if block_type == "text":
             _require_str(block.get("text"), f"content[{index}].text", allow_empty=True)
+        elif block_type == "reasoning":
+            if not allow_reasoning:
+                raise SessionValidationError(
+                    f"content[{index}]: reasoning is only valid on assistant messages"
+                )
+            _require_str(
+                block.get("text"),
+                f"content[{index}].text",
+                allow_empty=True,
+            )
         elif block_type == "tool-call":
             if not allow_tool_call:
                 raise SessionValidationError(
@@ -116,19 +131,71 @@ def _validate_message(
     *,
     expected_role: str,
     allow_tool_call: bool = False,
+    allow_reasoning: bool = False,
 ) -> None:
     message = _require_dict(message, "message")
     if message.get("role") != expected_role:
         raise SessionValidationError(
             f"message.role must be {expected_role!r}, got {message.get('role')!r}"
         )
-    _validate_blocks(message.get("content"), allow_tool_call=allow_tool_call)
+    _validate_blocks(
+        message.get("content"),
+        allow_tool_call=allow_tool_call,
+        allow_reasoning=allow_reasoning,
+    )
+    if expected_role == "assistant":
+        _validate_message_source(message.get("source"))
     if expected_role == "tool":
         _require_str(message.get("toolCallId"), "message.toolCallId")
         if message.get("isError") is not None and not isinstance(
             message.get("isError"), bool
         ):
             raise SessionValidationError("message.isError must be a boolean")
+
+
+def _validate_message_source(source: Any) -> None:
+    """Validate assistant attribution when a producer supplies it."""
+
+    if source is None:
+        return
+    source = _require_dict(source, "message.source")
+    if source.get("kind") != "model":
+        raise SessionValidationError("message.source.kind must be 'model'")
+    _require_str(source.get("provider"), "message.source.provider")
+    _require_str(source.get("model"), "message.source.model")
+    replay_state = source.get("replayState")
+    if replay_state is not None:
+        try:
+            _assert_lossless(replay_state, "message.source.replayState")
+        except TypeError as exc:
+            raise SessionValidationError(str(exc)) from exc
+
+
+def _validate_usage(usage: Any) -> None:
+    usage = _require_dict(usage, "usage")
+    input_tokens = _require_int(usage.get("inputTokens"), "usage.inputTokens")
+    output_tokens = _require_int(usage.get("outputTokens"), "usage.outputTokens")
+    for key in (
+        "totalTokens",
+        "cacheReadTokens",
+        "cacheWriteTokens",
+        "reasoningTokens",
+    ):
+        value = usage.get(key)
+        if value is not None:
+            _require_int(value, f"usage.{key}")
+    reasoning = usage.get("reasoningTokens")
+    if reasoning is not None and reasoning > output_tokens:
+        raise SessionValidationError("usage.reasoningTokens must not exceed outputTokens")
+    total = usage.get("totalTokens")
+    if total is not None:
+        known = input_tokens + output_tokens
+        known += usage.get("cacheReadTokens") or 0
+        known += usage.get("cacheWriteTokens") or 0
+        if total < known:
+            raise SessionValidationError(
+                "usage.totalTokens must cover input and output counts"
+            )
 
 
 def _validate_stream(stream: Any) -> None:
@@ -180,10 +247,11 @@ def validate_event_data(event_type: str, data: dict[str, Any]) -> None:
             data.get("message"),
             expected_role="assistant",
             allow_tool_call=True,
+            allow_reasoning=True,
         )
         _validate_stream(data.get("stream"))
         if data.get("usage") is not None:
-            _require_dict(data.get("usage"), "usage")
+            _validate_usage(data.get("usage"))
         if data.get("interrupted") is not None and data.get("interrupted") is not True:
             raise SessionValidationError("assistant/message interrupted must be true")
     elif event_type == "assistant/attempt":
