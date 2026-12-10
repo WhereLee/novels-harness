@@ -158,7 +158,7 @@ test("session delete API removes a disposable session", async ({
   expect(missing.status()).toBe(404);
 });
 
-test("deleting the active session leaves a usable session page", async ({
+test("deleting the active session asks in-app and leaves a usable page", async ({
   page,
   request,
 }) => {
@@ -174,13 +174,21 @@ test("deleting the active session leaves a usable session page", async ({
   await page.goto(`/books/${picked.book.id}/sessions/${created.id}`);
   await expect(page.getByRole("textbox", { name: "输入问题" })).toBeVisible();
 
-  page.on("dialog", (dialog) => {
-    if (dialog.type() === "confirm") void dialog.accept();
-  });
   const activeRow = page.locator(".session-row-wrap", {
     has: page.locator(".session-row.is-active"),
   });
+  const confirm = page.getByRole("dialog");
   await activeRow.getByRole("button", { name: /删除会话/ }).click();
+  await expect(confirm).toBeVisible();
+  await expect(confirm).toContainText("删除这段对话？");
+  await expect(confirm).toContainText("删除后不可恢复");
+  await confirm.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(confirm).toBeHidden();
+  await expect(page).toHaveURL(new RegExp(created.id));
+
+  await activeRow.getByRole("button", { name: /删除会话/ }).click();
+  await expect(confirm).toBeVisible();
+  await confirm.getByRole("button", { name: "删除", exact: true }).click();
 
   await expect(page).not.toHaveURL(new RegExp(created.id));
   await expect(page.getByRole("textbox", { name: "输入问题" })).toBeVisible();

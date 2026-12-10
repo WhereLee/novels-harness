@@ -8,6 +8,7 @@ import type { ChatMessage, Citation, SessionMeta } from "../../types";
 import { formatRelative } from "../../lib/format";
 import { errorText } from "../../lib/errors";
 import { ArrowLeftIcon, MenuIcon, CloseIcon, PlusIcon } from "../../ui/icons";
+import { Modal } from "../../ui/Modal";
 import { CitationDrawer } from "../citations/CitationDrawer";
 import { SessionSidebar } from "../sessions/SessionSidebar";
 import { Composer } from "./Composer";
@@ -69,6 +70,7 @@ export function BookPage() {
   const [citations, setCitations] = useState<Citation[]>([]);
   const [citationsOpen, setCitationsOpen] = useState(false);
   const [deletingId, setDeletingId] = useState("");
+  const [pendingDelete, setPendingDelete] = useState<SessionMeta | null>(null);
   const [ask, setAsk] = useState<{
     question: string;
     options?: string[];
@@ -118,6 +120,7 @@ export function BookPage() {
       setDeletingId(id);
     },
     onSuccess: (_result, id) => {
+      setPendingDelete(null);
       queryClient.setQueryData<SessionMeta[]>(
         ["sessions", bookId],
         (current) => current?.filter((session) => session.id !== id),
@@ -131,6 +134,7 @@ export function BookPage() {
       setDeletingId("");
     },
     onError: (error) => {
+      setPendingDelete(null);
       setErrorBanner(
         error instanceof Error ? error.message : "删除会话失败。",
       );
@@ -138,10 +142,12 @@ export function BookPage() {
   });
 
   const deleteOneSession = (session: SessionMeta) => {
-    if (!window.confirm(`删除“${session.title || "新对话"}”？删除后不可恢复。`)) {
-      return;
-    }
-    deleteOne.mutate(session.id);
+    setPendingDelete(session);
+  };
+
+  const confirmDelete = () => {
+    if (!pendingDelete || deleteOne.isPending) return;
+    deleteOne.mutate(pendingDelete.id);
   };
 
   const refreshSessions = () => {
@@ -569,6 +575,38 @@ export function BookPage() {
           />
         </main>
       </div>
+
+      <Modal
+        open={Boolean(pendingDelete)}
+        onOpenChange={(open) => {
+          if (!open && !deleteOne.isPending) setPendingDelete(null);
+        }}
+        title="删除这段对话？"
+        description={
+          pendingDelete ? `“${pendingDelete.title || "新对话"}”` : undefined
+        }
+      >
+        <p className="delete-copy">
+          删除后不可恢复。对话记录和引用会一起清掉，书本身不受影响。
+        </p>
+        <div className="form-actions">
+          <button
+            className="ghost-button"
+            onClick={() => setPendingDelete(null)}
+            disabled={deleteOne.isPending}
+            autoFocus
+          >
+            取消
+          </button>
+          <button
+            className="primary-button"
+            onClick={confirmDelete}
+            disabled={deleteOne.isPending}
+          >
+            {deleteOne.isPending ? "正在删除…" : "删除"}
+          </button>
+        </div>
+      </Modal>
 
       <CitationDrawer
         bookId={bookId}

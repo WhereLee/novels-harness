@@ -173,12 +173,15 @@ become a real product requirement. Document the loss window.
   next list request, without touching `updated_at` (so they keep their place).
 - Each row has a hover/focus delete action with a confirmation; deleting the
   active session returns to the book and selects/creates the next one.
+- The confirmation is an in-app modal (same paper/ink styling), not a browser
+  `window.confirm`; it shows the session title, “删除后不可恢复”, a cancel
+  button and a destructive delete button.
 - Deleting the active session disables its session query and optimistically
   removes it from the cached list, so the app does not refetch a 404 while
   navigating away.
-- Playwright: delete button appears on hover; disposable session delete API is
-  verified and returns 404 afterwards; deleting the active session leaves a
-  usable session page with no console errors.
+- Playwright: delete button appears on hover; cancel keeps the session; confirm
+  removes it; disposable session delete API returns 404 afterwards; deleting
+  the active session leaves a usable session page with no console errors.
 - Still to consider: rename, bulk “清理未命名会话”, max visible list.
 
 ### 11. Lab migration

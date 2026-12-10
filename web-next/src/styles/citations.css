@@ -108,6 +108,13 @@
   margin-top: var(--space-5);
 }
 
+.delete-copy {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
 .drawer-head {
   display: flex;
   align-items: flex-start;
