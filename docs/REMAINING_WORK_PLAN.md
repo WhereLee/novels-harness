@@ -157,7 +157,11 @@ Still to add:
 - Keyboard: citation drawer closes with Escape; composer focus checked.
 - Reduced motion: `prefers-reduced-motion: reduce` gives 1ms animation/
   transition duration and one iteration.
-- Upload dialog and ask card E2E still to add.
+- Deterministic SSE states via Playwright route:
+  - ask card → choose an option → chosen question sends;
+  - cancelled turn → “这轮停在这里” → 继续 resumes;
+  - error event → friendly timeout copy → 重试 works.
+- Upload dialog E2E still to add.
 
 ### 10. Session list quality
 

@@ -1,0 +1,163 @@
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+
+type Book = { id: string };
+type Session = { id: string; answered_count?: number };
+
+async function pickSession(request: APIRequestContext): Promise<string> {
+  const books = (await (
+    await request.get("/api/books")
+  ).json()) as Book[];
+  test.skip(books.length === 0, "本地书库为空");
+  for (const book of books) {
+    const sessions = (await (
+      await request.get(`/api/books/${book.id}/sessions`)
+    ).json()) as Session[];
+    const session =
+      sessions.find((item) => (item.answered_count ?? 0) > 0) ?? sessions[0];
+    if (session) return `/books/${book.id}/sessions/${session.id}`;
+  }
+  test.skip(true, "这本书还没有会话");
+  throw new Error("unreachable");
+}
+
+type MockEvent = { event: string; data: Record<string, unknown> };
+
+function sseBody(events: MockEvent[]): string {
+  return events
+    .map(
+      (item, index) =>
+        `id: ${index + 1}\nevent: ${item.event}\ndata: ${JSON.stringify(
+          item.data,
+        )}\n\n`,
+    )
+    .join("");
+}
+
+async function mockMessages(
+  page: Page,
+  responses: MockEvent[][],
+): Promise<void> {
+  let call = 0;
+  await page.route("**/api/sessions/*/messages", async (route) => {
+    const events = responses[Math.min(call, responses.length - 1)];
+    call += 1;
+    await route.fulfill({
+      status: 200,
+      headers: {
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "no-cache",
+      },
+      body: sseBody(events),
+    });
+  });
+}
+
+function done(answer: string) {
+  return {
+    event: "done",
+    data: {
+      answer,
+      status: "ok",
+      elapsed_ms: 1200,
+      usage: {},
+      ask: null,
+      citations: [],
+      turn_id: "mock-turn",
+    },
+  } satisfies MockEvent;
+}
+
+function trackErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  return errors;
+}
+
+test("ask card offers options and sends the chosen one", async ({
+  page,
+  request,
+}) => {
+  const errors = trackErrors(page);
+  await mockMessages(page, [
+    [
+      { event: "status", data: { message: "在翻书" } },
+      {
+        event: "done",
+        data: {
+          answer: "",
+          status: "ask",
+          elapsed_ms: 800,
+          usage: {},
+          ask: { question: "你想聊谁？", options: ["张三", "李四"] },
+          citations: [],
+          turn_id: "ask-turn",
+        },
+      },
+    ],
+    [done("张三走进房间，看见桌上有一封信。")],
+  ]);
+  await page.goto(await pickSession(request));
+  const composer = page.getByRole("textbox", { name: "输入问题" });
+  await composer.fill("我想聊一个人物");
+  await composer.press("Enter");
+
+  await expect(page.getByText("你想聊谁？")).toBeVisible();
+  await page.getByRole("button", { name: "张三", exact: true }).click();
+  await expect(
+    page.getByText("张三走进房间，看见桌上有一封信。"),
+  ).toBeVisible();
+
+  expect(errors).toEqual([]);
+});
+
+test("cancelled turn shows continuation and can resume", async ({
+  page,
+  request,
+}) => {
+  const errors = trackErrors(page);
+  await mockMessages(page, [
+    [
+      { event: "status", data: { message: "在翻书" } },
+      { event: "delta", data: { text: "先说到这里" } },
+      { event: "cancelled", data: {} },
+    ],
+    [done("接着说完：信在桌上。")],
+  ]);
+  await page.goto(await pickSession(request));
+  const composer = page.getByRole("textbox", { name: "输入问题" });
+  await composer.fill("继续讲");
+  await composer.press("Enter");
+
+  await expect(page.getByText("这轮停在这里，要继续吗？")).toBeVisible();
+  await page.getByRole("button", { name: "继续", exact: true }).click();
+  await expect(page.getByText("接着说完：信在桌上。")).toBeVisible();
+
+  expect(errors).toEqual([]);
+});
+
+test("error event shows a retry action", async ({ page, request }) => {
+  const errors = trackErrors(page);
+  await mockMessages(page, [
+    [
+      { event: "status", data: { message: "在翻书" } },
+      {
+        event: "error",
+        data: { message: "模型超时", detail: "provider timeout", kind: "timeout" },
+      },
+    ],
+    [done("重试后的回答。")],
+  ]);
+  await page.goto(await pickSession(request));
+  const composer = page.getByRole("textbox", { name: "输入问题" });
+  await composer.fill("再试一次");
+  await composer.press("Enter");
+
+  await expect(page.getByText("这次等太久了，可以重试。")).toBeVisible();
+  await page.getByRole("button", { name: "重试", exact: true }).click();
+  await expect(page.getByText("重试后的回答。")).toBeVisible();
+
+  expect(errors).toEqual([]);
+});
