@@ -234,12 +234,20 @@ def validate_event(event: SessionEvent) -> None:
             raise SessionValidationError(
                 f"surface event {event.type!r} requires a surface operation"
             )
-    elif event.surface_op is not None:
+    elif event.surface_op is not None or event.source_event_seqs:
         raise SessionValidationError(
-            f"non-surface event {event.type!r} must not carry a surface operation"
+            f"non-surface event {event.type!r} must not carry surface metadata"
+        )
+    if event.type == "assistant/message" and event.source_event_seqs:
+        raise SessionValidationError(
+            "assistant/message embeds its stream and must not cite source events"
+        )
+    if any(seq >= event.seq for seq in event.source_event_seqs):
+        raise SessionValidationError(
+            "source_event_seqs must refer to earlier events"
         )
     if event.surface_op is not None and event.surface_op.op == "replace":
-        if not event.surface_op.source_event_seqs:
+        if not event.source_event_seqs:
             raise SessionValidationError("replace requires source_event_seqs")
     validate_event_data(event.type, event.data)
 

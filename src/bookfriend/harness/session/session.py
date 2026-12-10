@@ -50,6 +50,7 @@ class Session:
         inherited_event_count: int = 0,
         sink: SessionSink | None = None,
         read_only: bool = False,
+        persisted_event_count: int | None = None,
     ):
         if inherited_event_count < 0:
             raise SessionValidationError("inherited_event_count must be non-negative")
@@ -60,14 +61,33 @@ class Session:
         self._sink = sink
         self._read_only = read_only
         self._closed = False
+        known_seqs: set[int] = set()
         for event in events:
             if event.seq != len(self._events):
                 raise SessionValidationError(
                     f"session events must be contiguous: expected {len(self._events)}, got {event.seq}"
                 )
             validate_event(event)
+            missing = set(event.source_event_seqs) - known_seqs
+            if missing:
+                raise SessionValidationError(
+                    "source_event_seqs reference unknown events: "
+                    + ", ".join(str(seq) for seq in sorted(missing))
+                )
             self._events.append(event)
             self._surface.apply(event)
+            known_seqs.add(event.seq)
+        if inherited_event_count > len(self._events):
+            raise SessionValidationError(
+                "inherited_event_count exceeds the loaded event count"
+            )
+        self._persisted_event_count = (
+            len(self._events)
+            if persisted_event_count is None
+            else int(persisted_event_count)
+        )
+        if not 0 <= self._persisted_event_count <= len(self._events):
+            raise SessionValidationError("persisted_event_count is out of range")
 
     @property
     def id(self) -> str:
@@ -80,6 +100,16 @@ class Session:
     @property
     def events(self) -> tuple[SessionEvent, ...]:
         return tuple(self._events)
+
+    @property
+    def persisted_event_count(self) -> int:
+        """Events actually stored; read-only opens may synthesize in-memory closers."""
+
+        return self._persisted_event_count
+
+    @property
+    def persisted_events(self) -> tuple[SessionEvent, ...]:
+        return tuple(self._events[: self._persisted_event_count])
 
     @property
     def surface_nodes(self) -> tuple[int, ...]:
@@ -114,7 +144,9 @@ class Session:
     ) -> list[SessionEvent]:
         if offset < 0:
             raise SessionValidationError("offset must be non-negative")
-        end = len(self._events) if length is None else offset + max(0, length)
+        if length is not None and length < 0:
+            raise SessionValidationError("length must be non-negative")
+        end = len(self._events) if length is None else offset + length
         return self._events[offset:end]
 
     def _event_map(self) -> dict[int, SessionEvent]:
@@ -148,12 +180,7 @@ class Session:
         sources = tuple(int(seq) for seq in source_event_seqs)
         if event_type in SURFACE_EVENT_TYPES:
             if surface_op is None:
-                op = "replace" if sources else "append"
-                surface_op = SurfaceOp(op, sources)
-            elif sources and surface_op.op == "append":
-                surface_op = SurfaceOp("append", sources)
-            elif sources and surface_op.op == "replace" and not surface_op.source_event_seqs:
-                surface_op = SurfaceOp("replace", sources)
+                surface_op = SurfaceOp("append")
         elif surface_op is not None or sources:
             raise SessionValidationError(
                 f"non-surface event {event_type!r} must not carry surface metadata"
@@ -164,6 +191,7 @@ class Session:
                     type=event_type,
                     data=data,
                     surface_op=surface_op,
+                    source_event_seqs=sources,
                     ignorable=ignorable,
                     time=time,
                 )
@@ -179,6 +207,7 @@ class Session:
             return []
         stamp = now_ms()
         candidates: list[SessionEvent] = []
+        known_seqs = {event.seq for event in self._events}
         for index, item in enumerate(inputs):
             data = json_value(item.data)
             event = SessionEvent(
@@ -187,10 +216,18 @@ class Session:
                 type=item.type,
                 data=data,
                 surface_op=item.surface_op,
+                source_event_seqs=tuple(int(seq) for seq in item.source_event_seqs),
                 ignorable=item.ignorable,
             )
             validate_event(event)
+            missing = set(event.source_event_seqs) - known_seqs
+            if missing:
+                raise SessionValidationError(
+                    "source_event_seqs reference unknown events: "
+                    + ", ".join(str(seq) for seq in sorted(missing))
+                )
             candidates.append(event)
+            known_seqs.add(event.seq)
 
         probe = SessionSurface(list(self._surface.nodes))
         for event in candidates:
@@ -201,6 +238,7 @@ class Session:
         self._events.extend(candidates)
         for event in candidates:
             self._surface.apply(event)
+        self._persisted_event_count = len(self._events)
         return candidates
 
     def append_committed(self, events: Sequence[SessionEvent]) -> None:
@@ -209,17 +247,29 @@ class Session:
         self._assert_writable()
         if not events:
             return
+        known_seqs = {event.seq for event in self._events}
         for index, event in enumerate(events):
             if event.seq != len(self._events) + index:
                 raise SessionValidationError(
                     f"committed batch is not contiguous at {event.seq}"
                 )
             validate_event(event)
+            missing = set(event.source_event_seqs) - known_seqs
+            if missing:
+                raise SessionValidationError(
+                    "source_event_seqs reference unknown events: "
+                    + ", ".join(str(seq) for seq in sorted(missing))
+                )
+            known_seqs.add(event.seq)
+        probe = SessionSurface(list(self._surface.nodes))
+        for event in events:
+            probe.apply(event)
         if self._sink is not None:
             self._sink.append(events)
         self._events.extend(events)
         for event in events:
             self._surface.apply(event)
+        self._persisted_event_count = len(self._events)
 
     def compact(
         self,
@@ -233,17 +283,21 @@ class Session:
 
         if start_seq < 0 or end_seq < start_seq:
             raise SessionValidationError("invalid compaction range")
-        source = [
-            seq
-            for seq in self._surface.nodes
-            if start_seq <= seq <= end_seq
-        ]
+        surface = self._surface.nodes
+        source = [seq for seq in surface if start_seq <= seq <= end_seq]
         if not source:
             raise SessionValidationError("compaction range contains no surface events")
+        start = source[0]
+        end = source[-1]
+        if start != start_seq or end != end_seq:
+            raise SessionValidationError(
+                "compaction range endpoints must be current surface nodes"
+            )
         return self.append(
             event_type,
             message,
-            surface_op=SurfaceOp("replace", tuple(source)),
+            surface_op=SurfaceOp("replace", start, end),
+            source_event_seqs=source,
         )
 
     def flush(self) -> None:

@@ -9,6 +9,7 @@ from bookfriend.harness import (
     SurfaceOp,
     TOOL_NOT_STARTED,
     TOOL_OUTCOME_UNKNOWN,
+    default_registry,
     open_turn_closers,
     text_message,
 )
@@ -67,7 +68,8 @@ def test_repair_closes_started_tool_call_with_unknown_outcome() -> None:
     ]
     tool_result = closers[0]
     assert tool_result.data["error"]["code"] == TOOL_OUTCOME_UNKNOWN
-    assert tool_result.surface_op == SurfaceOp("append", (3,))
+    assert tool_result.surface_op == SurfaceOp("append")
+    assert tool_result.source_event_seqs == (3,)
     assert closers[-1].data["reason"]["kind"] == "interrupted"
     assert [event.seq for event in closers] == [4, 5, 6]
     assert all(event.time == session.events[-1].time for event in closers)
@@ -82,8 +84,8 @@ def test_repair_closes_unstarted_tool_call_with_not_started() -> None:
         "turn/end",
     ]
     assert closers[0].data["error"]["code"] == TOOL_NOT_STARTED
-    assert closers[0].surface_op is not None
-    assert closers[0].surface_op.source_event_seqs == ()
+    assert closers[0].surface_op == SurfaceOp("append")
+    assert closers[0].source_event_seqs == ()
 
 
 def test_balanced_log_needs_no_closers() -> None:
@@ -121,14 +123,27 @@ def test_writable_open_repairs_and_reopen_is_balanced(tmp_path: Path) -> None:
         "assistant/message",
         "tool/call",
     ]
-    readonly.close()
-
-    repaired = persistence.open("s1", access="write")
-    assert [event.type for event in repaired.read()][-3:] == [
+    assert [event.type for event in readonly.session.events][-3:] == [
         "tool/result",
         "step/end",
         "turn/end",
     ]
+    assert readonly.session.persisted_event_count == 4
+    projection = default_registry().snapshot(readonly.session)
+    assert projection["activeTurn"] is None
+    assert projection["latestTurn"]["status"] == "interrupted"
+    readonly.close()
+
+    repaired = persistence.open("s1", access="write")
+    repaired_events = repaired.read()
+    assert [event.type for event in repaired_events][-3:] == [
+        "tool/result",
+        "step/end",
+        "turn/end",
+    ]
+    tool_result = next(event for event in repaired_events if event.type == "tool/result")
+    assert tool_result.surface_op == SurfaceOp("append")
+    assert tool_result.source_event_seqs == (3,)
     repaired.close()
 
     reopened = persistence.open("s1", access="write")

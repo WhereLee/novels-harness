@@ -313,11 +313,13 @@ origin?, delegationDepth?, agentPreset?, metadata
   "time": 1760000000000,
   "type": "user/message",
   "data": { "role": "user", "content": [{"type": "text", "text": "..."}] },
-  "surfaceOp": { "op": "append" }
+  "surfaceOp": "append"
 }
 ```
 
-- `surfaceOp`: `append` 或 `replace`；`replace` 必须带 `sourceEventSeqs`；
+- `surfaceOp`：字符串 `"append"` 或 `{op:"replace", startSeq, endSeq}`；
+- `replace` 的 `startSeq/endSeq` 必须是当前 surface 上的节点，且 top-level `sourceEventSeqs` 必须包含所有被 shadow 的节点；
+- `assistant/message` 不允许 `sourceEventSeqs`（它自带 provider stream）；
 - `ignorable`: 未知事件只有显式 `true` 才允许跳过；
 - `data` 必须 lossless JSON；
 - `seq` 连续；`time` 为 epoch ms。
@@ -354,7 +356,7 @@ line 1: event
 
 - surface event 必须带 `surfaceOp`；
 - `append` 把节点加入尾部；
-- `replace` 要求 `sourceEventSeqs` 非空、全部是当前 surface 节点、无重复，移除后加入 replacement；
+- `replace` 要求 `startSeq/endSeq` 是当前 surface 节点、`sourceEventSeqs` 非空且包含整个被遮蔽区间，移除后加入 replacement；
 - `Session.derive_messages()` 使用 model surface；
 - `TranscriptProjection` 使用 append-origin surface。
 
@@ -366,7 +368,7 @@ line 1: event
 - 未闭合 turn 补 `turn/end {kind:"interrupted"}`；
 - synthetic 事件 seq 连续、time 复用最后真实事件；
 - repair 后 flush；
-- 只读打开不 repair。
+- 只读打开不写文件，但按 DSH cold read 语义在内存补 closers；`persisted_event_count` 记录真实存储长度。
 
 ### 5.7 Persistence / Lease
 
@@ -447,7 +449,7 @@ tests/test_harness_v1_01_projections.py
 - surface append/replace；
 - model history vs transcript；
 - JSONL create/append/flush/reopen/torn/version/corruption；
-- readonly no-write；
+- readonly no-write + 内存 closers；
 - repair 两种 tool-call 状态；
 - lease contention/release；
 - all projections；
@@ -528,8 +530,8 @@ tests/test_harness_v1_01_projections.py
 
 结果：
 
-- V1-01 子集：26 passed；
-- 全量后端：395 passed；
+- V1-01 子集：32 passed；
+- 全量后端：401 passed；
 - ruff clean；
 - 服务、API、前端未改动；
 - 单进程 lease 是明确的 V1 本地实现，跨进程 lease 后置；

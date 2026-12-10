@@ -92,7 +92,8 @@ def test_surface_replace_must_cover_existing_nodes() -> None:
         session.append(
             "user/message",
             text_message("user", "摘要"),
-            surface_op=SurfaceOp("replace", (99,)),
+            surface_op=SurfaceOp("replace", 99, 99),
+            source_event_seqs=(0,),
         )
 
 
@@ -130,13 +131,21 @@ def test_model_history_and_human_transcript_diverge_after_replace() -> None:
     session = make_session()
     session.append("turn/start", {"turn": 0})
     user = session.append("user/message", text_message("user", "旧问题"))
+    assert user.to_record()["surfaceOp"] == "append"
     assistant = session.append("assistant/message", assistant_v1("旧回答"))
     session.append("turn/end", {"turn": 0, "reason": {"kind": "completed"}})
-    session.compact(
+    replacement = session.compact(
         message=text_message("user", "之前聊过旧问题。"),
         start_seq=user.seq,
         end_seq=assistant.seq,
     )
+    record = replacement.to_record()
+    assert record["surfaceOp"] == {
+        "op": "replace",
+        "startSeq": user.seq,
+        "endSeq": assistant.seq,
+    }
+    assert record["sourceEventSeqs"] == [user.seq, assistant.seq]
 
     assert session.derive_messages() == [text_message("user", "之前聊过旧问题。")]
     transcript = default_registry().snapshot(session)["transcript"]["messages"]
@@ -144,6 +153,30 @@ def test_model_history_and_human_transcript_diverge_after_replace() -> None:
         "旧问题",
         "旧回答",
     ]
+
+
+def test_replace_requires_every_shadowed_node() -> None:
+    session = make_session()
+    session.append("user/message", text_message("user", "u"))
+    session.append("assistant/message", assistant_v1("a"))
+    with pytest.raises(SessionValidationError):
+        session.append(
+            "user/message",
+            text_message("user", "summary"),
+            surface_op=SurfaceOp("replace", 0, 1),
+            source_event_seqs=(0,),
+        )
+
+
+def test_assistant_message_cannot_cite_source_events() -> None:
+    session = make_session()
+    session.append("user/message", text_message("user", "u"))
+    with pytest.raises(SessionValidationError):
+        session.append(
+            "assistant/message",
+            assistant_v1("a"),
+            source_event_seqs=(0,),
+        )
 
 
 def test_session_event_rejects_surface_type_without_op() -> None:
@@ -163,3 +196,45 @@ def test_committed_event_data_is_deeply_frozen() -> None:
         event.data["role"] = "assistant"
     with pytest.raises(TypeError):
         event.data["content"][0]["text"] = "changed"
+    with pytest.raises(TypeError):
+        event.data.__ior__({"x": 1})
+
+
+def test_header_metadata_must_be_json() -> None:
+    with pytest.raises(TypeError):
+        SessionHeader(id="s1", created_at=1, metadata={"bad": {1, 2}})
+
+
+def test_surface_op_and_ignorable_are_type_checked() -> None:
+    with pytest.raises(SessionValidationError):
+        SessionEvent(
+            seq=0,
+            time=1,
+            type="user/message",
+            data=text_message("user", "hi"),
+            surface_op={"op": "append"},  # type: ignore[arg-type]
+        )
+    with pytest.raises(SessionValidationError):
+        SessionEvent(
+            seq=0,
+            time=1,
+            type="future/required",
+            data={},
+            ignorable="yes",  # type: ignore[arg-type]
+        )
+
+
+def test_append_committed_validates_surface_before_memory() -> None:
+    session = make_session()
+    session.append("user/message", text_message("user", "old"))
+    bad = SessionEvent(
+        seq=1,
+        time=2,
+        type="user/message",
+        data=text_message("user", "bad"),
+        surface_op=SurfaceOp("replace", 99, 99),
+        source_event_seqs=(0,),
+    )
+    with pytest.raises(SessionValidationError):
+        session.append_committed([bad])
+    assert session.seq == 1

@@ -18,6 +18,7 @@ from .types import (
     CorruptSessionError,
     SessionAlreadyExistsError,
     SessionAlreadyOwnedError,
+    SessionClosedError,
     SessionEvent,
     SessionHeader,
     SessionNotFoundError,
@@ -145,15 +146,33 @@ class JsonlSessionHandle:
     def inherited_event_count(self) -> int:
         return self._session.inherited_event_count
 
+    @property
+    def persisted_event_count(self) -> int:
+        self._assert_open()
+        return self._session.persisted_event_count
+
+    def _assert_open(self) -> None:
+        if self._closed:
+            raise SessionClosedError(f"session handle {self.id!r} is closed")
+
     def read(self, offset: int = 0, length: int | None = None) -> list[SessionEvent]:
-        return self._session.read_events(offset, length)
+        self._assert_open()
+        if offset < 0:
+            raise SessionValidationError("offset must be non-negative")
+        if length is not None and length < 0:
+            raise SessionValidationError("length must be non-negative")
+        events = self._session.persisted_events
+        end = len(events) if length is None else offset + length
+        return list(events[offset:end])
 
     def append(self, events: Sequence[SessionEvent]) -> None:
+        self._assert_open()
         if self._access != "write":
             raise SessionReadOnlyError(f"session {self.id!r} is open read-only")
         self._session.append_committed(events)
 
     def flush(self) -> None:
+        self._assert_open()
         self._session.flush()
 
     def close(self) -> None:
@@ -226,26 +245,32 @@ class JsonlSessionPersistence(SessionPersistence):
             header, inherited, events, torn = self._read_file(path, session_id)
             if torn and access == "write":
                 self._trim_torn_tail(path, header, inherited, events)
-            sink = _JsonlSink(path) if access == "write" else None
-            session = Session(
-                header,
-                events,
-                inherited_event_count=inherited,
-                sink=sink,
-                read_only=access == "read",
-            )
-            if access == "write":
+            if access == "read":
+                # DSH's cold read synthesizes closers in memory but never writes
+                # them back to the stored log.
+                closers = open_turn_closers(events)
+                session = Session(
+                    header,
+                    [*events, *closers],
+                    inherited_event_count=inherited,
+                    persisted_event_count=len(events),
+                    read_only=True,
+                )
+            else:
+                session = Session(
+                    header,
+                    events,
+                    inherited_event_count=inherited,
+                    sink=_JsonlSink(path),
+                    persisted_event_count=len(events),
+                )
                 closers = open_turn_closers(session.events)
                 for closer in closers:
                     session.append(
                         closer.type,
                         closer.data,
                         surface_op=closer.surface_op,
-                        source_event_seqs=(
-                            closer.surface_op.source_event_seqs
-                            if closer.surface_op is not None
-                            else ()
-                        ),
+                        source_event_seqs=closer.source_event_seqs,
                         time=closer.time,
                     )
                 if closers:

@@ -124,9 +124,9 @@ class ToolCallRecovery:
                     "message": message,
                     "error": error,
                 },
-                surface_op=SurfaceOp(
-                    "append",
-                    (int(entry["call_seq"]),) if started else (),
+                surface_op=SurfaceOp("append"),
+                source_event_seqs=(
+                    (int(entry["call_seq"]),) if started else ()
                 ),
             )
             validate_event(event)

@@ -8,8 +8,10 @@ import pytest
 from bookfriend.harness import (
     JsonlSessionPersistence,
     SessionAlreadyOwnedError,
+    SessionClosedError,
     SessionHeader,
     SessionReadOnlyError,
+    SessionValidationError,
     CorruptSessionError,
     UnsupportedSessionVersionError,
     text_message,
@@ -180,8 +182,12 @@ def test_write_lease_is_exclusive_but_read_is_not(tmp_path: Path) -> None:
     with pytest.raises(SessionReadOnlyError):
         readonly.append([])
     readonly.close()
+    with pytest.raises(SessionClosedError):
+        readonly.read()
     handle.close()
     again = persistence.open("s1", access="write")
+    with pytest.raises(SessionValidationError):
+        again.read(length=-1)
     again.close()
 
 
@@ -193,4 +199,42 @@ def test_ignorable_unknown_event_is_readable(tmp_path: Path) -> None:
     handle.close()
     reopened = persistence.open("s1", access="read")
     assert reopened.read()[0].type == "future/optional"
+    reopened.close()
+
+
+def test_surface_replace_roundtrips_through_jsonl(tmp_path: Path) -> None:
+    persistence = JsonlSessionPersistence(tmp_path)
+    handle = persistence.create(make_header())
+    session = handle.session
+    user = session.append("user/message", text_message("user", "旧问题"))
+    assistant = session.append(
+        "assistant/message",
+        {
+            "turn": 0,
+            "step": 1,
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "旧回答"}],
+            },
+            "stream": [{"kind": "text", "text": "旧回答", "time": 1}],
+        },
+    )
+    session.compact(
+        message=text_message("user", "之前聊过旧问题。"),
+        start_seq=user.seq,
+        end_seq=assistant.seq,
+    )
+    session.flush()
+    handle.close()
+
+    reopened = persistence.open("s1", access="read")
+    assert reopened.session.derive_messages() == [
+        text_message("user", "之前聊过旧问题。")
+    ]
+    transcript = reopened.session.events
+    assert any(
+        event.type == "user/message" and event.surface_op is not None
+        and event.surface_op.op == "replace"
+        for event in transcript
+    )
     reopened.close()

@@ -7,6 +7,7 @@ loop, tools, API) build on these types and must not add fields by guesswork.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -26,6 +27,7 @@ class FrozenDict(dict):
     popitem = _immutable
     setdefault = _immutable
     update = _immutable
+    __ior__ = _immutable
 
 
 class FrozenList(list):
@@ -53,6 +55,18 @@ def freeze_json(value: Any) -> Any:
 
     if isinstance(value, FrozenDict | FrozenList):
         return value
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise TypeError("non-finite numbers are not JSON")
+        if value == 0.0 and math.copysign(1.0, value) < 0:
+            raise TypeError("negative zero is not canonical JSON")
+        return value
+    if isinstance(value, str):
+        return value
     if isinstance(value, dict):
         frozen: dict[str, Any] = {}
         for key, item in value.items():
@@ -62,7 +76,7 @@ def freeze_json(value: Any) -> Any:
         return FrozenDict(frozen)
     if isinstance(value, (list, tuple)):
         return FrozenList(freeze_json(item) for item in value)
-    return value
+    raise TypeError(f"{type(value).__name__} is not lossless JSON")
 
 # Event vocabulary understood by this build. The persistence reader refuses an
 # unknown event unless the envelope marks it ``ignorable``. New event types must
@@ -148,38 +162,59 @@ class SessionClosedError(SessionError):
 
 @dataclass(frozen=True)
 class SurfaceOp:
-    """How one surface event joins or replaces the ordered surface."""
+    """How one surface event joins or replaces the ordered surface.
+
+    ``replace`` mirrors DSH's positional operation: ``start_seq`` and
+    ``end_seq`` are inclusive existing surface nodes. The event's
+    ``source_event_seqs`` separately lists every shadowed node.
+    """
 
     op: str
-    source_event_seqs: tuple[int, ...] = ()
+    start_seq: int | None = None
+    end_seq: int | None = None
 
     def __post_init__(self) -> None:
         if self.op not in SURFACE_OPS:
             raise SessionValidationError(f"unsupported surface op: {self.op!r}")
-        if self.op == "replace" and not self.source_event_seqs:
-            raise SessionValidationError("replace requires source_event_seqs")
-        if any(seq < 0 for seq in self.source_event_seqs):
-            raise SessionValidationError("source_event_seqs must be non-negative")
-        if len(set(self.source_event_seqs)) != len(self.source_event_seqs):
-            raise SessionValidationError("source_event_seqs must be unique")
+        if self.op == "append":
+            if self.start_seq is not None or self.end_seq is not None:
+                raise SessionValidationError("append must not carry a range")
+            return
+        if self.start_seq is None or self.end_seq is None:
+            raise SessionValidationError("replace requires start_seq and end_seq")
+        if self.start_seq < 0 or self.end_seq < 0:
+            raise SessionValidationError("replace range must be non-negative")
+        if self.start_seq > self.end_seq:
+            raise SessionValidationError("replace start_seq must be <= end_seq")
 
-    def to_record(self) -> dict[str, Any]:
-        record: dict[str, Any] = {"op": self.op}
-        if self.source_event_seqs:
-            record["sourceEventSeqs"] = list(self.source_event_seqs)
-        return record
+    def to_record(self) -> str | dict[str, Any]:
+        if self.op == "append":
+            return "append"
+        return {
+            "op": "replace",
+            "startSeq": self.start_seq,
+            "endSeq": self.end_seq,
+        }
 
     @classmethod
-    def from_record(cls, record: dict[str, Any]) -> "SurfaceOp":
+    def from_record(cls, record: Any) -> "SurfaceOp":
+        if record == "append":
+            return cls("append")
         if not isinstance(record, dict):
-            raise SessionValidationError("surfaceOp must be an object")
-        source = record.get("sourceEventSeqs") or ()
-        if not isinstance(source, list | tuple):
-            raise SessionValidationError("sourceEventSeqs must be an array")
-        return cls(
-            op=str(record.get("op", "")),
-            source_event_seqs=tuple(int(item) for item in source),
-        )
+            raise SessionValidationError("surfaceOp must be 'append' or an object")
+        op = str(record.get("op", ""))
+        if op == "append":
+            return cls("append")
+        try:
+            return cls(
+                op=op,
+                start_seq=int(record["startSeq"]),
+                end_seq=int(record["endSeq"]),
+            )
+        except KeyError as exc:
+            raise SessionValidationError(
+                "replace surfaceOp requires startSeq and endSeq"
+            ) from exc
 
 
 @dataclass(frozen=True)
@@ -264,6 +299,7 @@ class SessionEvent:
     type: str
     data: dict[str, Any]
     surface_op: SurfaceOp | None = None
+    source_event_seqs: tuple[int, ...] = ()
     ignorable: bool = False
 
     def __post_init__(self) -> None:
@@ -273,13 +309,23 @@ class SessionEvent:
             raise SessionValidationError("time must be non-negative")
         if not self.type:
             raise SessionValidationError("event type must not be empty")
+        if self.surface_op is not None and not isinstance(self.surface_op, SurfaceOp):
+            raise SessionValidationError("surface_op must be a SurfaceOp")
+        if not isinstance(self.ignorable, bool):
+            raise SessionValidationError("ignorable must be a boolean")
+        if any(seq < 0 for seq in self.source_event_seqs):
+            raise SessionValidationError("source_event_seqs must be non-negative")
+        if len(set(self.source_event_seqs)) != len(self.source_event_seqs):
+            raise SessionValidationError("source_event_seqs must be unique")
         if self.type in SURFACE_EVENT_TYPES and self.surface_op is None:
             raise SessionValidationError(
                 f"{self.type} requires a surface operation"
             )
-        if self.type not in SURFACE_EVENT_TYPES and self.surface_op is not None:
+        if self.type not in SURFACE_EVENT_TYPES and (
+            self.surface_op is not None or self.source_event_seqs
+        ):
             raise SessionValidationError(
-                f"{self.type} must not carry a surface operation"
+                f"{self.type} must not carry surface metadata"
             )
         if not isinstance(self.data, dict):
             raise SessionValidationError("event data must be an object")
@@ -294,6 +340,8 @@ class SessionEvent:
         }
         if self.surface_op is not None:
             record["surfaceOp"] = self.surface_op.to_record()
+        if self.source_event_seqs:
+            record["sourceEventSeqs"] = list(self.source_event_seqs)
         if self.ignorable:
             record["ignorable"] = True
         return record
@@ -303,6 +351,12 @@ class SessionEvent:
         if not isinstance(record, dict):
             raise SessionValidationError("session event must be an object")
         surface = record.get("surfaceOp")
+        ignorable = record.get("ignorable", False)
+        if not isinstance(ignorable, bool):
+            raise SessionValidationError("ignorable must be a boolean")
+        source = record.get("sourceEventSeqs") or ()
+        if not isinstance(source, list | tuple):
+            raise SessionValidationError("sourceEventSeqs must be an array")
         return cls(
             seq=int(record["seq"]),
             time=int(record["time"]),
@@ -311,7 +365,8 @@ class SessionEvent:
             surface_op=SurfaceOp.from_record(surface)
             if surface is not None
             else None,
-            ignorable=bool(record.get("ignorable", False)),
+            source_event_seqs=tuple(int(item) for item in source),
+            ignorable=ignorable,
         )
 
 
@@ -322,6 +377,7 @@ class EventInput:
     type: str
     data: dict[str, Any]
     surface_op: SurfaceOp | None = None
+    source_event_seqs: tuple[int, ...] = ()
     ignorable: bool = False
     time: int | None = None
 
