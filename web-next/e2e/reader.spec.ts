@@ -209,6 +209,37 @@ test("citation drawer opens the original text and closes with Escape", async ({
   expect(errors).toEqual([]);
 });
 
+test("citation drawer traps focus and restores it", async ({
+  page,
+  request,
+}) => {
+  const errors = trackErrors(page);
+  const picked = await pickSessionWithCitations(request);
+  await page.goto(picked.url);
+  await expect(page.getByRole("textbox", { name: "输入问题" })).toBeVisible();
+
+  const citation = page.getByRole("button", { name: /引用 \d+ 处/ }).first();
+  if ((await citation.count()) === 0) {
+    test.skip(true, "这个会话没有引用");
+  }
+  await citation.click();
+  const drawer = page.locator(".dialog-content.citation");
+  await expect(drawer).toBeVisible();
+
+  await page.keyboard.press("Tab");
+  const inside = await page.evaluate(() => {
+    const dialog = document.querySelector(".dialog-content.citation");
+    return Boolean(dialog?.contains(document.activeElement));
+  });
+  expect(inside).toBe(true);
+
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+  await expect(citation).toBeFocused();
+
+  expect(errors).toEqual([]);
+});
+
 test("responsive widths keep the reader usable", async ({ page, request }) => {
   const errors = trackErrors(page);
   const picked = await pickSession(request);

@@ -58,6 +58,7 @@ export function BookPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const scrollRef = useRef<HTMLDivElement>(null);
+  const citationTrigger = useRef<HTMLElement | null>(null);
   const creatingRef = useRef(false);
   const sendingRef = useRef(false);
 
@@ -66,6 +67,7 @@ export function BookPage() {
   const [narration, setNarration] = useState(initialNarration);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [citations, setCitations] = useState<Citation[]>([]);
+  const [citationsOpen, setCitationsOpen] = useState(false);
   const [ask, setAsk] = useState<{
     question: string;
     options?: string[];
@@ -467,7 +469,12 @@ export function BookPage() {
                     <MessageRow
                       key={message.id}
                       message={message}
-                      onCitations={setCitations}
+                      onCitations={(items) => {
+                        citationTrigger.current =
+                          document.activeElement as HTMLElement | null;
+                        setCitations(items);
+                        setCitationsOpen(true);
+                      }}
                     />
                   ))}
 
@@ -556,10 +563,9 @@ export function BookPage() {
       <CitationDrawer
         bookId={bookId}
         citations={citations}
-        open={citations.length > 0}
-        onOpenChange={(open) => {
-          if (!open) setCitations([]);
-        }}
+        open={citationsOpen}
+        onOpenChange={setCitationsOpen}
+        onRestoreFocus={() => citationTrigger.current?.focus()}
       />
     </div>
   );

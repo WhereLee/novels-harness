@@ -9,6 +9,7 @@ type Props = {
   citations: Citation[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onRestoreFocus?: () => void;
 };
 
 function normalize(text: string): string {
@@ -22,6 +23,7 @@ export function CitationDrawer({
   citations,
   open,
   onOpenChange,
+  onRestoreFocus,
 }: Props) {
   const [index, setIndex] = useState(0);
   const citation = citations[Math.min(index, citations.length - 1)];
@@ -73,7 +75,13 @@ export function CitationDrawer({
     >
       <Dialog.Portal>
         <Dialog.Overlay className="dialog-overlay" />
-        <Dialog.Content className="dialog-content citation">
+        <Dialog.Content
+          className="dialog-content citation"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            onRestoreFocus?.();
+          }}
+        >
           <div className="drawer-head">
             <div>
               <p className="drawer-kicker">原文</p>
