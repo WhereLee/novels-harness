@@ -131,6 +131,13 @@ class UrllibHttpTransport:
             try:
                 raw = urllib.request.urlopen(prepared, timeout=request.timeout_s)
             except Exception as exc:
+                if abandoned.is_set():
+                    close = getattr(exc, "close", None)
+                    if callable(close):
+                        try:
+                            close()
+                        except OSError:
+                            pass
                 result["error"] = exc
             else:
                 if abandoned.is_set():

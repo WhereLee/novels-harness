@@ -1536,6 +1536,7 @@ class LlmProviderConfig:
     models: tuple[LlmModelConfig, ...] = ()
     retry_policy: RetryPolicy | None = None
     extra_body: Mapping[str, Any] = field(default_factory=dict)
+    include_usage: bool = True
 ```
 
 - core 不读环境变量；app/domain composition 负责把 `MIMO_*` / `DEEPSEEK_*` 映射成 `LlmProviderConfig`（后续 V1）。
@@ -1785,8 +1786,8 @@ tests/test_harness_v1_02a_session_schema.py
 
 结果：
 
-- V1-02a 子集：100 passed；
-- 全量后端：501 passed；
+- V1-02a 子集：102 passed；
+- 全量后端：503 passed；
 - ruff：clean；
 - 本地真实 HTTP SSE server 覆盖首 token、取消关闭 socket、idle timeout；
 - 未接 server/API/前端；未写 Session；
@@ -1868,6 +1869,6 @@ tests/test_harness_v1_02a_session_schema.py
 
 ### 12.4 结论
 
-自审 + 独立审查发现的阻塞项均已修复并补测试；V1-02a 子集 100 passed，全量后端 501 passed，ruff clean，wiki 证据审计 0/0/0/0。V1-02a 标记完成。
+自审 + 独立审查发现的阻塞项均已修复并补测试；V1-02a 子集 102 passed，全量后端 503 passed，ruff clean，wiki 证据审计 0/0/0/0。V1-02a 标记完成。
 
 审查发现必须写入本文件与 `docs/开发404.md`；有阻塞问题必须修复并补测试，不能带入 V1-02b / V1-03。

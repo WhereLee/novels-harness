@@ -5,6 +5,7 @@ import pytest
 from bookfriend.harness.llm import (
     Aborted,
     AssistantMessage,
+    AttemptAccumulator,
     FinishChunk,
     GenerateOptions,
     LlmCallConfig,
@@ -13,6 +14,7 @@ from bookfriend.harness.llm import (
     ReasoningBlock,
     Stop,
     TextBlock,
+    TextDelta,
     TokenUsage,
     ToolCallBlock,
     ToolSchema,
@@ -23,6 +25,7 @@ from bookfriend.harness.llm import (
     finish_from_record,
     finish_to_record,
 )
+from bookfriend.harness.llm.errors import ABORTED
 
 
 def source() -> ModelMessageSource:
@@ -106,3 +109,20 @@ def test_call_config_equals_compares_stop(  ) -> None:
 def test_user_message_rejects_reasoning() -> None:
     with pytest.raises(TypeError):
         UserMessage((ReasoningBlock("x"),))
+
+
+def test_attempt_accumulator_success_and_aborted_prefix() -> None:
+    success = AttemptAccumulator("a1", "p", "m", clock=lambda: 1)
+    success.push(TextDelta(index=0, text="ok"))
+    success.push(FinishChunk(Stop()))
+    outcome = success.finish()
+    assert outcome.kind == "success"
+    assert outcome.message.content == (TextBlock("ok"),)
+
+    aborted = AttemptAccumulator("a2", "p", "m", clock=lambda: 1)
+    aborted.push(TextDelta(index=0, text="partial"))
+    failure = LlmFailure("cancelled", ABORTED)
+    aborted.push(FinishChunk(Aborted(failure)))
+    outcome = aborted.finish()
+    assert outcome.kind == "aborted"
+    assert outcome.visible_blocks == (TextBlock("partial"),)

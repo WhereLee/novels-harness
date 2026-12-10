@@ -156,6 +156,11 @@ def text_of(content: Sequence[ContentBlock]) -> str:
 
 
 def tool_text(block: ToolCallBlock) -> None:
+    if not block.name:
+        raise LlmError.create(
+            "tool call is missing its name",
+            MALFORMED_RESPONSE,
+        )
     try:
         parsed = json.loads(block.arguments)
     except json.JSONDecodeError as exc:

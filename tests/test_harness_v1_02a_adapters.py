@@ -368,6 +368,30 @@ def test_chat_content_filter_reports_usage_before_raising() -> None:
     assert info.value.failure.code == "CONTENT_REFUSED"
 
 
+def test_chat_adapter_rejects_a_nameless_tool_call() -> None:
+    body = sse(
+        {
+            "choices": [
+                {
+                    "delta": {
+                        "tool_calls": [
+                            {
+                                "index": 0,
+                                "id": "call-1",
+                                "function": {"arguments": "{}"},
+                            }
+                        ]
+                    }
+                }
+            ]
+        },
+        {"choices": [{"delta": {}, "finish_reason": "tool_calls"}]},
+    )
+    with pytest.raises(LlmError) as info:
+        list(OpenAIChatAdapter(config(), FakeTransport(body)).stream(options()))
+    assert info.value.failure.code == "MALFORMED_RESPONSE"
+
+
 def test_chat_adapter_rejects_bad_tool_arguments() -> None:
     body = sse(
         {
