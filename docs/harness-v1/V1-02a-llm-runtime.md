@@ -1078,10 +1078,16 @@ class RetryExecutor:
         on_scheduled: Callable[[RetrySchedule], None] | None = None,
         on_started: Callable[[RetryStarted], None] | None = None,
         random: Callable[[], float] | None = None,
+        clock: Callable[[], int] | None = None,
+        *,
+        provider: str,
+        model: str,
     ) -> Iterator[CallFrame]: ...
 ```
 
-`attempt_factory` 必须在每次调用时重新 `prepare_call` 并返回新的 `AttemptRun`；不能复用一次性 `PreparedLlmCall`。factory 绑定一条 route，`AttemptRun.provider/model` 是本次 attempt 的实际路由。
+`attempt_factory` 必须在每次调用时重新 `prepare_call` 并返回新的 `AttemptRun`；不能复用一次性 `PreparedLlmCall`。factory 绑定一条 route，`provider/model` 是该 route 的身份；`AttemptRun.provider/model` 是本次 attempt 的实际路由。
+
+**factory 失败**：`prepare_call`/factory 抛出的异常必须被 executor 捕获，合成 `AttemptStart` + 空 stream 的 `AttemptEnd(failure|aborted)`，再按 retry/fallback policy 决策；不能让异常直接穿透，否则 `NO_ADAPTER` 等 fallback code 永远不可达。
 
 行为：
 
@@ -1097,9 +1103,9 @@ class RetryExecutor:
    - 计算 delay（bounded exponential + symmetric jitter，指数上限 1024，最后 clamp `max_delay_ms`）；
    - `retry = state.retry + 1`；
    - `retry_id` 首次生成 UUID，后续复用；
-   - 构造 `RetrySchedule`，先调用 `on_scheduled`（V1-04 在这里 append `llm/retry`），再 `cancel.wait(delay)`；
+   - 构造 `RetrySchedule`，先调用 `on_scheduled`（V1-04 在这里 append `llm/retry`），再 yield `RetrySchedule` frame，再 `cancel.wait(delay)`；
    - 等待被取消 -> 不再发起下一次 attempt，不调用 `on_started`；上一条 `AttemptEnd(failure)` 是最后一条 outcome，由调用方决定 turn/step 收尾；
-   - 等待成功 -> 调用 `on_started`（V1-04 在这里 append `llm/retry-started`），更新 state，进入下一次 attempt。
+   - 等待成功 -> 调用 `on_started`（V1-04 在这里 append `llm/retry-started`），yield `RetryStarted` frame，更新 state，进入下一次 attempt。
 7. `maxRetries` 是首次之后的重试次数；`max_retries=0` 表示不重试。
 8. `always` 模式无上限，直到成功、取消或调用方停止；测试必须用 cancel 收尾。`always` 忽略 `max_retries` / `retryable_codes`，但字段仍保留在类型里，便于配置复用。
 9. `state` 由调用方持有；V1-04 用 Session projection 恢复 `retry`/`retry_id`，V1-02a 不藏全局状态。Executor 内部维护当前 retry；每个 `RetrySchedule` 都携带 `retry`/`retry_id`，调用方据此持久化。结束时最后一条 schedule 即最新状态；没有 schedule 则 state 不变。
@@ -1569,7 +1575,7 @@ V1-02a 完成必须全部满足。
 
 ### 7.2 取消
 
-- connect 阶段取消 -> `ABORTED`，不留下后台线程。
+- connect 阶段取消 -> 2 秒内 `ABORTED`；worker 线程可能短暂残留到 `request_timeout`，但不得持有响应或影响后续调用。
 - 流式阶段取消 -> 2 秒内结束，底层 socket 被关闭，attempt outcome 是 aborted。
 - 静默流取消 -> 2 秒内结束，不依赖下一次 read 返回。
 - retry 等待中取消 -> 不再发起下一次 attempt，不调用 `on_started`。
@@ -1697,7 +1703,7 @@ tests/test_harness_v1_02a_session_schema.py
 
 | 风险 | 影响 | 缓解 |
 |---|---|---|
-| Python `urllib` 阻塞读无法立即取消 | 取消延迟、线程泄漏 | transport 在 cancel 时关闭 response；watcher 线程 join；本地 socket 测试 |
+| Python `urllib` 阻塞读/连接无法立即取消 | 取消延迟、短时线程残留 | 流读取设 socket timeout；connect 用 worker + 50ms cancel 轮询；取消后 worker 获得响应会关闭；本地 socket 测试 |
 | SSE 边界处理错误 | 丢 token / 误判 finish | 独立 parser + CRLF/多行/尾部测试 |
 | retry 后部分内容重复 | UI 看到两次尝试 | attempt 帧带 attempt_id；V1-04/06 按尝试渲染；失败 attempt 不写成 assistant/message |
 | fallback 违背 DSH 路由固定 | provider/cache 混乱 | 显式 route plan；内容后禁止切换；文档标注项目扩展 |
@@ -1786,8 +1792,8 @@ tests/test_harness_v1_02a_session_schema.py
 
 结果：
 
-- V1-02a 子集：102 passed；
-- 全量后端：503 passed；
+- V1-02a 子集：107 passed；
+- 全量后端：508 passed；
 - ruff：clean；
 - 本地真实 HTTP SSE server 覆盖首 token、取消关闭 socket、idle timeout；
 - 未接 server/API/前端；未写 Session；
@@ -1835,16 +1841,24 @@ tests/test_harness_v1_02a_session_schema.py
    `_chunk_has_content` 只在 delta 有参数/name 时算内容。已改为任何 `ToolCallDelta` 都算内容；补测试。
 6. **Chat cache-write 重复计数**
    `cache_creation_input_tokens` 被读入 cache_write，但未从 prompt_total 扣除，导致 input/cache 不 disjoint。已按契约从 Chat 归一化中移除该字段；补测试。
+7. **prepare/factory 失败绕过 attempt framing**
+   `attempt_factory` 在 `RetryExecutor`/`FallbackExecutor` 中未被捕获；`prepare_call` 抛 `NO_ADAPTER` 时整个 plan 直接失败，allow-list 的 fallback 永远不可达。已让 executor 捕获 factory 异常，合成 `AttemptStart` + 空 stream 的 `AttemptEnd(failure|aborted)`，再交给 retry/fallback policy；补 `NO_ADAPTER` primary 与 retry factory-failure 测试。
 
 非阻塞项同时修复：
 
 - Session usage 校验不再强制 total 与 input/output 一致（只校验形状和 reasoning 子集）；
 - Responses 未支持的 incomplete reason 改为 `INVALID_RESPONSE`；
 - Retry consumer 异常不再被当作 adapter failure 触发 retry；
+- retry 在 failure 后、schedule 前再检查 cancel，避免取消竞态仍写 retry 状态；
+- Chat usage 在 tool 参数校验前 yield，invalid tool args 不再丢 usage；
+- SSE 按收到的字节 pulse，CRLF 跨 chunk 不再拆成两个事件；
+- `ToolCallDelta` 允许空 name，和 DSH 形状一致；
+- `PreparedLlmCall` dispatch 加锁；
 - `_for_adapter` 读取 registry 加锁；
 - SSE BOM 分片、event type mismatch 补处理；
 - IdleWatchdog 改为 deadline 检查，避免 pulse 丢失；
 - Chat `include_usage` 改为配置项；
+- 文档记录 connect worker 可能短时残留到 request_timeout；
 - 修正文档中“retry wait 取消会 yield AttemptEnd(aborted)”的不准确描述。
 
 ### 12.3 审查 checklist
@@ -1869,6 +1883,6 @@ tests/test_harness_v1_02a_session_schema.py
 
 ### 12.4 结论
 
-自审 + 独立审查发现的阻塞项均已修复并补测试；V1-02a 子集 102 passed，全量后端 503 passed，ruff clean，wiki 证据审计 0/0/0/0。V1-02a 标记完成。
+自审 + 独立审查发现的阻塞项均已修复并补测试；V1-02a 子集 107 passed，全量后端 508 passed，ruff clean，wiki 证据审计 0/0/0/0。V1-02a 标记完成。
 
 审查发现必须写入本文件与 `docs/开发404.md`；有阻塞问题必须修复并补测试，不能带入 V1-02b / V1-03。
