@@ -37,6 +37,7 @@ from .evidence import (
     rank_spans_for_answer,
     spans_from_tool_trace,
 )
+from .harness.shadow import ShadowTurn, shadow_path
 from .ingest import ingest_bytes, replace_book_text
 from .internal_auth import InternalAuthMiddleware
 from .journal import JournalEntry, JournalStore
@@ -495,6 +496,41 @@ def _start_turn_snapshotter(store: Any, runtime: TurnRuntime) -> None:
                 )
 
     threading.Thread(target=loop, daemon=True).start()
+
+
+def _start_shadow_turn(
+    record: BookRecord,
+    meta: SessionMeta,
+    session_id: str,
+    turn_id: str,
+    question: str,
+) -> ShadowTurn | None:
+    """Best-effort parallel harness log; never break the legacy turn."""
+
+    try:
+        return ShadowTurn(
+            shadow_path(record.sessions_dir, session_id),
+            session_id=session_id,
+            book_id=record.id,
+            title=meta.title,
+            turn_id=turn_id,
+            question=question,
+        )
+    except Exception:  # noqa: BLE001 - shadow is diagnostic, not user-facing
+        log.exception("bookfriend: 启动 harness shadow 失败")
+        return None
+
+
+def _finish_shadow_turn(
+    shadow: ShadowTurn | None,
+    result: QuestionResult,
+) -> None:
+    if shadow is None:
+        return
+    try:
+        shadow.finish(result)
+    except Exception:  # noqa: BLE001 - shadow is diagnostic, not user-facing
+        log.exception("bookfriend: 写 harness shadow 失败")
 
 
 def _last_event_id(request: Request) -> int:
@@ -2394,6 +2430,13 @@ def send_message(
         _remember_turn(runtime)
         _set_active_turn(session_id, turn_id)
         _start_turn_snapshotter(store, runtime)
+        shadow = _start_shadow_turn(
+            record,
+            meta,
+            session_id,
+            turn_id,
+            text,
+        )
 
         process_snapshot: list[dict[str, Any]] = []
         reasoning_snapshot: list[str] = []
@@ -2548,6 +2591,7 @@ def send_message(
                         state=state,
                         corpus_fingerprint=record.corpus_fingerprint,
                     )
+                    _finish_shadow_turn(shadow, result)
                     _append_journal(record, meta, store, result)
                     if meta.title == "新对话" and text:
                         meta.title = " ".join(text.split())[:28]
@@ -2577,6 +2621,7 @@ def send_message(
                     state=state,
                     corpus_fingerprint=record.corpus_fingerprint,
                 )
+                _finish_shadow_turn(shadow, result)
                 _append_journal(record, meta, store, result)
                 meta.pending_ask = result.ask
                 if meta.title == "新对话" and text:
@@ -2623,6 +2668,7 @@ def send_message(
                 )
                 try:
                     store.append(failed, state=state or {})
+                    _finish_shadow_turn(shadow, failed)
                     _append_journal(record, meta, store, failed)
                     if meta.title == "新对话" and text:
                         meta.title = " ".join(text.split())[:28]

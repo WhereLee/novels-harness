@@ -1,0 +1,115 @@
+"""Shadow-write a completed legacy turn into the harness event log.
+
+Phase 2 keeps the existing agent loop and SSE path as the source of truth. The
+shadow log is an independent, read-only-by-humans event stream used to compare
+derived transcripts before switching the API.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from ..agent import QuestionResult
+from .events import now_ms
+from .session import SessionHeader
+from .store import JsonlSessionStore, load_session
+
+
+def _turn_reason(status: str, error: str) -> dict[str, Any]:
+    if status == "cancelled":
+        return {"kind": "aborted", "reason": {"kind": "user"}}
+    if status in {"error", "failed"}:
+        return {
+            "kind": "error",
+            "error": {"message": error or "turn failed", "code": "UNKNOWN"},
+        }
+    if status == "interrupted":
+        return {"kind": "interrupted"}
+    return {"kind": "completed"}
+
+
+class ShadowTurn:
+    """One turn appended to a parallel harness JSONL."""
+
+    def __init__(
+        self,
+        path: Path,
+        *,
+        session_id: str,
+        book_id: str,
+        title: str,
+        turn_id: str,
+        question: str,
+    ):
+        self.path = Path(path)
+        if self.path.is_file():
+            self.session = load_session(self.path)
+        else:
+            self.session = JsonlSessionStore.create(
+                self.path,
+                SessionHeader(
+                    id=session_id,
+                    created_at=now_ms(),
+                    book_id=book_id,
+                    title=title,
+                ),
+            )
+        self.turn = len(self.session.events)
+        self.turn_id = turn_id
+        self._finished = False
+        self.session.append(
+            "turn/start",
+            {"turn": self.turn, "turn_id": turn_id, "question": question},
+        )
+        self.session.append_surface(
+            "user/message",
+            {"content": question, "source": {"kind": "user"}},
+        )
+
+    def finish(self, result: QuestionResult) -> None:
+        if self._finished:
+            return
+        self._finished = True
+        answer = str(result.answer or "")
+        if not answer and isinstance(result.ask, dict):
+            answer = str(result.ask.get("question") or "")
+        data: dict[str, Any] = {
+            "content": answer,
+            "status": result.status,
+            "turn_id": self.turn_id,
+            "elapsed_ms": int(result.elapsed_ms or 0),
+        }
+        for key in (
+            "usage",
+            "citations",
+            "tool_trace",
+            "process",
+            "reasoning",
+            "timings",
+            "protocol",
+            "ask",
+        ):
+            value = getattr(result, key, None)
+            if value:
+                data[key] = value
+        if result.status == "cancelled":
+            data["interrupted"] = True
+        self.session.append_surface("assistant/message", data)
+        self.session.append(
+            "turn/end",
+            {
+                "turn": self.turn,
+                "turn_id": self.turn_id,
+                "reason": _turn_reason(result.status, result.error),
+            },
+        )
+        store = JsonlSessionStore(self.path)
+        store.flush()
+
+
+def shadow_path(sessions_dir: Path, session_id: str) -> Path:
+    return Path(sessions_dir) / f"{session_id}.harness.jsonl"
+
+
+__all__ = ["ShadowTurn", "shadow_path"]

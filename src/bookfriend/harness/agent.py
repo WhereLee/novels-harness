@@ -158,6 +158,7 @@ class AgentLoop:
                     messages=_project_messages(self.session.derive_messages()),
                     tools=self.tools.schemas(),
                     system=self.system_prompt,
+                    cancel_check=self.cancelled,
                 )
                 for chunk in self.llm.stream(request):
                     if chunk.type == "text":

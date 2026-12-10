@@ -26,10 +26,11 @@ src/bookfriend/harness/
 
 ### LLM seam
 
-- `GenerateRequest`：messages、tools、system、max_tokens、temperature。
+- `GenerateRequest`：messages、tools、system、max_tokens、temperature、cancel_check。
 - `StreamChunk`：text / tool_call / usage / finish / error。
 - `LlmAdapter`：一个 `stream(request)` 协议；`LlmRuntime` 只持有一个 adapter。
-- 现有 `novel_harness.llm` 还没有包成 adapter；这是下一步。
+- `LegacyChatAdapter` 已包住现有 `novel_harness.llm` client：保留旧客户端的协议/重试/熔断/tool-call 解析，把响应归一成 harness chunks。当前文本是调用后回放，旧 SSE 仍是实时路径；Phase 3 再把它变成真正逐 delta 的 adapter。
+- `register_book_tools()` 把现有 `BOOK_TOOL_SCHEMAS` 逐项注册成 `ToolDefinition`，execute 仍委托 `BookTools.execute`。
 
 ### AgentLoop
 
@@ -53,22 +54,39 @@ src/bookfriend/harness/
 - 无效参数 → `INVALID_ARGS` 回到模型；
 - run 前取消不打开 turn；
 - tool 执行中取消 → `aborted` 收尾；
-- step limit → `STEP_LIMIT` 错误。
+- step limit → `STEP_LIMIT` 错误；
+- adapter 异常 → error + assistant/attempt。
 
-当前：`12 passed`（Phase 1 + 2 合计），全量后端 `381 passed`，ruff clean。
+`tests/test_harness_adapter.py` 覆盖 LegacyChatAdapter 的 text/tool/usage/finish 和异常归一化。
+`tests/test_harness_book_tools.py` 覆盖 BookTools → ToolRegistry → pipeline。
+`tests/test_harness_shadow.py` 覆盖 shadow turn 写入、幂等、error 收尾。
+
+当前：`17 passed`（Phase 1 + 2 合计），全量后端 `386 passed`，ruff clean。
+
+## Shadow write
+
+`server.py` 在现有 `/api/sessions/{id}/messages` worker 里并行写一份：
+
+```text
+data/books/<book>/sessions/<session>.harness.jsonl
+```
+
+- 不改变旧回答/SSE/旧 JSONL；
+- `turn_start` 时写新日志的 `turn/start` + `user/message`；
+- 完成/取消/异常时写 `assistant/message` + `turn/end`；
+- 写失败只记录日志，不影响用户请求；
+- 删除 session 时一并删除 `.harness.jsonl`；
+- 现有 `test_server.py` 已断言 shadow 文件内容和删除行为。
 
 ## 还没做
 
-- 没有把 `novel_harness.llm` 包成 `LlmAdapter`；
-- 没有把 `BookTools` 注册成 `ToolDefinition`；
-- 没有 shadow write 到现有 session JSONL；
-- 没有并行 tool batch / timeout / approval；
+- 没有把 `BookTools` 的 timeout/approval/parallel batch 接进来；
 - 没有把 AgentLoop 接到 FastAPI/SSE/前端；
+- 没有把 shadow 结果用于自动对比（目前只写，不自动 diff）；
 - 没有真正的 system-prompt sections/admission（Phase 2 只用单段 system prompt）。
 
-下一步（Phase 2 后半）：
+下一步（Phase 2 收尾）：
 
-1. `LegacyChatAdapter` 包现有 `ResponsesClient`/`ChatClient`；
-2. `BookTools` 逐项注册为 ToolDefinition；
-3. 在 `/messages` 的 worker 里同时写新 session（shadow），比较 transcript/tool trace；
-4. 通过后再切 API/前端。
+1. 加 shadow diff 工具，比较旧 transcript 与新 transcript；
+2. 把 AgentLoop 的 `on_delta` 接到现有 SSE 做双跑；
+3. 通过后再切 API/前端。
