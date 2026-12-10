@@ -17,6 +17,7 @@ from bookfriend.harness.llm import (
     TextDelta,
     TokenUsage,
     ToolCallBlock,
+    ToolCallDelta,
     ToolSchema,
     UserMessage,
     call_config_equals,
@@ -104,6 +105,11 @@ def test_call_config_equals_compares_stop(  ) -> None:
     other = LlmCallConfig("p", "m", stop=("a",))
     assert call_config_equals(left, right)
     assert not call_config_equals(left, other)
+
+
+def test_tool_call_delta_accepts_an_empty_name() -> None:
+    delta = ToolCallDelta(index=0, id="call-1", name="", arguments_delta="")
+    assert delta.name == ""
 
 
 def test_user_message_rejects_reasoning() -> None:

@@ -455,6 +455,8 @@ class OpenAIChatAdapter(LlmAdapter):
                 yield UsageChunk(usage=usage)
             self._finish_reason(finish_reason)
         reason = self._finish_reason(finish_reason)
+        if usage is not None:
+            yield UsageChunk(usage=usage)
         if not isinstance(reason, MaxTokens):
             for block in tool_blocks:
                 tool_text(
@@ -469,8 +471,6 @@ class OpenAIChatAdapter(LlmAdapter):
                 "Chat completions returned no content",
                 EMPTY_RESPONSE,
             )
-        if usage is not None:
-            yield UsageChunk(usage=usage)
         yield FinishChunk(reason)
 
     def _finish_reason(self, raw: str) -> Any:

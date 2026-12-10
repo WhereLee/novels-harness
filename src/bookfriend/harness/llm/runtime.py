@@ -70,19 +70,21 @@ class PreparedLlmCall:
         self.tool_update = dispatch.model_info.tool_update
         self.adapter_defaults = adapter_defaults
         self._dispatched = False
+        self._dispatch_lock = threading.Lock()
 
     def stream(self, options: GenerateOptions) -> Iterator[StreamChunk]:
-        if self._dispatched:
-            raise LlmError.create(
-                "a prepared LLM call can only be dispatched once",
-                INVALID_PREPARED_CALL,
-            )
-        if not call_config_equals(options, self.config):
-            raise LlmError.create(
-                "prepared LLM call config changed before adapter dispatch",
-                INVALID_PREPARED_CALL,
-            )
-        self._dispatched = True
+        with self._dispatch_lock:
+            if self._dispatched:
+                raise LlmError.create(
+                    "a prepared LLM call can only be dispatched once",
+                    INVALID_PREPARED_CALL,
+                )
+            if not call_config_equals(options, self.config):
+                raise LlmError.create(
+                    "prepared LLM call config changed before adapter dispatch",
+                    INVALID_PREPARED_CALL,
+                )
+            self._dispatched = True
         return self._runtime._stream_with_registration(options, self._dispatch)
 
 

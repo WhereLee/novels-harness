@@ -218,9 +218,13 @@ class SlowHeaderServer:
         self.thread.start()
 
     @property
-    def url(self) -> str:
+    def base_url(self) -> str:
         host, port = self.httpd.server_address[:2]
-        return f"http://{host}:{port}/v1/responses"
+        return f"http://{host}:{port}/v1"
+
+    @property
+    def url(self) -> str:
+        return f"{self.base_url}/responses"
 
     def close(self) -> None:
         self.release.set()
@@ -251,6 +255,22 @@ def test_connect_phase_cancellation_returns_promptly() -> None:
         elapsed = time.monotonic() - started
         assert info.value.kind == "cancelled"
         assert elapsed < 2.0
+    finally:
+        timer.cancel()
+        server.close()
+
+
+def test_adapter_maps_connect_cancel_to_aborted() -> None:
+    server = SlowHeaderServer()
+    token = CancelToken()
+    timer = threading.Timer(0.1, token.cancel)
+    timer.daemon = True
+    timer.start()
+    try:
+        adapter = OpenAIResponsesAdapter(config(server))
+        with pytest.raises(LlmError) as info:
+            list(adapter.stream(options(server, token)))
+        assert info.value.failure.code == "ABORTED"
     finally:
         timer.cancel()
         server.close()

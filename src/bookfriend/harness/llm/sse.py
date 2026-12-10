@@ -49,6 +49,7 @@ def parse_sse(
 
     decoder = codecs.getincrementaldecoder("utf-8")("replace")
     for raw in chunks:
+        activity()
         buffer += decoder.decode(raw)
         if not bom_checked and buffer:
             bom_checked = True
@@ -57,6 +58,10 @@ def parse_sse(
         while True:
             match = _LINE_BREAK.search(buffer)
             if match is None:
+                break
+            if match.group() == "\r" and match.end() == len(buffer):
+                # A trailing CR may be the first half of a CRLF split across
+                # transport chunks; wait for the next chunk before deciding.
                 break
             line = buffer[: match.start()]
             buffer = buffer[match.end() :]

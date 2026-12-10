@@ -125,8 +125,11 @@ class FallbackExecutor:
             state = state_for_route(route, policy)
             route_content = False
             last_outcome: SuccessOutcome | AbortedOutcome | FailureOutcome | None = None
+            def bound_factory(state: RetryState, route: Route = route):
+                return attempt_factory(route)(state)
+
             frames = retry.stream(
-                attempt_factory(route),
+                bound_factory,
                 policy,
                 state,
                 cancel,
@@ -134,6 +137,8 @@ class FallbackExecutor:
                 on_started=on_started,
                 random=random,
                 clock=clock,
+                provider=route.provider,
+                model=route.model,
             )
             try:
                 for frame in frames:

@@ -18,7 +18,20 @@ from bookfriend.harness.llm import (
     TextDelta,
 )
 from bookfriend.harness.llm.cancel import CancelReason, CancelToken
+from bookfriend.harness.llm.errors import LlmError
 from bookfriend.harness.llm.retry import local_delay
+
+
+def execute(factory, policy, state, cancel, **kwargs):
+    return RetryExecutor().stream(
+        factory,
+        policy,
+        state,
+        cancel,
+        provider="p",
+        model="m",
+        **kwargs,
+    )
 
 
 def run(*chunks: object, provider: str = "p", model: str = "m") -> AttemptRun:
@@ -52,7 +65,7 @@ def test_retries_transient_failure_then_succeeds() -> None:
         return run(TextDelta(0, "b"), success())
 
     frames = list(
-        RetryExecutor().stream(
+        execute(
             factory,
             policy(max_retries=1),
             RetryState(),
@@ -81,7 +94,7 @@ def test_normal_policy_stops_at_max_retries() -> None:
         return run(failure())
 
     frames = list(
-        RetryExecutor().stream(
+        execute(
             factory,
             policy(max_retries=1),
             RetryState(),
@@ -106,7 +119,7 @@ def test_non_retryable_failure_does_not_retry() -> None:
         return run(failure("INVALID_REQUEST"))
 
     frames = list(
-        RetryExecutor().stream(
+        execute(
             factory,
             policy(),
             RetryState(),
@@ -134,7 +147,7 @@ def test_cancel_during_wait_skips_started_callback() -> None:
         token.cancel(CancelReason.USER)
 
     frames = list(
-        RetryExecutor().stream(
+        execute(
             factory,
             policy(max_retries=3, initial_delay_ms=1000, max_delay_ms=1000),
             RetryState(),
@@ -162,7 +175,7 @@ def test_retry_after_beyond_max_delay_is_terminal_for_normal() -> None:
         return run(failure_chunk)
 
     frames = list(
-        RetryExecutor().stream(
+        execute(
             factory,
             policy(max_delay_ms=100),
             RetryState(),
@@ -185,7 +198,7 @@ def test_always_policy_ignores_max_retries() -> None:
         return run(success())
 
     frames = list(
-        RetryExecutor().stream(
+        execute(
             factory,
             policy(mode="always", max_retries=0),
             RetryState(),
@@ -200,6 +213,32 @@ def test_always_policy_ignores_max_retries() -> None:
     ]
 
 
+def test_factory_failure_is_framed_and_retryable() -> None:
+    calls = 0
+
+    def factory(state: RetryState) -> AttemptRun:
+        nonlocal calls
+        calls += 1
+        raise LlmError.create("prepare failed", "SERVER")
+
+    frames = list(
+        execute(
+            factory,
+            policy(max_retries=1),
+            RetryState(),
+            CancelToken(),
+            clock=lambda: 1,
+        )
+    )
+    assert calls == 2
+    assert sum(isinstance(frame, AttemptStart) for frame in frames) == 2
+    assert [frame.outcome.kind for frame in frames if isinstance(frame, AttemptEnd)] == [
+        "failure",
+        "failure",
+    ]
+    assert any(isinstance(frame, RetrySchedule) for frame in frames)
+
+
 def test_consumer_exception_propagates_without_retry() -> None:
     calls = 0
 
@@ -208,7 +247,7 @@ def test_consumer_exception_propagates_without_retry() -> None:
         calls += 1
         return run(TextDelta(0, "a"), failure())
 
-    stream = RetryExecutor().stream(
+    stream = execute(
         factory,
         policy(max_retries=5),
         RetryState(),
@@ -232,7 +271,7 @@ def test_existing_retry_state_is_used_and_reused() -> None:
         return run(failure())
 
     frames = list(
-        RetryExecutor().stream(
+        execute(
             factory,
             policy(max_retries=1),
             RetryState(retry=1, retry_id="existing"),

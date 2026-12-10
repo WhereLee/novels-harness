@@ -159,34 +159,35 @@ class RetryExecutor:
         on_started: Callable[[RetryStarted], None] | None = None,
         random: Callable[[], float] | None = None,
         clock: Callable[[], int] | None = None,
+        *,
+        provider: str,
+        model: str,
     ) -> Iterator[CallFrame]:
         if not isinstance(policy, RetryPolicy):
             raise TypeError("policy must be a RetryPolicy")
         if not isinstance(state, RetryState):
             raise TypeError("state must be a RetryState")
+        if not provider or not model:
+            raise ValueError("provider and model must not be empty")
         current = state
         while True:
             if cancel.cancelled:
                 return
-            run = attempt_factory(current)
-            accumulator = AttemptAccumulator(
-                new_attempt_id(),
-                run.provider,
-                run.model,
-                clock=clock,
+            outcome = yield from self._attempt(
+                provider,
+                model,
+                attempt_factory,
+                current,
+                cancel,
+                clock,
             )
-            yield AttemptStart(
-                attempt_id=accumulator.attempt_id,
-                provider=run.provider,
-                model=run.model,
-            )
-            outcome = yield from self._consume(accumulator, run.stream, cancel)
-            yield accumulator.end(outcome)
             if isinstance(outcome, SuccessOutcome | AbortedOutcome):
                 return
             assert isinstance(outcome, FailureOutcome)
             failure = outcome.failure
             if failure.code == ABORTED:
+                return
+            if cancel.cancelled:
                 return
             if policy.mode == "normal":
                 if failure.code not in policy.retryable_codes:
@@ -200,7 +201,7 @@ class RetryExecutor:
                 return
             schedule = RetrySchedule(
                 retry_id=retry_id,
-                provider=run.provider,
+                provider=provider,
                 policy_key=policy.policy_key(),
                 retry=retry,
                 max_retries=None if policy.mode == "always" else policy.max_retries,
@@ -209,11 +210,50 @@ class RetryExecutor:
             )
             if on_scheduled is not None:
                 on_scheduled(schedule)
+            yield schedule
             if cancel.wait(delay_ms / 1000):
                 return
+            started = RetryStarted(retry_id=retry_id, retry=retry)
             if on_started is not None:
-                on_started(RetryStarted(retry_id=retry_id, retry=retry))
+                on_started(started)
+            yield started
             current = RetryState(retry=retry, retry_id=retry_id)
+
+    def _attempt(
+        self,
+        provider: str,
+        model: str,
+        attempt_factory: Callable[[RetryState], AttemptRun],
+        state: RetryState,
+        cancel: CancelToken,
+        clock: Callable[[], int] | None,
+    ) -> Generator:
+        accumulator = AttemptAccumulator(
+            new_attempt_id(),
+            provider,
+            model,
+            clock=clock,
+        )
+        yield AttemptStart(
+            attempt_id=accumulator.attempt_id,
+            provider=provider,
+            model=model,
+        )
+        try:
+            run = attempt_factory(state)
+            if not isinstance(run, AttemptRun):
+                raise TypeError("attempt_factory must return an AttemptRun")
+        except Exception as error:
+            failure = normalize_failure(error)
+            if cancel.cancelled:
+                outcome = accumulator.finish_aborted(failure)
+            else:
+                outcome = accumulator.finish_failure(failure)
+            yield accumulator.end(outcome)
+            return outcome
+        outcome = yield from self._consume(accumulator, run.stream, cancel)
+        yield accumulator.end(outcome)
+        return outcome
 
     def _consume(
         self,

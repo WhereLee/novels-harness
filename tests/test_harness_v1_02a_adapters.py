@@ -392,7 +392,7 @@ def test_chat_adapter_rejects_a_nameless_tool_call() -> None:
     assert info.value.failure.code == "MALFORMED_RESPONSE"
 
 
-def test_chat_adapter_rejects_bad_tool_arguments() -> None:
+def test_chat_adapter_rejects_bad_tool_arguments_after_usage() -> None:
     body = sse(
         {
             "choices": [
@@ -409,10 +409,18 @@ def test_chat_adapter_rejects_bad_tool_arguments() -> None:
                 }
             ]
         },
-        {"choices": [{"delta": {}, "finish_reason": "tool_calls"}]},
+        {
+            "choices": [{"delta": {}, "finish_reason": "tool_calls"}],
+            "usage": {"prompt_tokens": 4, "completion_tokens": 2},
+        },
     )
+    stream = OpenAIChatAdapter(config(), FakeTransport(body)).stream(options())
+    seen_usage = False
     with pytest.raises(LlmError) as info:
-        list(OpenAIChatAdapter(config(), FakeTransport(body)).stream(options()))
+        for chunk in stream:
+            if isinstance(chunk, UsageChunk):
+                seen_usage = True
+    assert seen_usage
     assert info.value.failure.code == "INVALID_TOOL_ARGUMENTS"
 
 

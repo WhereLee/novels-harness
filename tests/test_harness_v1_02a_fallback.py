@@ -8,6 +8,7 @@ from bookfriend.harness.llm import (
     FallbackExecutor,
     FallbackSchedule,
     FinishChunk,
+    LlmError,
     LlmFailure,
     RetryPolicy,
     RetryState,
@@ -67,6 +68,36 @@ def test_falls_back_before_any_content() -> None:
     frames = list(
         FallbackExecutor().stream(
             plan(),
+            factory,
+            policy(),
+            lambda route, policy: RetryState(),
+            CancelToken(),
+        )
+    )
+    assert calls == ["p1", "p2"]
+    assert any(isinstance(frame, FallbackSchedule) for frame in frames)
+    assert [frame.outcome.kind for frame in frames if isinstance(frame, AttemptEnd)] == [
+        "failure",
+        "success",
+    ]
+
+
+def test_falls_back_when_primary_prepare_fails() -> None:
+    calls: list[str] = []
+
+    def factory(route: Route):
+        calls.append(route.provider)
+        if route.provider == "p1":
+            raise LlmError.create("no adapter", "NO_ADAPTER")
+
+        def attempt(state: RetryState) -> AttemptRun:
+            return AttemptRun(route.provider, route.model, iter([success()]))
+
+        return attempt
+
+    frames = list(
+        FallbackExecutor().stream(
+            plan({"NO_ADAPTER"}),
             factory,
             policy(),
             lambda route, policy: RetryState(),

@@ -74,6 +74,12 @@ def test_split_utf8_bom_is_ignored() -> None:
     ]
 
 
+def test_crlf_split_across_chunks_keeps_multiline_data() -> None:
+    assert list(parse_sse([b"data: a\r", b"\ndata: b\r\n\r\n"])) == [
+        SseEvent(event=None, data="a\nb")
+    ]
+
+
 def test_activity_callback_runs_for_comments_and_events() -> None:
     calls: list[int] = []
     list(

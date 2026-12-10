@@ -703,7 +703,7 @@ class ToolCallDelta:
         _require_index(self.index)
         _require_str(self.id, "tool call id", allow_empty=True)
         if self.name is not None:
-            _require_str(self.name, "tool call name", allow_empty=False)
+            _require_str(self.name, "tool call name", allow_empty=True)
         _require_str(self.arguments_delta, "argumentsDelta", allow_empty=True)
 
     def to_record(self) -> dict[str, Any]:
