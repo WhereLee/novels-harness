@@ -533,7 +533,7 @@ function updateUsage(usage: TokenUsage, raw: unknown): void {
 
 - **2026-12-11 用户裁决**：Responses、Chat Completions、Messages 三种协议都做。
 - **V1-02a**：runtime + Responses + Chat + retry/fallback/timeout/cancel/usage/errors + reasoning schema。
-- **V1-02b**：Messages adapter + thinking/signature + tool_use/tool_result + Messages usage/stop/refusal + conformance。
+- **V1-02b**：共享 Anthropic Messages adapter（DeepSeek + MiMo）+ thinking/signature + tool_use/tool_result + Messages usage/stop/refusal + conformance。
 - **顺序**：V1-02a 完成并审查 → V1-02b 完成并审查 → V1-03。
 - **理由**：
   - 三种协议不互斥，runtime 保持协议中立；
@@ -545,9 +545,11 @@ function updateUsage(usage: TokenUsage, raw: unknown): void {
 ### 5.10 V1-02b 的验收边界
 
 - CI：协议级 mock Messages server + DSH fixture + V1-02a 回归。
-- 真实端点：至少一次 smoke test 才能宣称生产可用；没有端点则标“协议实现完成、真实端点未验证”，不能写成完全验收。
+- 真实端点：DeepSeek 与 MiMo 两条 Messages 路由各至少一次 smoke test 才能宣称对应路由生产可用；任一路由不可用，只标记该路由未验证。
+- 2026-12-11 官方核对：DeepSeek `https://api.deepseek.com/anthropic`，MiMo `https://api.xiaomimimo.com/anthropic`（当前 token-plan 为 `https://token-plan-cn.xiaomimimo.com/anthropic`）都支持 Anthropic Messages；02b 使用一个共享 adapter。
 - 02b 不实现 DSH `llm-deepseek` 的 files/images/betas/extensions；这些是 DSH 的额外能力，不是当前书友小说问答的必要条件。若未来需要，单独扩展。
 - 02b 必须复用 02a 的 `LlmRuntime`/`StreamChunk`/`BlockAssembler`/`RetryExecutor`，不能复制第二套 runtime。
+- 02b 必须在 replay 中校验 provider+model；共享 adapter 时不能把 DeepSeek 的 thinking signature 串到 MiMo。
 
 ### 5.11 V1-02 裁决记录（2026-12-11）
 
@@ -583,7 +585,7 @@ src/bookfriend/harness/llm/
     __init__.py
     openai_responses.py
     openai_chat.py
-    # V1-02b: deepseek_messages.py（02a 不创建）
+    # V1-02b: anthropic_messages.py（02a 不创建）
   config.py         # LlmProviderConfig, LlmModelConfig
 ```
 
