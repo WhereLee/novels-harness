@@ -68,6 +68,14 @@ export async function createSession(bookId: string): Promise<SessionMeta> {
   );
 }
 
+export async function deleteSession(
+  sessionId: string,
+): Promise<{ deleted: boolean }> {
+  return readJson<{ deleted: boolean }>(
+    await fetch(`/api/sessions/${sessionId}`, { method: "DELETE" }),
+  );
+}
+
 export type SessionDetail = {
   session: SessionMeta;
   book: BookRecord;

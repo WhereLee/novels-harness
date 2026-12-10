@@ -9,6 +9,7 @@ type Props = {
   activeId?: string;
   onSelect: (session: SessionMeta) => void;
   onNew: () => void;
+  onDelete?: (session: SessionMeta) => void;
   narration: boolean;
   onNarrationChange: (value: boolean) => void;
   busy?: boolean;
@@ -22,6 +23,7 @@ export function SessionSidebar({
   activeId,
   onSelect,
   onNew,
+  onDelete,
   narration,
   onNarrationChange,
   busy = false,
@@ -109,23 +111,38 @@ export function SessionSidebar({
               <h3 className="session-group-label">{label}</h3>
               <div>
                 {items.map((session) => (
-                  <button
-                    key={session.id}
-                    className={`session-row ${
-                      session.id === activeId ? "is-active" : ""
-                    }`}
-                    onClick={() => onSelect(session)}
-                  >
-                    <span className="session-row-title">
-                      {session.title || "新对话"}
-                    </span>
-                    <span className="session-row-meta">
-                      <span>
-                        {session.answered_count ?? session.message_count} 轮
+                  <div className="session-row-wrap" key={session.id}>
+                    <button
+                      className={`session-row ${
+                        session.id === activeId ? "is-active" : ""
+                      }`}
+                      onClick={() => onSelect(session)}
+                    >
+                      <span className="session-row-title">
+                        {session.title || "新对话"}
                       </span>
-                      <span>{formatRelative(session.updated_at)}</span>
-                    </span>
-                  </button>
+                      <span className="session-row-meta">
+                        <span>
+                          {session.answered_count ?? session.message_count} 轮
+                        </span>
+                        <span>{formatRelative(session.updated_at)}</span>
+                      </span>
+                    </button>
+                    {onDelete ? (
+                      <button
+                        type="button"
+                        className="session-delete"
+                        aria-label={`删除会话：${session.title || "新对话"}`}
+                        title="删除会话"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onDelete(session);
+                        }}
+                      >
+                        ×
+                      </button>
+                    ) : null}
+                  </div>
                 ))}
               </div>
             </section>

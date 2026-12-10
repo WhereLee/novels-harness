@@ -116,8 +116,26 @@ test("library lists books and opens the reader", async ({ page, request }) => {
   await expect(
     page.getByRole("checkbox", { name: "边查边说（旁白）" }),
   ).toBeVisible();
+  await page.locator(".session-row-wrap").first().hover();
+  await expect(
+    page.getByRole("button", { name: /删除会话/ }).first(),
+  ).toBeVisible();
 
   expect(errors).toEqual([]);
+});
+
+test("session delete API removes a disposable session", async ({
+  request,
+}) => {
+  const books = (await (await request.get("/api/books")).json()) as Book[];
+  test.skip(books.length === 0, "本地书库为空");
+  const created = (await (
+    await request.post(`/api/books/${books[0].id}/sessions`)
+  ).json()) as { id: string };
+  const deleted = await request.delete(`/api/sessions/${created.id}`);
+  expect(deleted.ok()).toBeTruthy();
+  const missing = await request.get(`/api/sessions/${created.id}`);
+  expect(missing.status()).toBe(404);
 });
 
 test("narration switch is saved across reloads", async ({ page, request }) => {

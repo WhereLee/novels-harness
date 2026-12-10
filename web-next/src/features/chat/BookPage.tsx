@@ -2,7 +2,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { createSession, getBook, getSession, listSessions } from "../../api";
+import { createSession, deleteSession, getBook, getSession, listSessions } from "../../api";
 import type { DonePayload } from "../../types";
 import type { ChatMessage, Citation, SessionMeta } from "../../types";
 import { formatRelative } from "../../lib/format";
@@ -108,6 +108,29 @@ export function BookPage() {
   });
 
   const startNewSession = create.mutate;
+
+  const deleteOne = useMutation({
+    mutationFn: (id: string) => deleteSession(id),
+    onSuccess: (_result, id) => {
+      void queryClient.invalidateQueries({ queryKey: ["sessions", bookId] });
+      queryClient.removeQueries({ queryKey: ["session", id] });
+      if (id === sessionId) {
+        navigate(`/books/${bookId}`, { replace: true });
+      }
+    },
+    onError: (error) => {
+      setErrorBanner(
+        error instanceof Error ? error.message : "删除会话失败。",
+      );
+    },
+  });
+
+  const deleteOneSession = (session: SessionMeta) => {
+    if (!window.confirm(`删除“${session.title || "新对话"}”？删除后不可恢复。`)) {
+      return;
+    }
+    deleteOne.mutate(session.id);
+  };
 
   const refreshSessions = () => {
     void queryClient.invalidateQueries({ queryKey: ["sessions", bookId] });
@@ -325,6 +348,7 @@ export function BookPage() {
       activeId={sessionId}
       onSelect={selectSession}
       onNew={newSession}
+      onDelete={deleteOneSession}
       narration={narration}
       onNarrationChange={changeNarration}
       busy={create.isPending}

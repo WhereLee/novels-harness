@@ -161,10 +161,13 @@ Still to add:
 
 ### 10. Session list quality
 
-- 40+ old test sessions include many “新对话 1 轮” rows.
-- Add rename/delete or a “清理未命名会话” action; show a first-question
-  snippet if title is generic.
-- Consider a max visible list with search (already has search/grouping).
+- Old sessions titled “新对话” are backfilled from their first question on the
+  next list request, without touching `updated_at` (so they keep their place).
+- Each row has a hover/focus delete action with a confirmation; deleting the
+  active session returns to the book and selects/creates the next one.
+- Playwright: delete button appears on hover; disposable session delete API is
+  verified and returns 404 afterwards.
+- Still to consider: rename, bulk “清理未命名会话”, max visible list.
 
 ### 11. Lab migration
 
