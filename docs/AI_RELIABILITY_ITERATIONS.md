@@ -307,11 +307,43 @@ The model could read four ranges around a search hit and still miss it.
 
 ### Tests
 
-- Full backend suite: 365 passed.
+- Full backend suite: 369 passed.
 - `ruff check src/bookfriend src/novel_harness tests`: clean.
 - Frontend `npm run lint`, `npm test`, `npm run build`: clean.
-- Playwright `npm run test:e2e`: 17 passed (Chrome channel, real backend plus
+- Playwright `npm run test:e2e`: 18 passed (Chrome channel, real backend plus
   deterministic SSE routes and a resumed truncated stream).
+
+## Turn lifecycle and refresh recovery (2026-12-11)
+
+The reader-refresh defect came from a split lifecycle: a live `TurnRuntime`
+existed only in memory, while the session JSONL received a turn only after it
+finished. Later SSE-resume work fixed transport reconnects for the same page,
+but not a new page, because the `turn_id` lived only in a React ref.
+
+The fix follows the event-sourced direction used by dsh:
+
+- `turn_start` (question, turn id, narration flag) is appended before the
+  worker starts.
+- `turn_snapshot` (visible text, narration, process, cursor) is appended every
+  `BOOKFRIEND_TURN_SNAPSHOT_INTERVAL_S` (default 0.75s).
+- the final `turn` closes the open turn; existing readers are unchanged.
+- `GET /api/sessions/{id}` exposes `active_turn`; the frontend renders the
+  original question/draft and attaches to
+  `GET /turns/{id}/stream?Last-Event-ID=snapshot`.
+- startup/lazy recovery closes orphaned turns as `interrupted` with the partial
+  draft, and the UI shows a retry rather than silently dropping the question.
+- A second tab can attach to the same runtime; disconnecting a tab does not
+  cancel work.
+
+Evidence:
+
+- Real browser refresh during the canonical turn kept the question, narration,
+  and `在翻书 · 3 秒`, then continued streaming.
+- Real server kill during a turn: after restart the turn was `interrupted`, the
+  question and retry were shown, no console error.
+- Backend `369 passed`; Playwright `18 passed`, including the deterministic
+  active-turn attach test.
+- Design/reference note: `docs/TURN_STATE_PERSISTENCE.md`.
 
 ## Reader-facing quality pass
 
@@ -336,8 +368,10 @@ The model could read four ranges around a search hit and still miss it.
 
 ## Next
 
-1. Visual snapshot baselines and 100+ session rendering performance.
-2. Durable turn state across server restarts, if the product needs it.
+1. Visual snapshot baselines for chat states and 100+ session rendering
+   performance.
+2. Durable queue / auto-resume for continuing work after a server restart (dsh
+   keeps this optional; this product currently retries explicitly).
 3. Faster tool-planning model or shorter planning prompts for 60–90s
    comparison turns.
 4. Rebuild/backfill `book_map` first-appearance data (behavior is guarded, data

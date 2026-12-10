@@ -287,15 +287,18 @@ Still open:
   dropped to ~27s after the read-hint change.
 - Cross-turn stance is fixed for exact repeats and explicit follow-ups; very
   indirect topic shifts still rely on the model honoring the stance prompt.
+- Refreshing during a turn now keeps the question and draft and reattaches
+  (`docs/TURN_STATE_PERSISTENCE.md`); a server restart marks the turn
+  interrupted and offers retry, it does not auto-continue.
 
 ## Reader E2E (2026-12-10)
 
-- `npm run test:e2e` runs 17 Playwright tests against the real backend:
+- `npm run test:e2e` runs 18 Playwright tests against the real backend:
   - library → session, narration persistence, citation drawer focus trap,
     responsive 390/768/1440, long-answer scroll, reduced motion, upload dialog;
   - deterministic SSE states: ask card, cancelled/continue, error/retry,
-    truncated stream resume with `Last-Event-ID`;
+    truncated stream resume with `Last-Event-ID`, active-turn snapshot reattach;
   - disposable session delete API and deleting the active session;
   - library visual baselines at 390/768/1440.
 - Chrome channel is used instead of downloading a browser.
-- All 17 pass; no console errors in the covered flows.
+- All 18 pass; no console errors in the covered flows.

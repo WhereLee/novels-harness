@@ -35,6 +35,7 @@ export function SessionSidebar({
       .filter(
         (session) =>
           (session.answered_count ?? session.message_count) > 0 ||
+          Boolean(session.active_turn_id) ||
           session.id === activeId,
       )
       .filter((session) =>
@@ -122,8 +123,14 @@ export function SessionSidebar({
                         {session.title || "新对话"}
                       </span>
                       <span className="session-row-meta">
-                        <span>
-                          {session.answered_count ?? session.message_count} 轮
+                        <span
+                          className={
+                            session.active_turn_id ? "session-live" : ""
+                          }
+                        >
+                          {session.active_turn_id
+                            ? "正在回答"
+                            : `${session.answered_count ?? session.message_count} 轮`}
                         </span>
                         <span>{formatRelative(session.updated_at)}</span>
                       </span>

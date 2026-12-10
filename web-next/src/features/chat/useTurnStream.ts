@@ -7,6 +7,7 @@ type State = {
   streaming: boolean;
   cancelling: boolean;
   question: string;
+  turnId: string;
   status: string;
   text: string;
   narration: string;
@@ -16,7 +17,8 @@ type State = {
 };
 
 type Action =
-  | { type: "start"; question: string }
+  | { type: "start"; question: string; turnId: string }
+  | { type: "seed"; text: string; narration: string; elapsed: number; status?: string }
   | { type: "status"; text: string }
   | { type: "delta"; text: string }
   | { type: "commit_narration" }
@@ -32,6 +34,7 @@ const initial: State = {
   streaming: false,
   cancelling: false,
   question: "",
+  turnId: "",
   status: "",
   text: "",
   narration: "",
@@ -66,7 +69,16 @@ function reducer(state: State, action: Action): State {
         ...initial,
         streaming: true,
         question: action.question,
+        turnId: action.turnId,
         status: "在翻书",
+      };
+    case "seed":
+      return {
+        ...state,
+        text: action.text,
+        narration: action.narration,
+        elapsed: action.elapsed,
+        status: action.status || state.status,
       };
     case "status":
       return { ...state, status: action.text };
@@ -109,6 +121,18 @@ type ActiveTurn = {
   lastEventId: number;
 };
 
+type StartOptions = {
+  post?: boolean;
+  turnId?: string;
+  lastEventId?: number;
+  seed?: {
+    text: string;
+    narration: string;
+    elapsedMs: number;
+    status?: string;
+  };
+};
+
 type Options = {
   onSettled: (snapshot: TerminalSnapshot) => void;
 };
@@ -136,18 +160,43 @@ export function useTurnStream({ onSettled }: Options) {
   }, []);
 
   const start = useCallback(
-    async (sessionId: string, question: string, narration: boolean) => {
+    async (
+      sessionId: string,
+      question: string,
+      narration: boolean,
+      options: StartOptions = {},
+    ) => {
       if (activeRef.current) return;
-    const turnId =
-      typeof crypto !== "undefined" && crypto.randomUUID
-        ? crypto.randomUUID()
-        : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-    const controller = new AbortController();
-    abortRef.current = controller;
-    const active: ActiveTurn = { sessionId, turnId, lastEventId: 0 };
-    activeRef.current = active;
-    liveRef.current = { question, text: "", narration: "" };
-    dispatch({ type: "start", question });
+      const turnId =
+        options.turnId ??
+        (typeof crypto !== "undefined" && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `${Date.now().toString(36)}-${Math.random()
+              .toString(36)
+              .slice(2)}`);
+      const controller = new AbortController();
+      abortRef.current = controller;
+      const active: ActiveTurn = {
+        sessionId,
+        turnId,
+        lastEventId: options.lastEventId ?? 0,
+      };
+      activeRef.current = active;
+      liveRef.current = {
+        question,
+        text: options.seed?.text ?? "",
+        narration: options.seed?.narration ?? "",
+      };
+      dispatch({ type: "start", question, turnId });
+      if (options.seed) {
+        dispatch({
+          type: "seed",
+          text: options.seed.text,
+          narration: options.seed.narration,
+          elapsed: options.seed.elapsedMs,
+          status: options.seed.status,
+        });
+      }
 
     const finish = (
       snapshot: Omit<TerminalSnapshot, "question" | "text" | "narration">,
@@ -216,7 +265,7 @@ export function useTurnStream({ onSettled }: Options) {
 
     try {
       let attempt = 0;
-      let resumed = false;
+      let resumed = options.post === false;
       while (!terminal) {
         try {
           const result = resumed
@@ -245,6 +294,13 @@ export function useTurnStream({ onSettled }: Options) {
           if (controller.signal.aborted) throw exc;
           if (terminal) break;
           if (exc instanceof Error && exc.message === "TURN_NOT_FOUND") {
+            if (options.post === false) {
+              finish({
+                kind: "error",
+                message: "这一轮已经结束或中断，正在刷新会话。",
+              });
+              return;
+            }
             liveRef.current.text = "";
             liveRef.current.narration = "";
             dispatch({ type: "reset_text" });
@@ -281,6 +337,28 @@ export function useTurnStream({ onSettled }: Options) {
     }
   }, []);
 
+  const attach = useCallback(
+    (
+      sessionId: string,
+      turnId: string,
+      question: string,
+      seed: {
+        text: string;
+        narration: string;
+        elapsedMs: number;
+        status?: string;
+        lastEventId: number;
+      },
+    ) =>
+      start(sessionId, question, true, {
+        post: false,
+        turnId,
+        lastEventId: seed.lastEventId,
+        seed,
+      }),
+    [start],
+  );
+
   const finishLocalError = useCallback((message: string) => {
     settledRef.current({
       kind: "error",
@@ -307,5 +385,13 @@ export function useTurnStream({ onSettled }: Options) {
     dispatch({ type: "clear" });
   }, []);
 
-  return { state, start, stop, clear };
+  const detach = useCallback(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    activeRef.current = null;
+    liveRef.current = { question: "", text: "", narration: "" };
+    dispatch({ type: "clear" });
+  }, []);
+
+  return { state, start, attach, stop, clear, detach };
 }

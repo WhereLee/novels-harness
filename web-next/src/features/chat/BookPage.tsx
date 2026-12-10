@@ -60,6 +60,7 @@ export function BookPage() {
   const queryClient = useQueryClient();
   const scrollRef = useRef<HTMLDivElement>(null);
   const citationTrigger = useRef<HTMLElement | null>(null);
+  const attachedTurnRef = useRef("");
   const creatingRef = useRef(false);
   const sendingRef = useRef(false);
 
@@ -205,9 +206,26 @@ export function BookPage() {
       setStoppedQuestion("");
     }
     refreshSessions();
+    if (sessionId) {
+      void queryClient.invalidateQueries({
+        queryKey: ["session", sessionId],
+      });
+    }
   };
 
   const turn = useTurnStream({ onSettled });
+  const attachTurnRef = useRef(turn.attach);
+  const detachTurnRef = useRef(turn.detach);
+
+  useEffect(() => {
+    attachTurnRef.current = turn.attach;
+    detachTurnRef.current = turn.detach;
+  }, [turn.attach, turn.detach]);
+
+  useEffect(() => {
+    attachedTurnRef.current = "";
+    detachTurnRef.current();
+  }, [sessionId]);
 
   useEffect(() => {
     if (sessionId || !sessionsQuery.data) return;
@@ -242,13 +260,68 @@ export function BookPage() {
   useEffect(() => {
     if (!sessionQuery.data) return;
     const turns = sessionQuery.data.turns ?? [];
-    setMessages(turnsToMessages(turns));
+    const active = sessionQuery.data.active_turn;
+    const base = turnsToMessages(turns);
+    if (active) {
+      base.push({
+        id: `u-active-${active.turn_id}`,
+        role: "user",
+        content: active.question,
+      });
+      if (active.status !== "running") {
+        const partial = [active.narration, active.text]
+          .filter(Boolean)
+          .join("\n\n")
+          .trim();
+        base.push({
+          id: `a-active-${active.turn_id}`,
+          role: "assistant",
+          content: partial || "（这一轮在服务重启时中断）",
+          status: "interrupted",
+          errorDetail: "上一轮在服务重启时中断",
+          process: active.process,
+          reasoning: active.reasoning,
+          elapsedMs: active.elapsed_ms,
+          turnId: active.turn_id,
+        });
+      }
+    }
+    setMessages(base);
     const last = turns[turns.length - 1];
     setStoppedQuestion(last?.status === "cancelled" ? last.question : "");
-    setRetryQuestion(last?.status === "error" ? last.question : "");
+    setRetryQuestion(
+      active && active.status !== "running"
+        ? active.question
+        : last?.status === "error" || last?.status === "interrupted"
+          ? last.question
+          : "",
+    );
     setAsk(sessionQuery.data.pending_ask ?? null);
-    setErrorBanner("");
-  }, [sessionQuery.data]);
+    setErrorBanner(
+      active && active.status !== "running"
+        ? "上一轮在服务重启时中断，可以重试。"
+        : last?.status === "interrupted"
+          ? "上一轮在服务重启时中断，可以重试。"
+          : "",
+    );
+    if (active && active.status === "running") {
+      if (
+        sessionId &&
+        attachedTurnRef.current !== active.turn_id
+      ) {
+        attachedTurnRef.current = active.turn_id;
+        void attachTurnRef.current(sessionId, active.turn_id, active.question, {
+          text: active.text,
+          narration: active.narration,
+          elapsedMs: active.elapsed_ms,
+          status: active.status_text,
+          lastEventId: active.last_event_seq,
+        });
+      }
+    } else {
+      attachedTurnRef.current = "";
+    }
+  }, [sessionQuery.data, sessionId]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   const scrollToBottom = (smooth = true) => {

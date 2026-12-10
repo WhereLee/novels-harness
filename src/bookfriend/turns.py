@@ -71,3 +71,56 @@ class TurnRuntime:
                 if event.kind in self.TERMINAL:
                     return event
         return None
+
+    def snapshot(self) -> dict[str, Any]:
+        """Fold the live event log into the draft a fresh client can render."""
+
+        with self._condition:
+            text: list[str] = []
+            narration: list[str] = []
+            reasoning: list[str] = []
+            process: list[dict[str, Any]] = []
+            status_text = ""
+            lifecycle = "running"
+            for event in self._events:
+                if event.kind == "delta":
+                    text.append(str(event.data.get("text", "")))
+                elif event.kind == "narration_commit":
+                    part = "".join(text).strip()
+                    if part:
+                        narration.append(part)
+                    text = []
+                elif event.kind == "delta_reset":
+                    text = []
+                elif event.kind == "status":
+                    status_text = str(event.data.get("message", ""))
+                elif event.kind == "reasoning":
+                    reasoning.append(str(event.data.get("text", "")))
+                elif event.kind == "process":
+                    step = event.data.get("step")
+                    if isinstance(step, dict):
+                        index = next(
+                            (
+                                i
+                                for i, item in enumerate(process)
+                                if item.get("id") == step.get("id")
+                            ),
+                            -1,
+                        )
+                        if index < 0:
+                            process.append(dict(step))
+                        else:
+                            process[index] = dict(step)
+                elif event.kind in self.TERMINAL:
+                    lifecycle = event.kind
+            finished = self.finished_at or time.monotonic()
+            return {
+                "status": lifecycle,
+                "status_text": status_text or "在翻书",
+                "text": "".join(text),
+                "narration": "\n\n".join(narration),
+                "reasoning": "".join(reasoning),
+                "process": process,
+                "last_event_seq": self._events[-1].seq if self._events else 0,
+                "elapsed_ms": max(0, int((finished - self.created) * 1000)),
+            }

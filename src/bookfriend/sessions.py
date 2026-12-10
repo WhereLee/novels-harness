@@ -28,6 +28,10 @@ class SessionMeta:
     answered_count: int = 0
     prior_id: str = ""
     corpus_fingerprint: str = ""
+    active_turn_id: str = ""
+    active_question: str = ""
+    active_started_at: str = ""
+    active_status: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -45,6 +49,10 @@ class SessionMeta:
             "answered_count",
             "prior_id",
             "corpus_fingerprint",
+            "active_turn_id",
+            "active_question",
+            "active_started_at",
+            "active_status",
         }
         values = {
             key: value for key, value in data.items() if key in allowed

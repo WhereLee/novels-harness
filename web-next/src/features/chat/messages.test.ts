@@ -37,8 +37,7 @@ describe("turnsToMessages", () => {
     expect(messages[1]?.status).toBe("failed");
   });
 
-  it("keeps a cancelled turn and its citations", () => {
-    const messages = turnsToMessages([
+  it("keeps a cancelled turn and its citations", () => {    const messages = turnsToMessages([
       turn({
         question: "stop",
         answer: "（已停止）",
@@ -57,5 +56,20 @@ describe("turnsToMessages", () => {
     expect(messages).toHaveLength(2);
     expect(messages[1]?.status).toBe("cancelled");
     expect(messages[1]?.citations).toHaveLength(1);
+  });
+
+  it("keeps an interrupted turn as a visible assistant message", () => {
+    const messages = turnsToMessages([
+      turn({
+        question: "半轮",
+        answer: "写到一半",
+        status: "interrupted",
+        error: "上一轮在服务重启时中断",
+      }),
+    ]);
+    expect(messages).toHaveLength(2);
+    expect(messages[1]?.status).toBe("interrupted");
+    expect(messages[1]?.content).toBe("写到一半");
+    expect(messages[1]?.errorDetail).toBe("上一轮在服务重启时中断");
   });
 });

@@ -1,4 +1,5 @@
 import type {
+  ActiveTurn,
   BookDetail,
   BookRecord,
   CancelledPayload,
@@ -97,6 +98,7 @@ export type SessionDetail = {
     protocol?: string;
     usage?: Record<string, number>;
   }>;
+  active_turn: ActiveTurn | null;
   pending_ask: SessionMeta["pending_ask"];
 };
 

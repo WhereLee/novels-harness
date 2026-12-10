@@ -114,14 +114,25 @@ library and a real Chrome channel.
 
 ### 6. Durable turn state across restart
 
-Current behavior:
+Done for the local single-process product:
 
-- completed turns are idempotent via JSONL `turn_id`;
-- an in-flight turn is lost on process restart;
-- frontend detects resume 404, clears the partial draft, and re-posts.
+- `turn_start` is persisted before the worker starts; the question and active
+  turn are discoverable from `GET /api/sessions/{id}` (`active_turn`).
+- `turn_snapshot` persists the visible draft every 0.75s.
+- page refresh renders the question/draft and reattaches to the live runtime
+  without a client-held turn id.
+- server restart closes an orphaned turn as `interrupted`, preserving the
+  question and partial draft and showing a retry.
+- second tabs attach to the same runtime; closing a tab does not cancel work.
 
-Decision: defer a durable queue/Temporal until multi-user or server restarts
-become a real product requirement. Document the loss window.
+Still deliberately deferred:
+
+- The original model call does not continue after a server restart. dsh treats
+  this as optional auto-resume; this product uses explicit retry.
+- There is no durable job queue/Temporal, cross-process writer lease, or exact
+  token-level replay after a hard crash. Snapshots bound the partial-text loss
+  to the snapshot interval.
+- Detail: `docs/TURN_STATE_PERSISTENCE.md`.
 
 ### 7. Metrics
 

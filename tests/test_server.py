@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
+import threading
 
 from fastapi.testclient import TestClient
 
@@ -66,6 +67,143 @@ def test_book_cache_reuses_one_reader_per_fingerprint(
     second = server._book_for(record)
 
     assert first is second
+
+
+def test_get_session_recovers_interrupted_turn(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    book = upload_book(client)
+    record = server.library.get(book["id"])
+    assert record is not None
+    session = client.post(f"/api/books/{book['id']}/sessions").json()
+    manager = server.SessionManager(record)
+    meta = manager.get(session["id"])
+    assert meta is not None
+    store = manager.store(meta)
+    store.append_turn_start(
+        "turn-interrupted",
+        "张三在哪里？",
+        narration=True,
+        corpus_fingerprint=record.corpus_fingerprint,
+    )
+    store.append_turn_snapshot(
+        "turn-interrupted",
+        status="running",
+        status_text="在翻书",
+        text="话还没说完",
+        narration="我先翻一下。",
+        reasoning="",
+        process=[],
+        last_event_seq=7,
+        elapsed_ms=900,
+    )
+    meta.active_turn_id = "turn-interrupted"
+    meta.active_question = "张三在哪里？"
+    meta.active_started_at = "2026-12-10T00:00:00+00:00"
+    meta.active_status = "running"
+    manager.save(meta)
+
+    response = client.get(f"/api/sessions/{session['id']}")
+
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["active_turn"] is None
+    interrupted = [
+        turn for turn in data["turns"] if turn["turn_id"] == "turn-interrupted"
+    ]
+    assert len(interrupted) == 1
+    assert interrupted[0]["status"] == "interrupted"
+    assert "话还没说完" in interrupted[0]["answer"]
+    assert "我先翻一下。" in interrupted[0]["answer"]
+    assert data["session"]["active_turn_id"] == ""
+    assert data["session"]["active_status"] == ""
+    assert data["session"]["message_count"] == 1
+
+
+def test_active_turn_is_visible_and_then_finalized(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    book = upload_book(client)
+    session = client.post(f"/api/books/{book['id']}/sessions").json()
+    started = threading.Event()
+    release = threading.Event()
+    response_box: dict[str, Any] = {}
+
+    class SlowAgent:
+        def run_question(
+            self,
+            text: str,
+            history: list[dict[str, Any]] | None = None,
+            **kwargs: Any,
+        ) -> QuestionResult:
+            on_delta = kwargs.get("on_delta")
+            if on_delta:
+                on_delta("先写到一半")
+            started.set()
+            release.wait(timeout=3)
+            return QuestionResult(
+                question=text,
+                answer="先写到一半，然后答完。",
+                status="ok",
+                elapsed_ms=20,
+                usage={},
+                history=[
+                    *(history or []),
+                    {"role": "user", "content": text},
+                    {"role": "assistant", "content": "先写到一半，然后答完。"},
+                ],
+            )
+
+    monkeypatch.setattr(
+        server, "_make_agent", lambda record, **kwargs: SlowAgent()
+    )
+
+    def post_message() -> None:
+        response_box["response"] = client.post(
+            f"/api/sessions/{session['id']}/messages",
+            json={"text": "张三在哪里？", "turn_id": "active-turn-test"},
+        )
+
+    thread = threading.Thread(target=post_message)
+    thread.start()
+    try:
+        assert started.wait(timeout=3)
+        active = client.get(f"/api/sessions/{session['id']}").json()[
+            "active_turn"
+        ]
+        assert active is not None
+        assert active["turn_id"] == "active-turn-test"
+        assert active["question"] == "张三在哪里？"
+        assert active["status"] == "running"
+        assert active["text"] == "先写到一半"
+        assert active["last_event_seq"] >= 1
+        meta = client.get(f"/api/books/{book['id']}/sessions").json()[0]
+        assert meta["active_turn_id"] == "active-turn-test"
+        assert meta["active_status"] == "running"
+        threading.Event().wait(1.1)
+        record = server.library.get(book["id"])
+        assert record is not None
+        meta_obj = server.SessionManager(record).get(session["id"])
+        assert meta_obj is not None
+        snapshot = server.SessionManager(record).store(meta_obj).turn_snapshot(
+            "active-turn-test"
+        )
+        assert snapshot is not None
+        assert snapshot["text"] == "先写到一半"
+    finally:
+        release.set()
+        thread.join(timeout=5)
+
+    assert response_box["response"].status_code == 200
+    data = client.get(f"/api/sessions/{session['id']}").json()
+    assert data["active_turn"] is None
+    assert data["turns"][-1]["status"] == "ok"
+    assert data["turns"][-1]["answer"] == "先写到一半，然后答完。"
+    assert data["session"]["active_turn_id"] == ""
 
 
 def test_replace_book_text_keeps_sessions_and_archives_knowledge(

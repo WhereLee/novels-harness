@@ -22,7 +22,8 @@ export function MessageRow({ message, narration, onCitations }: Props) {
   const interrupted =
     message.status === "failed" ||
     message.status === "error" ||
-    message.status === "cancelled";
+    message.status === "cancelled" ||
+    message.status === "interrupted";
 
   return (
     <article className="message-assistant">

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import statistics
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -19,6 +20,7 @@ class SessionStore:
         path.parent.mkdir(parents=True, exist_ok=True)
         self._records_cache: list[dict[str, Any]] | None = None
         self._records_stamp: tuple[int, int] | None = None
+        self._lock = threading.RLock()
 
     def _stamp(self) -> tuple[int, int] | None:
         try:
@@ -28,11 +30,12 @@ class SessionStore:
         return (stat.st_size, stat.st_mtime_ns)
 
     def _append_record(self, record: dict[str, Any]) -> None:
-        with self.path.open("a", encoding="utf-8", newline="") as fh:
-            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
-            fh.flush()
-            os.fsync(fh.fileno())
-        self._records_cache = None
+        with self._lock:
+            with self.path.open("a", encoding="utf-8", newline="") as fh:
+                fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+                fh.flush()
+                os.fsync(fh.fileno())
+            self._records_cache = None
 
     def append(
         self,
@@ -73,6 +76,132 @@ class SessionStore:
             record["history"] = result.history
         self._append_record(record)
 
+    def append_turn_start(
+        self,
+        turn_id: str,
+        question: str,
+        *,
+        narration: bool = True,
+        corpus_fingerprint: str = "",
+    ) -> dict[str, Any]:
+        """Persist the open turn before generation starts.
+
+        This is the recovery anchor: a reader that arrives after a refresh (or
+        after a restart) can see that the turn exists and what was asked. The
+        final ``turn`` record closes it.
+        """
+
+        record = {
+            "ts": datetime.now(timezone.utc).isoformat(),
+            "type": "turn_start",
+            "turn_id": turn_id,
+            "question": question,
+            "narration": bool(narration),
+            "corpus_fingerprint": corpus_fingerprint,
+        }
+        self._append_record(record)
+        return record
+
+    def append_turn_snapshot(
+        self,
+        turn_id: str,
+        *,
+        status: str,
+        status_text: str,
+        text: str,
+        narration: str,
+        reasoning: str,
+        process: list[dict[str, Any]],
+        last_event_seq: int,
+        elapsed_ms: int,
+    ) -> dict[str, Any]:
+        """Persist a checkpoint of the visible draft.
+
+        Deltas stay in the live runtime; this projects the current reader-visible
+        state so a refresh has something to render while it reattaches. The
+        final turn remains the authoritative answer.
+        """
+
+        record = {
+            "ts": datetime.now(timezone.utc).isoformat(),
+            "type": "turn_snapshot",
+            "turn_id": turn_id,
+            "status": status,
+            "status_text": status_text,
+            "text": text,
+            "narration": narration,
+            "reasoning": reasoning,
+            "process": process,
+            "last_event_seq": last_event_seq,
+            "elapsed_ms": elapsed_ms,
+        }
+        self._append_record(record)
+        return record
+
+    def active_turn(self) -> dict[str, Any] | None:
+        """Return the newest turn-start without a final turn record."""
+
+        records = self.records()
+        closed = {
+            str(record.get("turn_id") or "")
+            for record in records
+            if record.get("type") == "turn"
+        }
+        starts = [
+            record
+            for record in records
+            if record.get("type") == "turn_start"
+            and str(record.get("turn_id") or "") not in closed
+        ]
+        if not starts:
+            return None
+        start = starts[-1]
+        turn_id = str(start.get("turn_id") or "")
+        snapshots = [
+            record
+            for record in records
+            if record.get("type") == "turn_snapshot"
+            and str(record.get("turn_id") or "") == turn_id
+        ]
+        snapshot = snapshots[-1] if snapshots else {}
+        return {
+            "turn_id": turn_id,
+            "question": str(start.get("question", "")),
+            "started_at": str(start.get("ts", "")),
+            "narration_enabled": bool(start.get("narration", True)),
+            "status": str(snapshot.get("status") or "running"),
+            "status_text": str(snapshot.get("status_text") or "在翻书"),
+            "text": str(snapshot.get("text") or ""),
+            "narration": str(snapshot.get("narration") or ""),
+            "reasoning": str(snapshot.get("reasoning") or ""),
+            "process": snapshot.get("process") or [],
+            "last_event_seq": int(snapshot.get("last_event_seq") or 0),
+            "elapsed_ms": int(snapshot.get("elapsed_ms") or 0),
+        }
+
+    def pending_turn_starts(self) -> list[dict[str, Any]]:
+        records = self.records()
+        closed = {
+            str(record.get("turn_id") or "")
+            for record in records
+            if record.get("type") == "turn"
+        }
+        return [
+            record
+            for record in records
+            if record.get("type") == "turn_start"
+            and str(record.get("turn_id") or "") not in closed
+        ]
+
+    def turn_snapshot(self, turn_id: str) -> dict[str, Any] | None:
+        for record in reversed(self.records()):
+            if (
+                record.get("type") == "turn_snapshot"
+                and str(record.get("turn_id") or "") == turn_id
+            ):
+                return record
+        return None
+
     def append_compaction(self, payload: dict[str, Any]) -> dict[str, Any]:
         record = {
             "ts": datetime.now(timezone.utc).isoformat(),
@@ -84,31 +213,32 @@ class SessionStore:
         return record
 
     def records(self) -> list[dict[str, Any]]:
-        stamp = self._stamp()
-        if self._records_cache is not None and self._records_stamp == stamp:
-            return list(self._records_cache)
-        if not self.path.is_file():
-            self._records_cache = []
-            self._records_stamp = stamp
-            return []
-        out: list[dict[str, Any]] = []
-        try:
-            text = self.path.read_text(
-                encoding="utf-8",
-                errors="replace",
-            )
-        except OSError:
-            text = ""
-        for line in text.splitlines():
+        with self._lock:
+            stamp = self._stamp()
+            if self._records_cache is not None and self._records_stamp == stamp:
+                return list(self._records_cache)
+            if not self.path.is_file():
+                self._records_cache = []
+                self._records_stamp = stamp
+                return []
+            out: list[dict[str, Any]] = []
             try:
-                record = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(record, dict):
-                out.append(record)
-        self._records_cache = out
-        self._records_stamp = stamp
-        return list(out)
+                text = self.path.read_text(
+                    encoding="utf-8",
+                    errors="replace",
+                )
+            except OSError:
+                text = ""
+            for line in text.splitlines():
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(record, dict):
+                    out.append(record)
+            self._records_cache = out
+            self._records_stamp = stamp
+            return list(out)
 
     def turns(self) -> list[dict[str, Any]]:
         return [

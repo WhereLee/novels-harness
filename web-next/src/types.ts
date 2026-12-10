@@ -211,6 +211,26 @@ export type SessionMeta = {
   pending_ask: Ask | null;
   message_count: number;
   answered_count?: number;
+  active_turn_id?: string;
+  active_question?: string;
+  active_started_at?: string;
+  active_status?: string;
+};
+
+export type ActiveTurn = {
+  turn_id: string;
+  question: string;
+  status: string;
+  status_text: string;
+  text: string;
+  narration: string;
+  reasoning: string;
+  process: ProcessStep[];
+  last_event_seq: number;
+  elapsed_ms: number;
+  started_at: string;
+  narration_enabled: boolean;
+  interrupted?: boolean;
 };
 
 export type Citation = {

@@ -41,13 +41,18 @@ export function turnsToMessages(turns: SessionDetail["turns"]): ChatMessage[] {
     } else if (
       turn.status === "cancelled" ||
       turn.status === "error" ||
-      turn.status === "failed"
+      turn.status === "failed" ||
+      turn.status === "interrupted"
     ) {
       messages.push({
         id: `a-${index}`,
         role: "assistant",
         content:
-          turn.status === "cancelled" ? "（已停止）" : "（这次没有答完）",
+          turn.status === "cancelled"
+            ? "（已停止）"
+            : turn.status === "interrupted"
+              ? "（这一轮在服务重启时中断）"
+              : "（这次没有答完）",
         status: turn.status,
         errorDetail: turn.error,
         process: turn.process,

@@ -216,3 +216,46 @@ def test_session_list_backfills_generic_title(tmp_path: Path) -> None:
     assert len(listed) == 1
     assert listed[0].title == "黄蓉第一次出场在哪一章？"
     assert listed[0].updated_at == original_updated
+
+
+def test_active_turn_start_snapshot_and_close(tmp_path: Path) -> None:
+    store = SessionStore(tmp_path / "session.jsonl")
+    store.append_turn_start(
+        "turn-open",
+        "郭靖第一次到张家口遇到谁？",
+        narration=False,
+        corpus_fingerprint="fp",
+    )
+    store.append_turn_snapshot(
+        "turn-open",
+        status="running",
+        status_text="在翻书",
+        text="黄",
+        narration="我先翻一下。",
+        reasoning="",
+        process=[{"id": "tool-1", "status": "running"}],
+        last_event_seq=12,
+        elapsed_ms=1800,
+    )
+
+    active = store.active_turn()
+    assert active is not None
+    assert active["turn_id"] == "turn-open"
+    assert active["text"] == "黄"
+    assert active["narration"] == "我先翻一下。"
+    assert active["last_event_seq"] == 12
+    assert active["narration_enabled"] is False
+    assert store.turns() == []
+    assert [item["turn_id"] for item in store.pending_turn_starts()] == [
+        "turn-open"
+    ]
+    assert store.turn_snapshot("turn-open") is not None
+
+    result = make_result("郭靖第一次到张家口遇到谁？", "黄蓉。")
+    result.turn_id = "turn-open"
+    store.append(result, corpus_fingerprint="fp")
+
+    assert store.active_turn() is None
+    assert store.pending_turn_starts() == []
+    assert [turn["turn_id"] for turn in store.turns()] == ["turn-open"]
+    assert store.turn_by_id("turn-open") is not None

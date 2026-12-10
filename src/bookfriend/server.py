@@ -8,6 +8,7 @@ import threading
 import time
 import uuid
 from collections import OrderedDict
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, MutableMapping
@@ -98,7 +99,16 @@ def _protocol_name() -> str:
     return (os.environ.get("BOOKFRIEND_PROTOCOL") or "responses").strip().lower()
 
 
-app = FastAPI(title="Book Friend", version="0.3")
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    try:
+        await asyncio.to_thread(_recover_interrupted_turns)
+    except Exception:  # noqa: BLE001 - startup must still serve the UI
+        log.exception("bookfriend: 启动时恢复中断轮次失败")
+    yield
+
+
+app = FastAPI(title="Book Friend", version="0.3", lifespan=_lifespan)
 
 
 class RequestIdMiddleware:
@@ -156,6 +166,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 _TURN_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,80}$")
+_TURN_SNAPSHOT_INTERVAL_S = max(
+    0.2,
+    _env_float("BOOKFRIEND_TURN_SNAPSHOT_INTERVAL_S", 0.75),
+)
 _turn_runtime_lock = threading.Lock()
 _turn_runtimes: OrderedDict[str, TurnRuntime] = OrderedDict()
 _active_turn_by_session: dict[str, str] = {}
@@ -273,6 +287,218 @@ def _active_turn(session_id: str) -> TurnRuntime | None:
         if runtime is not None:
             _turn_runtimes.move_to_end(turn_id)
         return runtime
+
+
+def _set_active_meta(
+    meta: SessionMeta,
+    turn_id: str,
+    question: str,
+    started_at: str,
+) -> None:
+    meta.active_turn_id = turn_id
+    meta.active_question = question
+    meta.active_started_at = started_at
+    meta.active_status = "running"
+    meta.pending_ask = None
+
+
+def _clear_active_meta(meta: SessionMeta) -> None:
+    meta.active_turn_id = ""
+    meta.active_question = ""
+    meta.active_started_at = ""
+    meta.active_status = ""
+
+
+def _finalize_meta(
+    meta: SessionMeta,
+    store: Any,
+    manager: SessionManager,
+) -> None:
+    meta.message_count = len(store.turns())
+    meta.answered_count = _answered_count(store)
+    _clear_active_meta(meta)
+    manager.save(meta)
+
+
+def _elapsed_from_start(start_ts: str, snapshot: dict[str, Any]) -> int:
+    saved = int(snapshot.get("elapsed_ms") or 0)
+    if saved > 0:
+        return saved
+    try:
+        started = datetime.fromisoformat(start_ts)
+        return max(
+            0,
+            int((datetime.now(timezone.utc) - started).total_seconds() * 1000),
+        )
+    except (TypeError, ValueError):
+        return 0
+
+
+def _recover_pending_turn(
+    record: BookRecord,
+    meta: SessionMeta,
+    manager: SessionManager,
+    store: Any,
+    start: dict[str, Any],
+) -> bool:
+    """Close a turn whose worker is gone as ``interrupted``.
+
+    This is the local analogue of DSH's synthetic closers: the open turn stays
+    in the log, partial reader-visible text is preserved, and the session gains
+    a final record instead of silently losing the question.
+    """
+
+    turn_id = str(start.get("turn_id") or "")
+    if not turn_id or store.turn_by_id(turn_id) is not None:
+        return False
+    snapshot = store.turn_snapshot(turn_id) or {}
+    text = str(snapshot.get("text") or "")
+    narration = str(snapshot.get("narration") or "")
+    answer = "\n\n".join(part for part in (narration, text) if part).strip()
+    elapsed_ms = _elapsed_from_start(str(start.get("ts") or ""), snapshot)
+    result = QuestionResult(
+        question=str(start.get("question") or ""),
+        answer=answer,
+        status="interrupted",
+        elapsed_ms=elapsed_ms,
+        usage={},
+        turn_id=turn_id,
+        error="上一轮在服务重启时中断",
+        reasoning=str(snapshot.get("reasoning") or ""),
+        process=snapshot.get("process") or [],
+        trace=[
+            {
+                "ts_ms": elapsed_ms,
+                "event": "recovery_interrupted",
+                "turn_id": turn_id,
+            }
+        ],
+    )
+    store.append(result, corpus_fingerprint=record.corpus_fingerprint)
+    if meta.title == "新对话" and result.question:
+        meta.title = " ".join(result.question.split())[:28]
+    try:
+        _append_journal(record, meta, store, result)
+    except Exception:  # noqa: BLE001 - recovery must keep the turn readable
+        log.exception("bookfriend: 写入中断轮次的 journal 失败")
+    log.warning(
+        "bookfriend: 恢复中断轮次 session=%s turn=%s",
+        meta.id,
+        turn_id,
+    )
+    return True
+
+
+def _ensure_session_turn_state(
+    record: BookRecord,
+    meta: SessionMeta,
+    manager: SessionManager,
+    store: Any | None = None,
+) -> bool:
+    """Lazily close turns whose in-process runtime no longer exists."""
+
+    runtime = _active_turn(meta.id)
+    if runtime is not None and not runtime.closed:
+        return False
+    store = store or manager.store(meta)
+    pending = store.pending_turn_starts()
+    if not pending:
+        if meta.active_turn_id or meta.active_status:
+            _clear_active_meta(meta)
+            manager.save(meta, touch=False)
+        return False
+    changed = False
+    for start in pending:
+        changed = _recover_pending_turn(record, meta, manager, store, start) or changed
+    if changed:
+        _finalize_meta(meta, store, manager)
+    return changed
+
+
+def _recover_interrupted_turns() -> None:
+    """Startup scan: no open turn may outlive its worker silently."""
+
+    for record in library.list():
+        manager = SessionManager(record)
+        for meta in manager.list():
+            try:
+                _ensure_session_turn_state(record, meta, manager)
+            except Exception:  # noqa: BLE001 - one bad session must not block startup
+                log.exception(
+                    "bookfriend: 恢复会话 %s 的中断轮次失败",
+                    meta.id,
+                )
+
+
+def _active_turn_payload(
+    record: BookRecord,
+    meta: SessionMeta,
+    store: Any,
+) -> dict[str, Any] | None:
+    runtime = _active_turn(meta.id)
+    if runtime is not None:
+        if runtime.closed:
+            return None
+        snapshot = runtime.snapshot()
+        start = store.active_turn() or {}
+        return {
+            "turn_id": runtime.turn_id,
+            "question": runtime.question,
+            "status": "running",
+            "status_text": snapshot["status_text"],
+            "text": snapshot["text"],
+            "narration": snapshot["narration"],
+            "reasoning": snapshot["reasoning"],
+            "process": snapshot["process"],
+            "last_event_seq": snapshot["last_event_seq"],
+            "elapsed_ms": snapshot["elapsed_ms"],
+            "started_at": str(start.get("started_at") or ""),
+            "narration_enabled": bool(start.get("narration_enabled", True)),
+            "interrupted": False,
+        }
+    active = store.active_turn()
+    if active is None:
+        return None
+    return {
+        **active,
+        "status": "interrupted",
+        "status_text": active.get("status_text") or "已中断",
+        "interrupted": True,
+    }
+
+
+def _start_turn_snapshotter(store: Any, runtime: TurnRuntime) -> None:
+    """Periodically project the live draft into the session log."""
+
+    def loop() -> None:
+        last_seq = -1
+        while not runtime.closed:
+            time.sleep(_TURN_SNAPSHOT_INTERVAL_S)
+            snapshot = runtime.snapshot()
+            seq = int(snapshot["last_event_seq"])
+            if seq == last_seq:
+                continue
+            try:
+                store.append_turn_snapshot(
+                    runtime.turn_id,
+                    status=str(snapshot["status"]),
+                    status_text=str(snapshot["status_text"]),
+                    text=str(snapshot["text"]),
+                    narration=str(snapshot["narration"]),
+                    reasoning=str(snapshot["reasoning"]),
+                    process=list(snapshot["process"]),
+                    last_event_seq=seq,
+                    elapsed_ms=int(snapshot["elapsed_ms"]),
+                )
+                last_seq = seq
+            except Exception:  # noqa: BLE001 - persistence must not kill the turn
+                log.exception(
+                    "bookfriend: 保存轮次快照失败 session=%s turn=%s",
+                    runtime.session_id,
+                    runtime.turn_id,
+                )
+
+    threading.Thread(target=loop, daemon=True).start()
 
 
 def _last_event_id(request: Request) -> int:
@@ -1640,13 +1866,23 @@ def create_session(book_id: str) -> dict[str, Any]:
 @app.get("/api/books/{book_id}/sessions")
 def list_sessions(book_id: str) -> list[dict[str, Any]]:
     record = _record_or_404(book_id)
-    return [meta.to_dict() for meta in SessionManager(record).list()]
+    manager = SessionManager(record)
+    out: list[dict[str, Any]] = []
+    for meta in manager.list():
+        if meta.active_turn_id or meta.active_status:
+            try:
+                _ensure_session_turn_state(record, meta, manager)
+            except Exception:  # noqa: BLE001 - list must stay readable
+                log.exception("bookfriend: 恢复会话 %s 的中断轮次失败", meta.id)
+        out.append(meta.to_dict())
+    return out
 
 
 @app.get("/api/sessions/{session_id}")
 def get_session(session_id: str) -> dict[str, Any]:
     record, meta, manager = _session_or_404(session_id)
     store = manager.store(meta)
+    _ensure_session_turn_state(record, meta, manager, store)
     turns = store.turns()
     return {
         "session": meta.to_dict(),
@@ -1675,6 +1911,7 @@ def get_session(session_id: str) -> dict[str, Any]:
             }
             for turn in turns
         ],
+        "active_turn": _active_turn_payload(record, meta, store),
         "pending_ask": meta.pending_ask,
     }
 
@@ -1974,7 +2211,6 @@ def _turn_stream_response(
 ) -> StreamingResponse:
     async def stream():
         cursor = last_event_id
-        started = time.monotonic()
         while True:
             if await request.is_disconnected():
                 # A dropped client is not a cancel.  The worker keeps writing
@@ -2001,7 +2237,7 @@ def _turn_stream_response(
                         "heartbeat",
                         {
                             "elapsed_ms": int(
-                                (time.monotonic() - started) * 1000
+                                (time.monotonic() - runtime.created) * 1000
                             )
                         },
                     )
@@ -2133,18 +2369,45 @@ def send_message(
                 )
             return _stored_turn_response(record, meta, stored)
 
+        _ensure_session_turn_state(record, meta, manager, store)
         if not _begin_session_work(session_id, record.id):
             raise HTTPException(status_code=409, detail="这个会话正在处理中")
+
+        narration_enabled = bool(payload.narration)
+        try:
+            start_record = store.append_turn_start(
+                turn_id,
+                text,
+                narration=narration_enabled,
+                corpus_fingerprint=record.corpus_fingerprint,
+            )
+            _set_active_meta(
+                meta,
+                turn_id,
+                text,
+                str(start_record.get("ts") or ""),
+            )
+            meta.message_count = len(store.turns()) + 1
+            if meta.title == "新对话" and text:
+                meta.title = " ".join(text.split())[:28]
+            manager.save(meta)
+        except Exception as exc:
+            _end_session_work(session_id, record.id)
+            log.exception("bookfriend: 保存 turn_start 失败")
+            raise HTTPException(
+                status_code=500,
+                detail="这一轮的起始状态没保存成功，请重试。",
+            ) from exc
 
         runtime = TurnRuntime(turn_id, session_id, text)
         _remember_turn(runtime)
         _set_active_turn(session_id, turn_id)
+        _start_turn_snapshotter(store, runtime)
 
         process_snapshot: list[dict[str, Any]] = []
         reasoning_snapshot: list[str] = []
         agent_meta: dict[str, Any] = {}
         request_id = get_request_id() or new_request_id()
-        narration_enabled = bool(payload.narration)
         delta_seen = False
 
         def sink(event: dict[str, Any]) -> None:
@@ -2200,6 +2463,8 @@ def send_message(
         def on_reasoning(text_delta: str) -> None:
             reasoning_snapshot.append(text_delta)
             runtime.publish("reasoning", {"text": text_delta})
+
+        request_turn_started = time.monotonic()
 
         def worker() -> None:
             turn_started = time.monotonic()
@@ -2300,12 +2565,10 @@ def send_message(
                         corpus_fingerprint=record.corpus_fingerprint,
                     )
                     _append_journal(record, meta, store, result)
-                    meta.message_count = len(store.turns())
-                    meta.answered_count = _answered_count(store)
                     if meta.title == "新对话" and text:
                         meta.title = " ".join(text.split())[:28]
                     meta.pending_ask = None
-                    manager.save(meta)
+                    _finalize_meta(meta, store, manager)
                     runtime.publish(
                         "cancelled",
                         {
@@ -2332,12 +2595,10 @@ def send_message(
                     corpus_fingerprint=record.corpus_fingerprint,
                 )
                 _append_journal(record, meta, store, result)
-                meta.message_count = len(store.turns())
-                meta.answered_count = _answered_count(store)
                 meta.pending_ask = result.ask
                 if meta.title == "新对话" and text:
                     meta.title = " ".join(text.split())[:28]
-                manager.save(meta)
+                _finalize_meta(meta, store, manager)
                 runtime.publish(
                     "done",
                     _done_payload(
@@ -2381,11 +2642,10 @@ def send_message(
                 try:
                     store.append(failed, state=state or {})
                     _append_journal(record, meta, store, failed)
-                    meta.message_count = len(store.turns())
-                    meta.answered_count = _answered_count(store)
                     if meta.title == "新对话" and text:
                         meta.title = " ".join(text.split())[:28]
-                    manager.save(meta)
+                    meta.pending_ask = None
+                    _finalize_meta(meta, store, manager)
                 except Exception:  # noqa: BLE001 - keep original error visible
                     log.exception("bookfriend: 未处理异常")
                 runtime.publish(
@@ -2414,6 +2674,12 @@ def send_message(
                 )
             finally:
                 try:
+                    if meta.active_turn_id == turn_id:
+                        _clear_active_meta(meta)
+                        manager.save(meta, touch=False)
+                except Exception:  # noqa: BLE001 - cleanup must not hide the turn
+                    log.exception("bookfriend: 清理活动轮次元数据失败")
+                try:
                     _clear_active_turn(session_id, turn_id)
                     _end_session_work(session_id, record.id)
                 finally:
@@ -2436,6 +2702,24 @@ def send_message(
         except Exception as exc:
             _clear_active_turn(session_id, turn_id)
             _end_session_work(session_id, record.id)
+            failed = QuestionResult(
+                question=text,
+                answer="",
+                status="error",
+                elapsed_ms=int((time.monotonic() - request_turn_started) * 1000),
+                usage={},
+                turn_id=turn_id,
+                error=f"{type(exc).__name__}: {exc}"[:300],
+            )
+            try:
+                store.append(
+                    failed,
+                    corpus_fingerprint=record.corpus_fingerprint,
+                )
+                meta.pending_ask = None
+                _finalize_meta(meta, store, manager)
+            except Exception:  # noqa: BLE001 - keep the SSE error visible
+                log.exception("bookfriend: 保存启动失败的轮次失败")
             runtime.publish(
                 "error",
                 {
