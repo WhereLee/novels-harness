@@ -46,7 +46,7 @@ _jobs: dict[str, dict[str, Any]] = {}
 
 【实现事实】`send_message` 先做 session/turn 幂等检查，写 `turn_start`，创建 `TurnRuntime`，然后用后台线程运行 agent；HTTP 返回 SSE，SSE 只是 attach 到 runtime。
 
-**Evidence** `src/bookfriend/server.py:2335-2396`
+**Evidence** `src/bookfriend/server.py:2378-2465`
 
 ```python
 with _send_lock:
@@ -215,7 +215,7 @@ class ResponsesClient:
 
 【实现事实】`GET /api/sessions/{id}` 直接从 `SessionMeta` + `SessionStore.turns()` 拼出 messages/turns/active_turn/pending_ask；没有 projection registry。
 
-**Evidence** `src/bookfriend/server.py:1874-1909`
+**Evidence** `src/bookfriend/server.py:1912-1947`
 
 ```python
 @app.get("/api/sessions/{session_id}")
@@ -286,7 +286,7 @@ function reducer(state: State, action: Action): State {
 
 【实现事实】`_jobs` 是 dict，`_submit_job` 用后台线程和轮询；它不是通用的 job registry，也没有 owner、输出 ring、完成通知或取消协议。
 
-**Evidence** `src/bookfriend/server.py:608-647`
+**Evidence** `src/bookfriend/server.py:662-704`
 
 ```python
 _jobs: dict[str, dict[str, Any]] = {}

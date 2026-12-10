@@ -204,7 +204,7 @@ export interface ProjectionDefinition<K extends string, S> {
 
 **当前事实**：`GET /api/sessions/{id}` 从 `SessionMeta` + `turns()` 手拼 messages/turns/active_turn/pending_ask。
 
-**Evidence** `src/bookfriend/server.py:1874-1909`
+**Evidence** `src/bookfriend/server.py:1912-1947`
 
 ```python
 @app.get("/api/sessions/{session_id}")
@@ -464,7 +464,7 @@ import { WebController } from './web/controller.ts'
 
 **当前事实**：FastAPI handler 直接访问 `_session_or_404`、`SessionStore`、`_turn_runtimes`、`_active_turn`；每个 endpoint 都知道内部结构。
 
-**Evidence** `src/bookfriend/server.py:2320-2396`
+**Evidence** `src/bookfriend/server.py:2378-2465`
 
 ```python
 @app.post("/api/sessions/{session_id}/messages")
