@@ -1,6 +1,7 @@
 """Provider-neutral LLM runtime for the harness."""
 
 from .adapter import LlmAdapter, PreparedAdapterCall
+from .adapters.anthropic_messages import AnthropicMessagesAdapter, AnthropicMessagesConfig
 from .assembler import BlockAssembler
 from .attempts import (
     AbortedOutcome,
@@ -79,6 +80,8 @@ from .types import (
 __all__ = [
     "Aborted",
     "AbortedOutcome",
+    "AnthropicMessagesAdapter",
+    "AnthropicMessagesConfig",
     "AssistantMessage",
     "AssistantStreamAccumulator",
     "AssistantStreamRecord",

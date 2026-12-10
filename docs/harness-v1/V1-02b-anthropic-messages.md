@@ -2,7 +2,7 @@
 
 > 父计划：`docs/开发404.md`
 >
-> 状态：设计文档，待用户确认；未实现
+> 状态：完成并审查通过（三轮独立审查，第三轮无阻塞项）
 >
 > 日期：2026-12-11
 >
@@ -385,9 +385,10 @@ DeepSeek 官方说 tool_result 的 `is_error` 会被忽略；MiMo 支持。02b �
 
 DSH DeepSeek 使用累计 usage；DeepSeek 官方明确最终以 `message_delta.usage` 为准，不要累加 `message_start`。02b：
 
-- 记录 `message_start` usage 作为 fallback；
-- 收到 `message_delta` 后覆盖为最终 cumulative usage；
-- 不把两次 usage 相加。
+- 用 `message_start.usage` 初始化 usage 状态；
+- 收到 `message_delta.usage` 时按“出现的字段”覆盖；`message_delta` 只带 `output_tokens` 时保留 initial 的 input/cache 字段；
+- 最终 usage 是合并结果，不把两次 usage 相加；
+- 真实抓包确认 DeepSeek 与 MiMo 的 `message_delta` 都带完整 usage；合并逻辑同时覆盖只带 output 的兼容实现。
 
 ### 6.5 共享 adapter 的 replay 风险
 
@@ -445,6 +446,7 @@ class AnthropicMessagesConfig:
     models: tuple[LlmModelConfig, ...] = ()
     retry_policy: RetryPolicy | None = None
     supports_output_effort: bool = False
+    extra_body: Mapping[str, Any] = field(default_factory=dict)
 ```
 
 路由示例：
@@ -453,13 +455,17 @@ class AnthropicMessagesConfig:
 deepseek-messages:
   messages_base_url = https://api.deepseek.com/anthropic
   models = deepseek-flash, deepseek-v4-pro
+  reasoning_efforts = off, low, high, max
   supports_output_effort = true
 
 mimo-messages:
   messages_base_url = https://token-plan-cn.xiaomimimo.com/anthropic
   models = mimo-v2.6-flash, mimo-v2.6-pro
+  reasoning_efforts = off, low, high, max
   supports_output_effort = false
 ```
+
+`LlmModelConfig` 必须列出应用实际会请求的 `reasoning_efforts`；否则 `LlmRuntime` 会在 dispatch 前以 `UNSUPPORTED_REASONING_EFFORT` 拒绝，adapter 不会收到请求。
 
 endpoint 计算：
 
@@ -510,21 +516,23 @@ wire 形状：
    - effort `off` -> `{"type":"disabled"}`；
    - effort `low/high/max` -> `{"type":"enabled"}`；
    - effort 未指定 -> 省略，使用 provider 默认；
+   - 其他 effort -> `UNSUPPORTED_REASONING_EFFORT`；
    - `supports_output_effort` 为 true 且 effort 非 off 时发 `output_config`。
 6. `temperature`：
-   - thinking 禁用时发送；
-   - thinking 启用时省略，避免被 provider 固定值覆盖造成误解。
+   - 只有 effort 明确为 `off`（thinking 确定禁用）时发送；
+   - thinking 启用或 effort 未指定时省略，避免 provider 默认 enabled 时把 temperature 覆盖成固定值造成误解。
 7. `stop_sequences` 来自 `options.stop`。
 8. `max_tokens`：`options.max_tokens` 或 model/config 默认。
 9. 非 leading `SystemMessage`：拒绝 `INVALID_REQUEST`；不静默挪到前面。
-10. `tool_addition` / `tool_removal` / `defer_loading`：不支持，明确报错。
+10. `tool_addition` / `tool_removal` / `defer_loading`：不支持；非 leading developer/system 和 `defer_loading=True` 都明确报错。
+11. 空 `tools` 元组不发送 `tools` 字段。
 
 ### 7.4 SSE 翻译
 
 状态：
 
 - `blocks: dict[wire_index, block]`；
-- `usage_initial` / `usage_final`；
+- `usage`（从 `message_start` 初始化，后续按字段合并）；
 - `stop_reason`；
 - `replay_blocks`（按 emitted block 顺序）；
 - `finished`。
@@ -533,7 +541,7 @@ wire 形状：
 
 | SSE | 输出 |
 |---|---|
-| `message_start` | 记录 initial usage；不输出 chunk |
+| `message_start` | 初始化/合并 usage；不输出 chunk |
 | `ping` | 忽略；pulse watchdog |
 | `content_block_start` | `BlockStart`；text/thinking 初始文本（如果有）；tool_use 的 id/name/input |
 | `content_block_delta` `text_delta` | `TextDelta` |
@@ -541,8 +549,8 @@ wire 形状：
 | `content_block_delta` `signature_delta` | 不输出 chunk；累积 signature（DeepSeek；MiMo 若 block 带 signature 也存） |
 | `content_block_delta` `input_json_delta` | `ToolCallDelta` |
 | `content_block_stop` | `BlockEnd`；tool args 校验（非 max-tokens） |
-| `message_delta` | 记录 stop_reason 和 final usage |
-| `message_stop` | 校验所有 block closed；发 usage + finish |
+| `message_delta` | 记录 stop_reason；按出现的字段合并 final usage |
+| `message_stop` | 校验所有 block closed；发合并后的 usage + finish |
 | `error` | provider error |
 
 结束：
@@ -570,6 +578,7 @@ wire 形状：
 | 非法 tool args | `INVALID_TOOL_ARGUMENTS` |
 | 未到 message_stop | `STREAM_CLOSED` |
 | block 未关闭 / 未知 reason | `MALFORMED_RESPONSE` |
+| 非 text/thinking/tool_use 响应块 | `UNSUPPORTED_CONTENT`（02a merge-extensible 词汇扩展） |
 | HTTP 401/403 | `AUTH` |
 | 402 / quota | `QUOTA` |
 | 429 | `RATE_LIMIT` |
@@ -594,7 +603,8 @@ totalTokens = input + output + cacheRead + cacheWrite
 - `cache_creation_input_tokens` DeepSeek 目前恒 0；
 - MiMo 没有 cache_creation 时 None；
 - `output_tokens_details.thinking_tokens` 如果存在 -> `reasoningTokens`（该值已包含在 output 内，不重复加）；
-- 只使用最终 `message_delta.usage`；`message_start.usage` 只作为 fallback；
+- `message_start.usage` 初始化状态；`message_delta.usage` / `message_stop.usage` 按出现的字段覆盖；
+- 字段缺失时保留上一份值，因此只带 `output_tokens` 的 final usage 不会把 input/cache 清零；
 - 绝不把 initial 和 final 相加。
 
 ### 7.7 replay / signature
@@ -648,7 +658,7 @@ Envelope：
 | stop reason | refusal / stop_sequence | content_filter / repetition_truncation | 分别映射 |
 | tool_result `is_error` | 忽略 | 支持 | 照常发送 |
 | `[DONE]` | 无 | 无 | 以 message_stop 结束 |
-| initial usage | 有，但最终以 message_delta 为准 | 流式 schema 有 usage | final 优先 |
+| initial usage | message_start + message_delta | message_start + message_delta | 按字段合并，final 覆盖 |
 | signature | thinking + signature_delta | thinking + block signature（有则存） | 统一 replay |
 | max_tokens 默认 | 按模型 | 131072 | 配置/model |
 | thinking 默认 | enabled | enabled | effort/config |
@@ -713,6 +723,9 @@ tests/test_harness_v1_02b_messages_translate.py
 tests/test_harness_v1_02b_messages_replay.py
 tests/test_harness_v1_02b_messages_adapter.py
 tests/test_harness_v1_02b_conformance.py
+tests/test_harness_v1_02b_live.py
+tests/fixtures/messages_deepseek_stream.sse
+tests/fixtures/messages_mimo_stream.sse
 ```
 
 覆盖：
@@ -765,23 +778,156 @@ tests/test_harness_v1_02b_conformance.py
 2. 如果发现 wiki 12 的 DSH DeepSeek 行号/片段漂移，按源码修正并重跑证据审计。
 3. 证据审计保持 0/0/0/0。
 
-## 12. 审查记录
+## 12. 实现结果（2026-12-11）
 
-待实现后填写。至少覆盖：
+新增：
 
-- [ ] request body 字段位置/命名与 Anthropic Messages 一致；
-- [ ] endpoint root 不重复 `/v1`；
-- [ ] auth style 两家都可配；
-- [ ] SSE 生命周期、无 `[DONE]`、ping；
-- [ ] usage 只使用 final / 不累加；
-- [ ] stop reason provider 差异；
-- [ ] replay provider/model/block/signature 校验；
-- [ ] tool_use/tool_result 配对与 is_error；
-- [ ] 非 leading system / tool update 拒绝；
-- [ ] cancel/timeout/retry/fallback 复用 02a；
-- [ ] DeepSeek + MiMo 真实 smoke；
-- [ ] V1-02a 回归；
-- [ ] 未改 Session/API/前端/02a 公共契约；
-- [ ] 无 key 泄漏。
+```text
+src/bookfriend/harness/llm/adapters/anthropic_messages.py
+src/bookfriend/harness/llm/adapters/messages_serialize.py
+src/bookfriend/harness/llm/adapters/messages_translate.py
+src/bookfriend/harness/llm/adapters/messages_replay.py
+```
 
-审查发现必须写入本文件与 `docs/开发404.md`；有阻塞问题必须修复并补测试，不能带入 V1-03。
+修改：
+
+```text
+src/bookfriend/harness/llm/__init__.py
+src/bookfriend/harness/llm/adapters/__init__.py
+src/bookfriend/harness/llm/adapters/common.py
+```
+
+`common.py` 只调整共享的 in-band provider error 分类（细分 `AUTH` / `QUOTA` / `RATE_LIMIT` / `CONTEXT_WINDOW_EXCEEDED` / `INVALID_REQUEST` / `SERVER`），不改变函数签名；Chat/Responses 的 02a 回归全部通过。
+
+测试：
+
+```text
+tests/test_harness_v1_02b_messages_serialize.py
+tests/test_harness_v1_02b_messages_translate.py
+tests/test_harness_v1_02b_messages_replay.py
+tests/test_harness_v1_02b_messages_adapter.py
+tests/test_harness_v1_02b_conformance.py
+tests/test_harness_v1_02b_live.py
+tests/fixtures/messages_deepseek_stream.sse
+tests/fixtures/messages_mimo_stream.sse
+```
+
+结果：
+
+- V1-02b 子集：69 passed，4 skipped（live 默认跳过）；
+- 全量后端：577 passed，4 skipped；
+- `RUN_LIVE_LLM=1` 时 live smoke：4 passed（text/thinking/usage + tool/replay 各两家）；
+- ruff：clean；
+- wiki 证据审计：0/0/0/0；
+- V1-02a 107 个测试保持通过；
+- 三轮独立审查完成，第三轮无阻塞项；
+- 未写 Session，未改 API/前端/旧应用，未改 02a 公共契约。
+
+真实 Messages smoke（不记录 key）：
+
+| 路由 | 端点 | text | thinking | tool_use | replay 第二轮 |
+|---|---|---|---|---|---|
+| DeepSeek `deepseek-flash` | `https://api.deepseek.com/anthropic/v1/messages` | `ok` | 通过 | `echo({"text":"ok"})` | 通过（`done`） |
+| MiMo `mimo-v2.6-flash` | `https://token-plan-cn.xiaomimimo.com/anthropic/v1/messages` | `ok` | 通过 | `echo({"text":"ok"})` | 通过（`done`） |
+
+usage 可读；DeepSeek thinking token 映射到 `reasoningTokens`；MiMo usage 无 cache_write 时为 None。`tests/fixtures/messages_*_stream.sse` 保存了脱敏后的真实事件形状（signature 替换为 `fixture-signature`）；`tests/test_harness_v1_02b_live.py` 额外断言 text、thinking、usage、tool 参数和 replay 第二轮，不再只断言 finish 类型。
+
+## 13. 审查记录
+
+### 13.1 第一轮独立审查（2026-12-11）
+
+阻塞项及修复：
+
+1. **usage 覆盖而非合并**：`message_delta.usage` 只带 `output_tokens` 时会把 input/cache 清零。
+   - 修复：`merge_messages_usage(previous, raw)` 按出现的字段合并；`message_start` 初始化，`message_delta` / `message_stop` 覆盖。
+   - 测试：partial usage、message_stop usage、thinking tokens、inconsistent usage。
+2. **未指定 effort 时仍发送 temperature**：两家默认 thinking enabled，temperature 会被固定值覆盖或拒绝。
+   - 修复：只有 effort 明确为 `off` 时才发送 temperature。
+   - 测试：effort 未指定不发送 thinking/temperature；off 保留 temperature。
+3. **`defer_loading` 被静默忽略**：deferred tool 被当成 eager tool 发送。
+   - 修复：`defer_loading=True` -> `INVALID_REQUEST`；空 tools 不发送。
+   - 测试：deferred 拒绝、空 tools 省略。
+4. **replay 校验绑定 `config.provider`**：同一 adapter 实例注册到多个 provider 时可能串 signature。
+   - 修复：`resolve_model` / `_generate` 校验 `options.provider == config.provider`；serialize/translate 使用 `options.provider`；跨 provider 直接 `INVALID_REQUEST`。
+   - 测试：不同 provider 名拒绝且不发请求；replay 跨 provider/model/block 校验。
+
+同时修复的非阻塞项：
+
+- in-band `invalid_request_error` / context overflow 错误分类；
+- usage 不一致的 `TypeError` -> `MALFORMED_RESPONSE`；
+- `message_delta` 后拒绝新的 content block；
+- replay `version: true` 拒绝；
+- 空 header 值不算有效凭据；
+- system 文本块用 `\n\n` 连接；user 文本块保留边界；
+- 新增 DeepSeek/MiMo 录制 fixture、`RUN_LIVE_LLM=1` live smoke、cancel/timeout、max-tokens pruning、stop reason 测试；
+- 文档状态、usage 契约和审查记录同步。
+
+检查表：
+
+- [x] request body 字段位置/命名与 Anthropic Messages 一致；
+- [x] endpoint root 不重复 `/v1`；
+- [x] auth style 两家都可配；
+- [x] SSE 生命周期、无 `[DONE]`、ping；
+- [x] usage 按字段合并 / 不累加；
+- [x] stop reason provider 差异；
+- [x] replay provider/model/block/signature 校验；
+- [x] tool_use/tool_result 配对、结果前置、is_error；
+- [x] 非 leading system / developer（tool update 载体）拒绝；
+- [x] cancel/timeout 复用 02a；retry/fallback 由 02a runtime 覆盖；
+- [x] DeepSeek + MiMo 真实 smoke；
+- [x] V1-02a 回归；
+- [x] 未改 Session/API/前端/02a 公共契约；
+- [x] 无 key 泄漏。
+
+### 13.2 第二轮独立审查（2026-12-11）
+
+阻塞项及修复：
+
+1. **`message_delta` 早于 `message_start` 被接受**：malformed 生命周期可变成成功 `FinishChunk`。
+   - 修复：`message_delta` 前检查 `started`；补测试。
+2. **refusal 路径顺序和 usage 错误**：先校验 open block，导致 `MALFORMED_RESPONSE` 而不是 `CONTENT_REFUSED`；无 usage 时不发 `UsageChunk`。
+   - 修复：`message_stop` 先合并 usage，再处理 refusal；usage 初始化为零并始终发 `UsageChunk`；refusal 先于 open-block/stop-reason 校验。
+   - 测试：open block + refusal、refusal 无 usage、refusal + `message_stop.usage`。
+3. **runtime 集成测试假阳性**：model config 没有 `reasoning_efforts`，runtime 在 adapter 前拒绝；测试只断言 `FinishChunk`。
+   - 修复：config 加 `off/low/high/max`；测试断言 `Stop`、实际 HTTP 请求、URL 和 model。
+4. **live smoke 证据不足**：只断言 tool/reasoning，没有 text/usage/replay。
+   - 修复：live test 拆成 text+thinking+usage 与 tool+replay 两条，每家 provider 都断言 text、thinking、usage、tool 参数和 replay 第二轮；`RUN_LIVE_LLM=1` 实测 4 passed。
+
+同时修复的非阻塞项：
+
+- stream block index 按 emission order 压缩，对齐 DSH `blocks.size`；
+- 记录 `common.py` 的共享 in-band error 分类变更并跑 02a 回归；
+- 空白 `api_key` 视为缺失；
+- 补 duplicate tool id、非 leading DeveloperMessage、非零 cache_creation、refusal + `message_stop.usage` 测试。
+
+检查表保持 13.1 全部通过；第二轮阻塞项已清零。
+
+### 13.3 第三轮独立审查（2026-12-11）
+
+结论：**无阻塞项**。第二轮 4 个阻塞项已确认真正修复：
+
+- `message_delta` 早于 `message_start` 被拒绝；
+- refusal 先合并 `message_start` / `message_delta` / `message_stop` usage，再先于 open-block 校验处理；无 usage 时发零 `UsageChunk`；
+- runtime 集成测试实际到达 adapter，断言请求 URL/model 和 `Stop`；
+- live smoke 对两家真实路由覆盖 text、thinking、usage、tool 参数和 replay 第二轮。
+
+非阻塞残留（记录，不阻塞 V1-02b 完成）：
+
+1. 重复 `message_delta` 的 stop reason 可覆盖先前 refusal；仅 malformed 流可达。
+2. `message_start` 对缺失 `message`/`usage` 采取兼容容忍；正常 provider 不受影响。
+3. 空字符串 signature 在 replay 中写成 `None`；真实 signature 非空。
+4. 连续 assistant 消息不合并；Anthropic 会自行合并，协议结果不变。
+5. `read_replay` 只接受 Mapping；V1-04 持久化时必须显式 `.to_record()`。
+6. thinking tokens 在 `message_start` 且 output=0 的极端组合会被拒；两家当前路由不发这种组合。
+7. in-band 错误分类改为结构化匹配；HTTP 分类和 02a 回归不受影响。
+8. live 断言偏宽松（reasoning 文本非空、工具参数值、第二轮文本未逐字断言）；真实 replay 已跑通。
+9. 文档状态需随本轮审查更新。
+
+最终 gate：
+
+- V1-02b 子集：69 passed，4 skipped；
+- 全量后端：577 passed，4 skipped；
+- `RUN_LIVE_LLM=1`：4 passed；
+- ruff clean；wiki 证据审计 0/0/0/0。
+
+**V1-02b 完成并审查通过。** 非阻塞项留给 V1-03/V1-04 或后续清理，不进入本 V1 的阻塞范围。

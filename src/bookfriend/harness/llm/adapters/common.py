@@ -10,8 +10,11 @@ from ..config import LlmProviderConfig
 from ..errors import (
     ABORTED,
     AUTH,
+    CONTEXT_WINDOW_EXCEEDED,
+    INVALID_REQUEST,
     INVALID_TOOL_ARGUMENTS,
     MALFORMED_RESPONSE,
+    QUOTA,
     RATE_LIMIT,
     SERVER,
     TIMEOUT,
@@ -19,6 +22,8 @@ from ..errors import (
     UNKNOWN,
     LlmError,
     classify_http_status,
+    is_context_window_exceeded,
+    is_quota_exceeded,
     normalize_failure,
 )
 from ..sse import SseEvent
@@ -124,12 +129,16 @@ def provider_error(
             detail = str(payload.get("message", ""))
     detail = detail or "provider stream error"
     lowered = detail.lower()
-    if "rate_limit" in lowered or "rate limit" in lowered:
-        code = RATE_LIMIT
-    elif "auth" in lowered or "permission" in lowered:
+    if "authentication_error" in lowered or "permission_error" in lowered:
         code = AUTH
-    elif "quota" in lowered or "balance" in lowered:
-        code = "QUOTA"
+    elif is_quota_exceeded(detail):
+        code = QUOTA
+    elif "rate_limit_error" in lowered or "rate limit" in lowered:
+        code = RATE_LIMIT
+    elif is_context_window_exceeded(detail):
+        code = CONTEXT_WINDOW_EXCEEDED
+    elif "invalid_request_error" in lowered:
+        code = INVALID_REQUEST
     else:
         code = SERVER
     return LlmError.create(detail, code)

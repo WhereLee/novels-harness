@@ -162,6 +162,10 @@ bookfriend-harness project <session.jsonl> --key transcript
 >
 > V1-02 拆成 V1-02a（LLM runtime + Responses/Chat）和 V1-02b（Messages adapter）。V1-02a 已实现 provider registry、prepared call、StreamChunk/BlockAssembler、compact stream、attempt 帧、retry/fallback/timeout/cancel、usage 归一、错误分类、Responses/Chat adapter，并扩展 Session 的 reasoning/source/usage 校验。关键差异：fallback 是显式 route plan（首内容前才切换），不是 DSH 的自动 failover；retry executor 在 02a，`llm/retry` 持久化留给 V1-04；02a 不写 Session，只产生 attempt 帧；Messages 留到 02b，02a 用 fake Messages-like adapter 验证前向兼容。测试：V1-02a 107 passed，全量后端 508 passed。
 
+> **V1-02b 实施注记（2026-12-11）**
+>
+> V1-02b 新增共享的 `AnthropicMessagesAdapter`，同时服务 DeepSeek 和 MiMo 的 Messages 路由。官方端点：DeepSeek `https://api.deepseek.com/anthropic`，MiMo 当前 token-plan 为 `https://token-plan-cn.xiaomimimo.com/anthropic`；两家都支持 text/thinking/tool_use/tool_result、streaming、signature。关键差异：DeepSeek 支持 `output_config.effort`、`refusal`、忽略 tool_result `is_error`；MiMo 不发 `output_config`、有 `content_filter` / `repetition_truncation`。02b 先以 `message_start.usage` 初始化，再按字段合并 `message_delta.usage`，不累加；replay 校验 provider+model+block 类型/数量/signature，避免共享 adapter 串 signature。真实 smoke 两家均通过 text/thinking/tool_use/replay 第二轮；V1-02b 子集 69 passed + 4 skipped，全量后端 577 passed + 4 skipped；三轮独立审查完成，第三轮无阻塞项。files/images/betas/extensions、deferred tools、tool update、in-history system 均后置。
+
 ### Phase 2：Agent loop + LLM + tools
 
 新增：
