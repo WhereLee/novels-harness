@@ -124,6 +124,26 @@ test("library lists books and opens the reader", async ({ page, request }) => {
   expect(errors).toEqual([]);
 });
 
+test("upload dialog prefills the title and can cancel", async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto("/");
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "我的小说.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("第一章 开端\n张三走进房间。\n", "utf-8"),
+  });
+
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("放进来的是哪本书？");
+  await expect(dialog.getByLabel("书名")).toHaveValue("我的小说");
+
+  await dialog.getByRole("button", { name: "取消" }).click();
+  await expect(dialog).toBeHidden();
+
+  expect(errors).toEqual([]);
+});
+
 test("session delete API removes a disposable session", async ({
   request,
 }) => {

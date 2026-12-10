@@ -161,7 +161,7 @@ Still to add:
   - ask card → choose an option → chosen question sends;
   - cancelled turn → “这轮停在这里” → 继续 resumes;
   - error event → friendly timeout copy → 重试 works.
-- Upload dialog E2E still to add.
+- Upload dialog: file selection prefills the title, cancel closes it.
 
 ### 10. Session list quality
 
