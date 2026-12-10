@@ -1,5 +1,8 @@
 # DSH 子 Agent / Agent Teams 调研与差距报告
 
+> 2026-12-11 后续：本报告是子 Agent 专题的早期版本。Harness 全量源码调研（含每页 DSH 源码证据）
+> 已迁移到 [`docs/dsh-wiki/`](dsh-wiki/README.md)。本文件保留为子 Agent 专题附录/历史输入。
+
 Status: research complete, implementation not started  
 Date: 2026-12-11  
 Reference: `C:\Users\lrs\Desktop\btxt\dsh-src` (DSH developer preview)  
