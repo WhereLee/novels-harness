@@ -1,0 +1,340 @@
+"""Event validation and message derivation for the session kernel."""
+
+from __future__ import annotations
+
+import json
+import math
+from typing import Any, Iterable
+
+from .types import (
+    KNOWN_SESSION_EVENT_TYPES,
+    SURFACE_EVENT_TYPES,
+    TURN_END_KINDS,
+    SessionEvent,
+    SessionValidationError,
+    UnknownSessionEventTypeError,
+)
+
+
+def json_value(value: Any) -> Any:
+    """Return a detached lossless JSON copy or raise.
+
+    The event log is the source of truth. A value that cannot survive a JSON
+    round trip must fail at the append site, not later in a backend.
+    """
+
+    _assert_lossless(value)
+    encoded = json.dumps(
+        value,
+        ensure_ascii=False,
+        allow_nan=False,
+        separators=(",", ":"),
+    )
+    return json.loads(encoded)
+
+
+def _assert_lossless(value: Any, path: str = "$") -> None:
+    if value is None or isinstance(value, bool):
+        return
+    if isinstance(value, int):
+        return
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise TypeError(f"{path}: non-finite numbers are not JSON")
+        if value == 0.0 and math.copysign(1.0, value) < 0:
+            raise TypeError(f"{path}: negative zero is not canonical JSON")
+        return
+    if isinstance(value, str):
+        return
+    if isinstance(value, (list, tuple)):
+        for index, item in enumerate(value):
+            _assert_lossless(item, f"{path}[{index}]")
+        return
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise TypeError(f"{path}: object keys must be strings")
+            _assert_lossless(item, f"{path}.{key}")
+        return
+    raise TypeError(f"{path}: {type(value).__name__} is not lossless JSON")
+
+
+def _require_dict(value: Any, name: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise SessionValidationError(f"{name} must be an object")
+    return value
+
+
+def _require_list(value: Any, name: str) -> list[Any]:
+    if not isinstance(value, list):
+        raise SessionValidationError(f"{name} must be an array")
+    return value
+
+
+def _require_int(value: Any, name: str, *, minimum: int = 0) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise SessionValidationError(f"{name} must be an integer")
+    if value < minimum:
+        raise SessionValidationError(f"{name} must be >= {minimum}")
+    return value
+
+
+def _require_str(value: Any, name: str, *, allow_empty: bool = False) -> str:
+    if not isinstance(value, str):
+        raise SessionValidationError(f"{name} must be a string")
+    if not allow_empty and not value:
+        raise SessionValidationError(f"{name} must not be empty")
+    return value
+
+
+def _validate_blocks(blocks: Any, *, allow_tool_call: bool) -> None:
+    for index, block in enumerate(_require_list(blocks, "message.content")):
+        block = _require_dict(block, f"message.content[{index}]")
+        block_type = _require_str(block.get("type"), f"content[{index}].type")
+        if block_type == "text":
+            _require_str(block.get("text"), f"content[{index}].text", allow_empty=True)
+        elif block_type == "tool-call":
+            if not allow_tool_call:
+                raise SessionValidationError(
+                    f"content[{index}]: tool-call is only valid on assistant messages"
+                )
+            _require_str(block.get("id"), f"content[{index}].id")
+            _require_str(block.get("name"), f"content[{index}].name")
+            _require_str(
+                block.get("arguments"),
+                f"content[{index}].arguments",
+                allow_empty=True,
+            )
+        else:
+            raise SessionValidationError(
+                f"content[{index}]: unsupported content block {block_type!r}"
+            )
+
+
+def _validate_message(
+    message: Any,
+    *,
+    expected_role: str,
+    allow_tool_call: bool = False,
+) -> None:
+    message = _require_dict(message, "message")
+    if message.get("role") != expected_role:
+        raise SessionValidationError(
+            f"message.role must be {expected_role!r}, got {message.get('role')!r}"
+        )
+    _validate_blocks(message.get("content"), allow_tool_call=allow_tool_call)
+    if expected_role == "tool":
+        _require_str(message.get("toolCallId"), "message.toolCallId")
+        if message.get("isError") is not None and not isinstance(
+            message.get("isError"), bool
+        ):
+            raise SessionValidationError("message.isError must be a boolean")
+
+
+def _validate_stream(stream: Any) -> None:
+    for index, record in enumerate(_require_list(stream, "stream")):
+        record = _require_dict(record, f"stream[{index}]")
+        kind = _require_str(record.get("kind"), f"stream[{index}].kind")
+        if kind not in {"text", "reasoning"}:
+            raise SessionValidationError(
+                f"stream[{index}].kind must be text or reasoning"
+            )
+        _require_str(record.get("text"), f"stream[{index}].text", allow_empty=True)
+        if record.get("time") is not None:
+            _require_int(record.get("time"), f"stream[{index}].time")
+
+
+def validate_event_data(event_type: str, data: dict[str, Any]) -> None:
+    """Validate the payload shape for one known event type."""
+
+    if event_type not in KNOWN_SESSION_EVENT_TYPES:
+        return
+    data = _require_dict(data, "event data")
+    if event_type == "turn/start":
+        _require_int(data.get("turn"), "turn")
+        if data.get("turn_id") is not None:
+            _require_str(data.get("turn_id"), "turn_id")
+    elif event_type == "turn/end":
+        _require_int(data.get("turn"), "turn")
+        reason = _require_dict(data.get("reason"), "reason")
+        kind = _require_str(reason.get("kind"), "reason.kind")
+        if kind not in TURN_END_KINDS:
+            raise SessionValidationError(f"unsupported turn end kind: {kind!r}")
+        if kind == "aborted":
+            _require_dict(reason.get("reason"), "reason.reason")
+    elif event_type in {"step/start", "step/end"}:
+        _require_int(data.get("turn"), "turn")
+        _require_int(data.get("step"), "step")
+    elif event_type == "user/message":
+        _validate_message(data, expected_role="user")
+    elif event_type == "developer/message":
+        _validate_message(data, expected_role="developer")
+    elif event_type == "system/message":
+        _require_int(data.get("turn"), "turn")
+        _require_int(data.get("step"), "step")
+        _validate_message(data.get("message"), expected_role="system")
+    elif event_type == "assistant/message":
+        _require_int(data.get("turn"), "turn")
+        _require_int(data.get("step"), "step")
+        _validate_message(
+            data.get("message"),
+            expected_role="assistant",
+            allow_tool_call=True,
+        )
+        _validate_stream(data.get("stream"))
+        if data.get("usage") is not None:
+            _require_dict(data.get("usage"), "usage")
+        if data.get("interrupted") is not None and data.get("interrupted") is not True:
+            raise SessionValidationError("assistant/message interrupted must be true")
+    elif event_type == "assistant/attempt":
+        _require_int(data.get("turn"), "turn")
+        _require_int(data.get("step"), "step")
+        _validate_stream(data.get("stream"))
+    elif event_type == "tool/call":
+        _require_int(data.get("turn"), "turn")
+        _require_int(data.get("step"), "step")
+        _require_str(data.get("callId"), "callId")
+        _require_str(data.get("name"), "name")
+        _require_str(data.get("arguments"), "arguments", allow_empty=True)
+    elif event_type == "tool/result":
+        _require_int(data.get("turn"), "turn")
+        _require_int(data.get("step"), "step")
+        _validate_message(data.get("message"), expected_role="tool")
+        if data.get("error") is not None:
+            error = _require_dict(data.get("error"), "error")
+            _require_str(error.get("name"), "error.name")
+            _require_str(error.get("code"), "error.code")
+    elif event_type == "request/header":
+        _require_dict(data.get("header"), "header")
+        _require_str(data.get("reason"), "reason")
+    elif event_type == "request/context":
+        pass
+    elif event_type == "session/end-seed":
+        if data.get("inherited") is not None and data.get("inherited") is not True:
+            raise SessionValidationError("session/end-seed inherited must be true")
+    elif event_type == "ask/request":
+        _require_str(data.get("question"), "question")
+        options = data.get("options")
+        if options is not None:
+            for index, option in enumerate(_require_list(options, "options")):
+                _require_str(option, f"options[{index}]")
+    elif event_type == "ask/resolved":
+        _require_str(data.get("reason"), "reason")
+
+
+def validate_event(event: SessionEvent) -> None:
+    """Validate one event envelope and payload before commit or read."""
+
+    if event.type not in KNOWN_SESSION_EVENT_TYPES and not event.ignorable:
+        raise UnknownSessionEventTypeError(
+            f"unknown required session event type: {event.type!r}"
+        )
+    if event.type in SURFACE_EVENT_TYPES:
+        if event.surface_op is None:
+            raise SessionValidationError(
+                f"surface event {event.type!r} requires a surface operation"
+            )
+    elif event.surface_op is not None:
+        raise SessionValidationError(
+            f"non-surface event {event.type!r} must not carry a surface operation"
+        )
+    if event.surface_op is not None and event.surface_op.op == "replace":
+        if not event.surface_op.source_event_seqs:
+            raise SessionValidationError("replace requires source_event_seqs")
+    validate_event_data(event.type, event.data)
+
+
+def parse_event_record(record: dict[str, Any]) -> SessionEvent:
+    """Parse and validate one JSONL event record."""
+
+    event = SessionEvent.from_record(record)
+    validate_event(event)
+    return event
+
+
+def is_surface_event(event: SessionEvent) -> bool:
+    return event.type in SURFACE_EVENT_TYPES and event.surface_op is not None
+
+
+def is_append_surface_event(event: SessionEvent) -> bool:
+    return is_surface_event(event) and event.surface_op is not None and event.surface_op.op == "append"
+
+
+def is_replacement_surface_event(event: SessionEvent) -> bool:
+    return is_surface_event(event) and event.surface_op is not None and event.surface_op.op == "replace"
+
+
+def derive_event_message(event: SessionEvent) -> dict[str, Any] | None:
+    """Project one surface event to a model-visible message."""
+
+    if not is_surface_event(event):
+        return None
+    if event.type == "user/message":
+        return event.data
+    if event.type in {"system/message", "developer/message", "assistant/message"}:
+        message = event.data.get("message")
+        if not isinstance(message, dict):
+            return None
+        content = message.get("content")
+        if not isinstance(content, list) or not content:
+            return None
+        return message
+    if event.type == "tool/result":
+        message = event.data.get("message")
+        return message if isinstance(message, dict) else None
+    return None
+
+
+def message_text(message: dict[str, Any] | None) -> str:
+    """Concatenate text blocks for projections and logs."""
+
+    if not isinstance(message, dict):
+        return ""
+    content = message.get("content")
+    if not isinstance(content, list):
+        return ""
+    parts: list[str] = []
+    for block in content:
+        if isinstance(block, dict) and block.get("type") == "text":
+            text = block.get("text")
+            if isinstance(text, str):
+                parts.append(text)
+    return "".join(parts)
+
+
+def stream_text(records: Iterable[Any], kind: str = "text") -> str:
+    parts: list[str] = []
+    for record in records:
+        if (
+            isinstance(record, dict)
+            and record.get("kind") == kind
+            and isinstance(record.get("text"), str)
+        ):
+            parts.append(record["text"])
+    return "".join(parts)
+
+
+def text_message(role: str, text: str, **extra: Any) -> dict[str, Any]:
+    """Small constructor for text-only messages in tests and adapters."""
+
+    message: dict[str, Any] = {
+        "role": role,
+        "content": [{"type": "text", "text": text}],
+    }
+    message.update(extra)
+    return message
+
+
+__all__ = [
+    "derive_event_message",
+    "is_append_surface_event",
+    "is_replacement_surface_event",
+    "is_surface_event",
+    "json_value",
+    "message_text",
+    "parse_event_record",
+    "stream_text",
+    "text_message",
+    "validate_event",
+    "validate_event_data",
+]

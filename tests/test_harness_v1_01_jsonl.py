@@ -1,0 +1,196 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from bookfriend.harness import (
+    JsonlSessionPersistence,
+    SessionAlreadyOwnedError,
+    SessionHeader,
+    SessionReadOnlyError,
+    CorruptSessionError,
+    UnsupportedSessionVersionError,
+    text_message,
+)
+from bookfriend.harness.session.jsonl import HEADER_TYPE
+
+
+def make_header(session_id: str = "s1") -> SessionHeader:
+    return SessionHeader(
+        id=session_id,
+        created_at=1_700_000_000_000,
+        metadata={"book_id": "book-1", "title": "测试书"},
+    )
+
+
+def test_create_append_flush_reopen(tmp_path: Path) -> None:
+    persistence = JsonlSessionPersistence(tmp_path)
+    handle = persistence.create(make_header())
+    session = handle.session
+    session.append("turn/start", {"turn": 0, "turn_id": "t1"})
+    session.append("user/message", text_message("user", "问题"))
+    session.append(
+        "assistant/message",
+        {
+            "turn": 0,
+            "step": 1,
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "回答"}],
+            },
+            "stream": [{"kind": "text", "text": "回答", "time": 1}],
+        },
+    )
+    session.append("turn/end", {"turn": 0, "reason": {"kind": "completed"}})
+    session.flush()
+    handle.close()
+
+    reopened = persistence.open("s1", access="read")
+    assert [event.type for event in reopened.read()] == [
+        "turn/start",
+        "user/message",
+        "assistant/message",
+        "turn/end",
+    ]
+    assert reopened.session.derive_messages()[-1]["content"][0]["text"] == "回答"
+    assert reopened.session.read_only is True
+    reopened.close()
+
+    stat = persistence.stat("s1")
+    assert stat is not None and stat.event_count == 4
+    assert [item.id for item in persistence.list()] == ["s1"]
+
+
+def test_empty_session_is_materialized_and_reopenable(tmp_path: Path) -> None:
+    persistence = JsonlSessionPersistence(tmp_path)
+    handle = persistence.create(make_header())
+    handle.close()
+    reopened = persistence.open("s1", access="read")
+    assert reopened.read() == []
+    reopened.close()
+
+
+def test_torn_tail_is_ignored_readonly_and_trimmed_writable(tmp_path: Path) -> None:
+    persistence = JsonlSessionPersistence(tmp_path)
+    handle = persistence.create(make_header())
+    handle.close()
+    path = persistence.path("s1")
+    with path.open("a", encoding="utf-8") as file:
+        file.write('{"seq":0,"time":1,"type":"user/message"')
+
+    before = path.read_bytes()
+    readonly = persistence.open("s1", access="read")
+    assert readonly.read() == []
+    readonly.close()
+    assert path.read_bytes() == before
+
+    writable = persistence.open("s1", access="write")
+    assert writable.read() == []
+    writable.close()
+    lines = path.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 1
+    assert json.loads(lines[0])["type"] == HEADER_TYPE
+    assert not path.with_name(path.name + ".tmp").exists()
+
+
+def test_middle_corruption_fails_closed(tmp_path: Path) -> None:
+    persistence = JsonlSessionPersistence(tmp_path)
+    path = persistence.path("s1")
+    path.write_text(
+        json.dumps(
+            {
+                "type": HEADER_TYPE,
+                "header": make_header().to_record(),
+                "inheritedEventCount": 0,
+            }
+        )
+        + "\n"
+        + "not-json\n"
+        + json.dumps(
+            {
+                "seq": 0,
+                "time": 1,
+                "type": "user/message",
+                "data": text_message("user", "x"),
+                "surfaceOp": {"op": "append"},
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(CorruptSessionError):
+        persistence.open("s1", access="read")
+
+
+def test_unknown_required_event_on_last_line_fails_closed(tmp_path: Path) -> None:
+    persistence = JsonlSessionPersistence(tmp_path)
+    path = persistence.path("s1")
+    path.write_text(
+        json.dumps(
+            {
+                "type": HEADER_TYPE,
+                "header": make_header().to_record(),
+                "inheritedEventCount": 0,
+            }
+        )
+        + "\n"
+        + json.dumps(
+            {
+                "seq": 0,
+                "time": 1,
+                "type": "future/required",
+                "data": {},
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(CorruptSessionError):
+        persistence.open("s1", access="read")
+
+
+def test_version_mismatch_fails_closed(tmp_path: Path) -> None:
+    persistence = JsonlSessionPersistence(tmp_path)
+    path = persistence.path("s1")
+    header = make_header().to_record()
+    header["version"] = 99
+    path.write_text(
+        json.dumps(
+            {
+                "type": HEADER_TYPE,
+                "header": header,
+                "inheritedEventCount": 0,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(UnsupportedSessionVersionError):
+        persistence.open("s1", access="read")
+
+
+def test_write_lease_is_exclusive_but_read_is_not(tmp_path: Path) -> None:
+    persistence = JsonlSessionPersistence(tmp_path)
+    handle = persistence.create(make_header())
+    with pytest.raises(SessionAlreadyOwnedError):
+        persistence.open("s1", access="write")
+    readonly = persistence.open("s1", access="read")
+    with pytest.raises(SessionReadOnlyError):
+        readonly.append([])
+    readonly.close()
+    handle.close()
+    again = persistence.open("s1", access="write")
+    again.close()
+
+
+def test_ignorable_unknown_event_is_readable(tmp_path: Path) -> None:
+    persistence = JsonlSessionPersistence(tmp_path)
+    handle = persistence.create(make_header())
+    handle.session.append("future/optional", {"x": 1}, ignorable=True)
+    handle.flush()
+    handle.close()
+    reopened = persistence.open("s1", access="read")
+    assert reopened.read()[0].type == "future/optional"
+    reopened.close()

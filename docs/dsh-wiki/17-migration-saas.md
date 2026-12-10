@@ -154,6 +154,10 @@ bookfriend-harness project <session.jsonl> --key transcript
 - 新日志可以 crash 后由 `openTurnClosers` 修复。
 - 旧 session 不需要手工改文件。
 
+> **V1-01 实施注记（2026-12-11）**
+>
+> 新的 V1 计划把 Phase 1 拆成 V1-01（session/event 内核）和 V1-10（旧数据迁移）。V1-01 已按本页 03/04 的源码事实落地：transcript 用 append-origin surface，model history 用 surface fold；未知非 `ignorable` 事件 fail-closed；repair 区分 `TOOL_NOT_STARTED` / `TOOL_OUTCOME_UNKNOWN`；JSONL 写打开负责 torn-tail 截断和 repair，只读打开不写；当前 lease 是单进程实现，跨进程 lease 后置。旧数据 parity 不在 V1-01，放在 V1-10。
+
 ### Phase 2：Agent loop + LLM + tools
 
 新增：
