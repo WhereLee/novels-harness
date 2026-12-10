@@ -5,7 +5,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { createSession, deleteSession, getBook, getSession, listSessions } from "../../api";
 import type { DonePayload } from "../../types";
 import type { ChatMessage, Citation, SessionMeta } from "../../types";
-import { formatRelative } from "../../lib/format";
+import { formatElapsed, formatRelative } from "../../lib/format";
 import { errorText } from "../../lib/errors";
 import { ArrowLeftIcon, MenuIcon, CloseIcon, PlusIcon } from "../../ui/icons";
 import { Modal } from "../../ui/Modal";
@@ -509,6 +509,11 @@ export function BookPage() {
                         <div className="status-line" aria-live="polite">
                           <span className="status-dot" />
                           {turn.state.status || "在翻书"}
+                          {formatElapsed(turn.state.elapsed) ? (
+                            <span className="status-elapsed">
+                              · {formatElapsed(turn.state.elapsed)}
+                            </span>
+                          ) : null}
                         </div>
                       </div>
                     </article>

@@ -15,6 +15,15 @@ export function formatDate(iso?: string): string {
   }).format(date);
 }
 
+export function formatElapsed(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 1000) return "";
+  const total = Math.floor(ms / 1000);
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  if (!minutes) return `${seconds} 秒`;
+  return `${minutes}:${String(seconds).padStart(2, "0")}`;
+}
+
 export function formatRelative(iso?: string): string {
   if (!iso) return "";
   const date = new Date(iso);

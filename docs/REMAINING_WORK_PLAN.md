@@ -161,6 +161,8 @@ become a real product requirement. Document the loss window.
 - Keyboard: citation drawer closes with Escape; composer focus checked.
 - Reduced motion: `prefers-reduced-motion: reduce` gives 1ms animation/
   transition duration and one iteration.
+- Waiting state: the status line shows a heartbeat-driven elapsed timer
+  (`在翻书 · 1:35`), so a slow provider step no longer looks frozen.
 - Deterministic SSE states via Playwright route:
   - ask card → choose an option → chosen question sends;
   - cancelled turn → “这轮停在这里” → 继续 resumes;

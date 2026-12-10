@@ -614,6 +614,11 @@
   animation: pulse 1.6s ease-in-out infinite;
 }
 
+.status-elapsed {
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
 @keyframes pulse {
   0%,
   100% {
