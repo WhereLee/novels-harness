@@ -146,7 +146,10 @@ become a real product requirement. Document the loss window.
   user-specific book rows masked; baselines live in
   `e2e/visual.spec.ts-snapshots/`.
 - Still to add: chat-page visual baselines (dynamic messages need masking),
-  real streaming/stop/reconnect against a fake slow server, CI wiring.
+  CI wiring for E2E.
+- Disconnect/resume is automated: the POST stream is truncated after two
+  events; the app calls `GET /turns/{id}/stream` with `Last-Event-ID: 2` and
+  completes the answer.
 
 ### 9. 1440 / long content / keyboard / reduced motion
 

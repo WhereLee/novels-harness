@@ -138,6 +138,52 @@ test("cancelled turn shows continuation and can resume", async ({
   expect(errors).toEqual([]);
 });
 
+test("truncated stream resumes with Last-Event-ID", async ({
+  page,
+  request,
+}) => {
+  const errors = trackErrors(page);
+  let resumeHeader = "";
+  await page.route("**/api/sessions/*/messages", async (route) => {
+    await route.fulfill({
+      status: 200,
+      headers: {
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "no-cache",
+      },
+      body: sseBody([
+        { event: "status", data: { message: "在翻书" } },
+        { event: "delta", data: { text: "前半段，" } },
+      ]),
+    });
+  });
+  await page.route("**/api/sessions/*/turns/*/stream", async (route) => {
+    resumeHeader = route.request().headers()["last-event-id"] ?? "";
+    await route.fulfill({
+      status: 200,
+      headers: {
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "no-cache",
+      },
+      body: sseBody([
+        { event: "delta", data: { text: "后半段。" } },
+        done("前半段，后半段。"),
+      ]),
+    });
+  });
+  await page.goto(await pickSession(request));
+  const composer = page.getByRole("textbox", { name: "输入问题" });
+  await composer.fill("讲一段");
+  await composer.press("Enter");
+
+  await expect(page.getByText("前半段，后半段。")).toBeVisible({
+    timeout: 15_000,
+  });
+  expect(resumeHeader).toBe("2");
+
+  expect(errors).toEqual([]);
+});
+
 test("error event shows a retry action", async ({ page, request }) => {
   const errors = trackErrors(page);
   await mockMessages(page, [

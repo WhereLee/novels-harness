@@ -290,10 +290,12 @@ Still open:
 
 ## Reader E2E (2026-12-10)
 
-- `npm run test:e2e` runs 13 Playwright tests against the real backend:
-  - library → session, narration persistence, citation drawer, responsive
-    390/768/1440, long-answer scroll, reduced motion, upload dialog;
-  - deterministic SSE states: ask card, cancelled/continue, error/retry;
-  - disposable session delete API.
+- `npm run test:e2e` runs 16 Playwright tests against the real backend:
+  - library → session, narration persistence, citation drawer focus trap,
+    responsive 390/768/1440, long-answer scroll, reduced motion, upload dialog;
+  - deterministic SSE states: ask card, cancelled/continue, error/retry,
+    truncated stream resume with `Last-Event-ID`;
+  - disposable session delete API;
+  - library visual baselines at 390/768/1440.
 - Chrome channel is used instead of downloading a browser.
-- All 13 pass; no console errors in the covered flows.
+- All 16 pass; no console errors in the covered flows.
