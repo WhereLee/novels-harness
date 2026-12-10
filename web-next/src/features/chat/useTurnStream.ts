@@ -27,6 +27,7 @@ type Action =
   | { type: "reasoning"; text: string }
   | { type: "process"; step: ProcessStep }
   | { type: "heartbeat"; elapsed: number }
+  | { type: "elapsed"; elapsed: number }
   | { type: "stop_request" }
   | { type: "clear" };
 
@@ -106,6 +107,8 @@ function reducer(state: State, action: Action): State {
       };
     case "heartbeat":
       return { ...state, elapsed: action.elapsed };
+    case "elapsed":
+      return { ...state, elapsed: action.elapsed };
     case "stop_request":
       return { ...state, cancelling: true };
     case "clear":
@@ -130,6 +133,7 @@ type StartOptions = {
     narration: string;
     elapsedMs: number;
     status?: string;
+    startedAt?: string;
   };
 };
 
@@ -147,10 +151,22 @@ export function useTurnStream({ onSettled }: Options) {
   const activeRef = useRef<ActiveTurn | null>(null);
   const settledRef = useRef(onSettled);
   const liveRef = useRef({ question: "", text: "", narration: "" });
+  const startedAtRef = useRef(0);
 
   useEffect(() => {
     settledRef.current = onSettled;
   }, [onSettled]);
+
+  useEffect(() => {
+    if (!state.streaming) return;
+    const timer = window.setInterval(() => {
+      dispatch({
+        type: "elapsed",
+        elapsed: Math.max(0, Date.now() - startedAtRef.current),
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [state.streaming]);
 
   useEffect(() => {
     return () => {
@@ -182,6 +198,12 @@ export function useTurnStream({ onSettled }: Options) {
         lastEventId: options.lastEventId ?? 0,
       };
       activeRef.current = active;
+      const anchored = options.seed?.startedAt
+        ? Date.parse(options.seed.startedAt)
+        : Number.NaN;
+      startedAtRef.current = Number.isFinite(anchored)
+        ? anchored
+        : Date.now() - Math.max(0, options.seed?.elapsedMs ?? 0);
       liveRef.current = {
         question,
         text: options.seed?.text ?? "",
@@ -347,6 +369,7 @@ export function useTurnStream({ onSettled }: Options) {
         narration: string;
         elapsedMs: number;
         status?: string;
+        startedAt?: string;
         lastEventId: number;
       },
     ) =>

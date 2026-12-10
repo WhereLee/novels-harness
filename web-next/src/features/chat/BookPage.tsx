@@ -315,6 +315,7 @@ export function BookPage() {
           narration: active.narration,
           elapsedMs: active.elapsed_ms,
           status: active.status_text,
+          startedAt: active.started_at,
           lastEventId: active.last_event_seq,
         });
       }
