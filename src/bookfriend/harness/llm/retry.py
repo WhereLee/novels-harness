@@ -11,6 +11,7 @@ from typing import Callable, Generator, Iterator
 from .attempts import (
     AbortedOutcome,
     AttemptAccumulator,
+    AttemptOutcome,
     AttemptRun,
     AttemptStart,
     CallFrame,
@@ -220,30 +221,48 @@ class RetryExecutor:
         stream: Iterator[object],
         cancel: CancelToken,
     ) -> Generator:
+        iterator = iter(stream)
         try:
-            for chunk in stream:
+            while True:
+                try:
+                    chunk = next(iterator)
+                except StopIteration:
+                    return accumulator.finish()
+                except Exception as error:
+                    return self._settle_failure(accumulator, error, cancel)
                 if cancel.cancelled:
                     return accumulator.finish_aborted(
                         LlmError.create("LLM call was cancelled", ABORTED).failure
                     )
-                yield accumulator.push(chunk)  # type: ignore[arg-type]
-            return accumulator.finish()
-        except LlmError as error:
-            if error.failure.code == ABORTED or cancel.cancelled:
-                return accumulator.finish_aborted(error.failure)
-            return accumulator.finish_failure(error.failure)
-        except Exception as error:
-            failure = normalize_failure(error)
-            if cancel.cancelled:
-                return accumulator.finish_aborted(failure)
-            return accumulator.finish_failure(failure)
+                try:
+                    frame = accumulator.push(chunk)  # type: ignore[arg-type]
+                except Exception as error:
+                    return self._settle_failure(accumulator, error, cancel)
+                # A consumer exception thrown into this yield must propagate;
+                # it is not an adapter failure and must not trigger retry.
+                yield frame
         finally:
-            close = getattr(stream, "close", None)
+            close = getattr(iterator, "close", None)
             if callable(close):
                 try:
                     close()
                 except Exception:
                     pass
+
+    @staticmethod
+    def _settle_failure(
+        accumulator: AttemptAccumulator,
+        error: Exception,
+        cancel: CancelToken,
+    ) -> AttemptOutcome:
+        if isinstance(error, LlmError):
+            if error.failure.code == ABORTED or cancel.cancelled:
+                return accumulator.finish_aborted(error.failure)
+            return accumulator.finish_failure(error.failure)
+        failure = normalize_failure(error)
+        if cancel.cancelled:
+            return accumulator.finish_aborted(failure)
+        return accumulator.finish_failure(failure)
 
     def _delay_ms(
         self,

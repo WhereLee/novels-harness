@@ -4,6 +4,7 @@ from bookfriend.harness.llm import (
     AttemptEnd,
     AttemptRun,
     Error,
+    ToolCallDelta,
     FallbackExecutor,
     FallbackSchedule,
     FinishChunk,
@@ -97,6 +98,44 @@ def test_does_not_fall_back_after_content() -> None:
                 provider=route.provider,
                 model=route.model,
                 stream=iter([success()]),
+            )
+
+        return attempt
+
+    frames = list(
+        FallbackExecutor().stream(
+            plan(),
+            factory,
+            policy(),
+            lambda route, policy: RetryState(),
+            CancelToken(),
+        )
+    )
+    assert calls == ["p1"]
+    assert not any(isinstance(frame, FallbackSchedule) for frame in frames)
+
+
+def test_id_only_tool_call_delta_blocks_fallback() -> None:
+    calls: list[str] = []
+
+    def factory(route: Route):
+        calls.append(route.provider)
+
+        def attempt(state: RetryState) -> AttemptRun:
+            return AttemptRun(
+                provider=route.provider,
+                model=route.model,
+                stream=iter(
+                    [
+                        ToolCallDelta(
+                            index=0,
+                            id="call-1",
+                            name=None,
+                            arguments_delta="",
+                        ),
+                        failure("SERVER"),
+                    ]
+                ),
             )
 
         return attempt

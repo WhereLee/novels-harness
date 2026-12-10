@@ -192,8 +192,9 @@ class OpenAIChatAdapter(LlmAdapter):
             "messages": messages,
             "max_tokens": options.max_tokens or self.config.max_output_tokens,
             "stream": True,
-            "stream_options": {"include_usage": True},
         }
+        if self.config.include_usage:
+            payload["stream_options"] = {"include_usage": True}
         if options.temperature is not None:
             payload["temperature"] = options.temperature
         if options.stop is not None:
@@ -449,6 +450,10 @@ class OpenAIChatAdapter(LlmAdapter):
                         arguments=block.args,
                     ),
                 )
+        if finish_reason == "content_filter":
+            if usage is not None:
+                yield UsageChunk(usage=usage)
+            self._finish_reason(finish_reason)
         reason = self._finish_reason(finish_reason)
         if not isinstance(reason, MaxTokens):
             for block in tool_blocks:

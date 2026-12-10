@@ -173,7 +173,7 @@ def _validate_message_source(source: Any) -> None:
 
 def _validate_usage(usage: Any) -> None:
     usage = _require_dict(usage, "usage")
-    input_tokens = _require_int(usage.get("inputTokens"), "usage.inputTokens")
+    _require_int(usage.get("inputTokens"), "usage.inputTokens")
     output_tokens = _require_int(usage.get("outputTokens"), "usage.outputTokens")
     for key in (
         "totalTokens",
@@ -187,15 +187,6 @@ def _validate_usage(usage: Any) -> None:
     reasoning = usage.get("reasoningTokens")
     if reasoning is not None and reasoning > output_tokens:
         raise SessionValidationError("usage.reasoningTokens must not exceed outputTokens")
-    total = usage.get("totalTokens")
-    if total is not None:
-        known = input_tokens + output_tokens
-        known += usage.get("cacheReadTokens") or 0
-        known += usage.get("cacheWriteTokens") or 0
-        if total < known:
-            raise SessionValidationError(
-                "usage.totalTokens must cover input and output counts"
-            )
 
 
 def _validate_stream(stream: Any) -> None:

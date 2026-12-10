@@ -88,7 +88,9 @@ def _chunk_has_content(chunk: StreamChunk) -> bool:
     if isinstance(chunk, TextDelta | ReasoningDelta):
         return chunk.text != ""
     if isinstance(chunk, ToolCallDelta):
-        return chunk.arguments_delta != "" or chunk.name is not None
+        # Any tool-call delta means the model has started producing a tool
+        # invocation; an id-only chunk is still content for route fixation.
+        return True
     if isinstance(chunk, BlockEnd):
         block = chunk.block
         if block.type == "text" or block.type == "reasoning":

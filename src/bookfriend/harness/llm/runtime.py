@@ -456,7 +456,8 @@ class LlmRuntime:
         messages = []
         for message in options.messages:
             if isinstance(message, AssistantMessage) and message.source.replay_state is not None:
-                registration = self._adapters.get(message.source.provider)
+                with self._lock:
+                    registration = self._adapters.get(message.source.provider)
                 if registration is None or registration.adapter is not adapter:
                     message = replace(
                         message,

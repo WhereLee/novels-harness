@@ -50,7 +50,7 @@ def parse_sse(
     decoder = codecs.getincrementaldecoder("utf-8")("replace")
     for raw in chunks:
         buffer += decoder.decode(raw)
-        if not bom_checked:
+        if not bom_checked and buffer:
             bom_checked = True
             if buffer.startswith("\ufeff"):
                 buffer = buffer[1:]

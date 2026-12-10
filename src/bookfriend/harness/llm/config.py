@@ -66,6 +66,7 @@ class LlmProviderConfig:
     models: tuple[LlmModelConfig, ...] = ()
     retry_policy: Any | None = None
     extra_body: Mapping[str, Any] = field(default_factory=dict)
+    include_usage: bool = True
 
     def __post_init__(self) -> None:
         if not self.provider:
@@ -76,6 +77,8 @@ class LlmProviderConfig:
             raise ValueError("base_url must not be empty")
         if self.max_output_tokens <= 0:
             raise ValueError("max_output_tokens must be positive")
+        if not isinstance(self.include_usage, bool):
+            raise TypeError("include_usage must be a boolean")
         _positive(self.request_timeout_s, "request_timeout_s")
         _positive(self.stream_idle_timeout_s, "stream_idle_timeout_s")
         headers = {str(key): str(value) for key, value in self.headers.items()}

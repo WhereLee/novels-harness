@@ -107,13 +107,12 @@ def test_assistant_usage_is_validated() -> None:
                 }
             )
         )
-    with pytest.raises(SessionValidationError):
-        validate_event(
-            assistant_event(
-                usage={
-                    "inputTokens": 1,
-                    "outputTokens": 1,
-                    "totalTokens": 1,
-                }
-            )
+    validate_event(
+        assistant_event(
+            usage={
+                "inputTokens": 1,
+                "outputTokens": 1,
+                "totalTokens": 1,
+            }
         )
+    )

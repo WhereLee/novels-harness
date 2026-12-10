@@ -68,6 +68,12 @@ def test_utf8_bom_is_ignored() -> None:
     ]
 
 
+def test_split_utf8_bom_is_ignored() -> None:
+    assert list(parse_sse([b"\xef", b"\xbb\xbfdata: x\n\n"])) == [
+        SseEvent(event=None, data="x")
+    ]
+
+
 def test_activity_callback_runs_for_comments_and_events() -> None:
     calls: list[int] = []
     list(

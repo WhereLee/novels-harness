@@ -264,6 +264,21 @@ def test_runtime_streams_through_a_real_adapter() -> None:
     ]
 
 
+def test_chat_usage_stream_option_is_configurable() -> None:
+    body = sse({"choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}]})
+    transport = FakeTransport(body)
+    cfg = LlmProviderConfig(
+        provider="p",
+        display_name="P",
+        base_url="https://example.test/v1",
+        api_key="k",
+        include_usage=False,
+    )
+    list(OpenAIChatAdapter(cfg, transport).stream(options()))
+    payload = json.loads(transport.requests[0].body)
+    assert "stream_options" not in payload
+
+
 def test_chat_adapter_emits_text_tool_and_usage() -> None:
     body = sse(
         {"choices": [{"delta": {"reasoning_content": "想"}}]},
@@ -329,6 +344,30 @@ def test_chat_adapter_requires_done_or_finish() -> None:
     assert info.value.failure.code == "STREAM_CLOSED"
 
 
+def test_chat_content_filter_reports_usage_before_raising() -> None:
+    body = sse(
+        {
+            "choices": [
+                {
+                    "delta": {},
+                    "finish_reason": "content_filter",
+                }
+            ],
+            "usage": {
+                "prompt_tokens": 5,
+                "completion_tokens": 1,
+            },
+        },
+    )
+    stream = OpenAIChatAdapter(config(), FakeTransport(body)).stream(options())
+    first = next(stream)
+    assert isinstance(first, UsageChunk)
+    assert first.usage.total_tokens == 6
+    with pytest.raises(LlmError) as info:
+        next(stream)
+    assert info.value.failure.code == "CONTENT_REFUSED"
+
+
 def test_chat_adapter_rejects_bad_tool_arguments() -> None:
     body = sse(
         {
@@ -387,6 +426,22 @@ def test_responses_adapter_incomplete_max_tokens() -> None:
         OpenAIResponsesAdapter(config(), FakeTransport(body)).stream(options())
     )
     assert chunks[-1].reason.kind == "max-tokens"
+
+
+def test_responses_adapter_unsupported_incomplete_reason() -> None:
+    body = sse(
+        {
+            "type": "response.incomplete",
+            "response": {
+                "status": "incomplete",
+                "incomplete_details": {"reason": "something_else"},
+                "usage": {"input_tokens": 1, "output_tokens": 0},
+            },
+        },
+    )
+    with pytest.raises(LlmError) as info:
+        list(OpenAIResponsesAdapter(config(), FakeTransport(body)).stream(options()))
+    assert info.value.failure.code == "INVALID_RESPONSE"
 
 
 def test_responses_adapter_content_filter_is_refused() -> None:

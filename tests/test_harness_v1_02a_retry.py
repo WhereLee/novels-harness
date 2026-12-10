@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from bookfriend.harness.llm import (
     AttemptEnd,
     AttemptRun,
@@ -196,6 +198,28 @@ def test_always_policy_ignores_max_retries() -> None:
         "failure",
         "success",
     ]
+
+
+def test_consumer_exception_propagates_without_retry() -> None:
+    calls = 0
+
+    def factory(state: RetryState) -> AttemptRun:
+        nonlocal calls
+        calls += 1
+        return run(TextDelta(0, "a"), failure())
+
+    stream = RetryExecutor().stream(
+        factory,
+        policy(max_retries=5),
+        RetryState(),
+        CancelToken(),
+        clock=lambda: 1,
+    )
+    next(stream)
+    next(stream)
+    with pytest.raises(RuntimeError):
+        stream.throw(RuntimeError("consumer failed"))
+    assert calls == 1
 
 
 def test_existing_retry_state_is_used_and_reused() -> None:

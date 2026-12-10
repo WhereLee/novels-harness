@@ -140,7 +140,10 @@ class ToolCallBlock:
 
     def __post_init__(self) -> None:
         _require_str(self.id, "tool call id")
-        _require_str(self.name, "tool call name")
+        # DSH permits an empty assembled name; the tool runtime rejects it
+        # before execution. Keeping the block representable lets max-token
+        # assembly drop a truncated call instead of crashing.
+        _require_str(self.name, "tool call name", allow_empty=True)
         _require_str(self.arguments, "tool call arguments", allow_empty=True)
 
     def to_record(self) -> dict[str, Any]:

@@ -44,6 +44,30 @@ def test_chat_usage_reads_alternate_cache_fields() -> None:
     assert usage.reasoning_tokens == 4
 
 
+def test_missing_total_is_synthesized() -> None:
+    usage = normalize_responses_usage(
+        {
+            "input_tokens": 10,
+            "output_tokens": 5,
+            "input_tokens_details": {"cached_tokens": 3},
+        }
+    )
+    assert usage.total_tokens == 15
+
+
+def test_chat_cache_creation_is_not_double_counted() -> None:
+    usage = normalize_chat_usage(
+        {
+            "prompt_tokens": 10,
+            "completion_tokens": 5,
+            "cache_creation_input_tokens": 4,
+        }
+    )
+    assert usage.input_tokens == 10
+    assert usage.cache_write_tokens is None
+    assert usage.total_tokens == 15
+
+
 def test_inconsistent_total_is_omitted() -> None:
     usage = normalize_responses_usage(
         {

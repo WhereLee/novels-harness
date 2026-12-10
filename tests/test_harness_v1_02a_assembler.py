@@ -90,6 +90,16 @@ def test_max_tokens_drops_tool_calls_and_replay_entries() -> None:
     )
 
 
+def test_max_tokens_can_drop_a_nameless_truncated_tool_call() -> None:
+    assembler = BlockAssembler()
+    assembler.push(TextDelta(index=0, text="partial"))
+    assembler.push(
+        ToolCallDelta(index=1, id="call-1", name=None, arguments_delta="{")
+    )
+    assembler.push(FinishChunk(MaxTokens()))
+    assert assembler.blocks() == (TextBlock("partial"),)
+
+
 def test_interrupted_prefix_excludes_tool_calls_and_whitespace() -> None:
     assembler = BlockAssembler()
     assembler.push(TextDelta(index=0, text="可见"))

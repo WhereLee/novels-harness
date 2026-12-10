@@ -17,6 +17,11 @@ from bookfriend.harness.llm import (
 from bookfriend.harness.llm.adapters import OpenAIResponsesAdapter
 from bookfriend.harness.llm.cancel import CancelToken
 from bookfriend.harness.llm.config import LlmProviderConfig
+from bookfriend.harness.llm.transport import (
+    HttpRequest,
+    TransportError,
+    UrllibHttpTransport,
+)
 
 
 def sse(payload: dict) -> bytes:
@@ -173,6 +178,81 @@ def test_cancel_interrupts_a_blocked_stream() -> None:
         assert info.value.failure.code == "ABORTED"
         assert elapsed < 2.0
     finally:
+        server.close()
+
+
+class SlowHeaderServer:
+    def __init__(self) -> None:
+        self.release = threading.Event()
+        release = self.release
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *args: object) -> None:
+                return None
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("content-length", "0") or "0")
+                if length:
+                    self.rfile.read(length)
+                release.wait(5)
+                try:
+                    self.send_response(200)
+                    self.send_header("content-type", "text/event-stream")
+                    self.send_header("connection", "close")
+                    self.end_headers()
+                    self.wfile.write(b"data: [DONE]\n\n")
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    return
+                finally:
+                    self.close_connection = True
+
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.httpd.daemon_threads = True
+        self.thread = threading.Thread(
+            target=self.httpd.serve_forever,
+            daemon=True,
+        )
+        self.thread.start()
+
+    @property
+    def url(self) -> str:
+        host, port = self.httpd.server_address[:2]
+        return f"http://{host}:{port}/v1/responses"
+
+    def close(self) -> None:
+        self.release.set()
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.thread.join(timeout=2)
+
+
+def test_connect_phase_cancellation_returns_promptly() -> None:
+    server = SlowHeaderServer()
+    token = CancelToken()
+    timer = threading.Timer(0.1, token.cancel)
+    timer.daemon = True
+    timer.start()
+    try:
+        started = time.monotonic()
+        with pytest.raises(TransportError) as info:
+            UrllibHttpTransport().open(
+                HttpRequest(
+                    method="POST",
+                    url=server.url,
+                    headers={"content-type": "application/json"},
+                    body=b"{}",
+                    timeout_s=5.0,
+                ),
+                token,
+            )
+        elapsed = time.monotonic() - started
+        assert info.value.kind == "cancelled"
+        assert elapsed < 2.0
+    finally:
+        timer.cancel()
         server.close()
 
 

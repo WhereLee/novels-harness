@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import socket
+import threading
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -122,31 +123,84 @@ class UrllibHttpTransport:
             headers=dict(request.headers),
             method=request.method,
         )
-        try:
-            raw = urllib.request.urlopen(prepared, timeout=request.timeout_s)
-        except urllib.error.HTTPError as exc:
+        result: dict[str, object] = {}
+        completed = threading.Event()
+        abandoned = threading.Event()
+
+        def connect() -> None:
             try:
-                body = exc.read()
-            except OSError:
-                body = b""
-            headers = dict(exc.headers.items()) if exc.headers is not None else {}
-            return _StaticResponse(exc.code, headers, body)
-        except (TimeoutError, socket.timeout) as exc:
-            raise TransportError("HTTP request timed out", "timeout") from exc
-        except urllib.error.URLError as exc:
-            reason = getattr(exc, "reason", None)
-            if isinstance(reason, TimeoutError | socket.timeout):
-                raise TransportError("HTTP request timed out", "timeout") from exc
+                raw = urllib.request.urlopen(prepared, timeout=request.timeout_s)
+            except Exception as exc:
+                result["error"] = exc
+            else:
+                if abandoned.is_set():
+                    try:
+                        raw.close()
+                    except OSError:
+                        pass
+                else:
+                    result["raw"] = raw
+            finally:
+                completed.set()
+
+        worker = threading.Thread(
+            target=connect,
+            name="llm-connect",
+            daemon=True,
+        )
+        worker.start()
+        while not completed.wait(0.05):
             if cancel.cancelled:
-                raise TransportError("HTTP request was cancelled", "cancelled") from exc
-            raise TransportError(f"HTTP connection failed: {exc}", "network") from exc
-        except OSError as exc:
-            if cancel.cancelled:
-                raise TransportError("HTTP request was cancelled", "cancelled") from exc
-            raise TransportError(f"HTTP connection failed: {exc}", "network") from exc
+                abandoned.set()
+                raise TransportError(
+                    "HTTP request was cancelled",
+                    "cancelled",
+                )
+        if cancel.cancelled:
+            abandoned.set()
+            raw = result.get("raw")
+            if raw is not None:
+                try:
+                    raw.close()  # type: ignore[attr-defined]
+                except OSError:
+                    pass
+            raise TransportError("HTTP request was cancelled", "cancelled")
+        error = result.get("error")
+        if error is not None:
+            return self._open_error(error, cancel)
+        raw = result.get("raw")
+        if raw is None:
+            raise TransportError("HTTP connection returned no response", "network")
         if request.read_timeout_s is not None:
             _set_read_timeout(raw, request.read_timeout_s)
         return _UrllibResponse(raw, cancel)
+
+    def _open_error(
+        self,
+        error: object,
+        cancel: CancelToken,
+    ) -> HttpResponse:
+        if isinstance(error, urllib.error.HTTPError):
+            try:
+                body = error.read()
+            except OSError:
+                body = b""
+            headers = dict(error.headers.items()) if error.headers is not None else {}
+            return _StaticResponse(error.code, headers, body)
+        if isinstance(error, TimeoutError | socket.timeout):
+            raise TransportError("HTTP request timed out", "timeout") from error
+        if isinstance(error, urllib.error.URLError):
+            reason = getattr(error, "reason", None)
+            if isinstance(reason, TimeoutError | socket.timeout):
+                raise TransportError("HTTP request timed out", "timeout") from error
+            if cancel.cancelled:
+                raise TransportError("HTTP request was cancelled", "cancelled") from error
+            raise TransportError(f"HTTP connection failed: {error}", "network") from error
+        if isinstance(error, OSError):
+            if cancel.cancelled:
+                raise TransportError("HTTP request was cancelled", "cancelled") from error
+            raise TransportError(f"HTTP connection failed: {error}", "network") from error
+        raise TransportError(f"HTTP connection failed: {error}", "network") from error
 
 
 def _set_read_timeout(raw: object, timeout_s: float) -> None:

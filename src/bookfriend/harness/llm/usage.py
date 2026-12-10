@@ -46,7 +46,9 @@ def _normalized(
             MALFORMED_RESPONSE,
         )
     known = input_uncached + cached + (cache_write or 0) + output
-    if total is not None and total < known:
+    if total is None:
+        total = prompt_total + (cache_write or 0) + output
+    elif total < known:
         total = None
     return TokenUsage(
         input_tokens=input_uncached,
@@ -105,9 +107,6 @@ def normalize_chat_usage(raw: Any) -> TokenUsage:
     reasoning = _optional_count(details.get("reasoning_tokens"), "reasoning_tokens")
     if reasoning is None:
         reasoning = _optional_count(raw.get("reasoning_tokens"), "reasoning_tokens")
-    cache_write = _optional_count(
-        raw.get("cache_creation_input_tokens"), "cache_creation_input_tokens"
-    )
     total = _optional_count(raw.get("total_tokens"), "total_tokens")
     return _normalized(
         prompt_total=prompt_total,
@@ -115,7 +114,6 @@ def normalize_chat_usage(raw: Any) -> TokenUsage:
         output=output,
         reasoning=reasoning,
         total=total,
-        cache_write=cache_write,
     )
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from enum import Enum
 from typing import Callable
 
@@ -170,12 +171,21 @@ class IdleWatchdog:
             self._thread.join(timeout=1.0)
 
     def _run(self) -> None:
+        last_activity = time.monotonic()
         while not self._stop.is_set():
-            self._activity.clear()
             if self._activity.wait(self.timeout_s):
+                self._activity.clear()
+                last_activity = time.monotonic()
                 continue
             if self._stop.is_set():
                 return
+            # A pulse may have landed between wait() returning and this check.
+            if self._activity.is_set():
+                self._activity.clear()
+                last_activity = time.monotonic()
+                continue
+            if time.monotonic() - last_activity < self.timeout_s:
+                continue
             self._timed_out = True
             self.token.cancel(CancelReason.IDLE_TIMEOUT)
             return

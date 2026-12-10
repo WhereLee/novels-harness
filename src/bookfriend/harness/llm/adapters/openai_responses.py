@@ -13,6 +13,7 @@ from ..errors import (
     CONTENT_REFUSED,
     EMPTY_RESPONSE,
     INVALID_REQUEST,
+    INVALID_RESPONSE,
     MALFORMED_RESPONSE,
     MISSING_CREDENTIAL,
     STREAM_CLOSED,
@@ -321,6 +322,15 @@ class OpenAIResponsesAdapter(LlmAdapter):
                 return
             payload = ensure_object(sse_json(event))
             kind = payload.get("type")
+            if (
+                event.event is not None
+                and isinstance(kind, str)
+                and event.event != kind
+            ):
+                raise LlmError.create(
+                    "Responses SSE event type does not match its payload",
+                    MALFORMED_RESPONSE,
+                )
             if kind == "error":
                 raise provider_error(payload)
             if kind == "response.output_item.added":
@@ -562,7 +572,7 @@ class OpenAIResponsesAdapter(LlmAdapter):
                 )
         raise LlmError.create(
             "Responses completed without a supported finish reason",
-            MALFORMED_RESPONSE,
+            INVALID_RESPONSE,
         )
 
 
