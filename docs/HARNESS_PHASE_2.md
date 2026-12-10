@@ -1,8 +1,7 @@
 # Harness Phase 2：AgentLoop、ToolRegistry、LLM seam
 
 > Phase 2 把 Phase 1 的 session/event 内核接到一个可运行的 turn/step loop 上。
-> shadow write、projection API 和前端 runtime 的进展见 [HARNESS_PHASE_3](HARNESS_PHASE_3.md)；
-> 写路径仍然由旧 `/api/sessions/{id}/messages` 承担。
+> 仍然是**离线核心**：没有接现有 `/api/sessions/{id}/messages`，也没有 shadow write。
 
 ## 已实现
 
@@ -87,7 +86,7 @@ data/books/<book>/sessions/<session>.harness.jsonl
 
 - 没有把 `BookTools` 的 timeout/approval/parallel batch 接进来；
 - 没有把 AgentLoop 接到 FastAPI/SSE/前端；
-- 没有自动触发 shadow diff（目前可通过 `/harness`、`/projections` 或 CLI 手动查看）；
+- 没有自动触发 shadow diff（目前可通过 `/harness` 或 CLI 手动查看）；
 - 没有真正的 system-prompt sections/admission（Phase 2 只用单段 system prompt）。
 
 下一步（Phase 2 收尾）：

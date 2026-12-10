@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from .events import SessionEvent, event_message
+from .events import SessionEvent, derive_messages
 from .session import Session, SessionHeader
 
 
@@ -22,54 +22,6 @@ class Projection(Protocol):
     def apply(self, state: Any, event: SessionEvent) -> Any: ...
 
     def view(self, state: Any) -> Any: ...
-
-
-_PRESENTATION_KEYS = (
-    "ask",
-    "process",
-    "reasoning",
-    "elapsed_ms",
-    "timings",
-    "protocol",
-    "observed_spans",
-    "interrupted",
-    "error",
-    "corpus_fingerprint",
-    "tool_trace",
-    "stale_corpus",
-)
-
-
-def _presentation_message(event: SessionEvent) -> dict[str, Any] | None:
-    """A transcript message with the metadata a reader needs.
-
-    ``derive_messages`` stays the small model-facing view. This projection is
-    deliberately richer: it carries citations, process, reasoning and timing so
-    the UI never has to reconstruct them from a second API.
-    """
-
-    message = event_message(event)
-    if message is None:
-        return None
-    message = dict(message)
-    message["id"] = f"m{event.seq}"
-    message["seq"] = event.seq
-    if event.type == "assistant/message":
-        for key in _PRESENTATION_KEYS:
-            if key in event.data:
-                message[key] = event.data[key]
-        if event.data.get("interrupted"):
-            message["status"] = "interrupted"
-    return message
-
-
-def _turn_status(reason: dict[str, Any], previous: str) -> str:
-    kind = str(reason.get("kind", "completed"))
-    if kind == "completed":
-        return "ok" if previous in ("", "running") else previous
-    if kind == "aborted":
-        return "cancelled"
-    return kind
 
 
 @dataclass(frozen=True)
@@ -92,13 +44,8 @@ class TranscriptProjection:
         return {"surface": surface}
 
     def view(self, state: dict[str, Any]) -> dict[str, Any]:
-        messages: list[dict[str, Any]] = []
-        for item in state.get("surface", []):
-            event = SessionEvent.from_record(item)
-            message = _presentation_message(event)
-            if message is not None:
-                messages.append(message)
-        return {"messages": messages}
+        events = [SessionEvent.from_record(item) for item in state.get("surface", [])]
+        return {"messages": derive_messages(events)}
 
 
 @dataclass(frozen=True)
@@ -115,9 +62,6 @@ class SessionListProjection:
             "message_count": 0,
             "answered_count": 0,
             "active_turn_id": "",
-            "active_question": "",
-            "active_started_at": 0,
-            "pending_ask": None,
             "status": "idle",
             "updated_at": header.created_at,
         }
@@ -127,9 +71,6 @@ class SessionListProjection:
         next_state["updated_at"] = event.time
         if event.type == "turn/start":
             next_state["active_turn_id"] = str(event.data.get("turn_id", ""))
-            next_state["active_question"] = str(event.data.get("question", ""))
-            next_state["active_started_at"] = event.time
-            next_state["pending_ask"] = None
             next_state["status"] = "running"
         elif event.type == "user/message":
             if str(next_state.get("title") or "") in ("", "新对话"):
@@ -140,16 +81,10 @@ class SessionListProjection:
         elif event.type == "assistant/message":
             next_state["answered_count"] = int(next_state.get("answered_count", 0)) + 1
             next_state["message_count"] = int(next_state.get("message_count", 0)) + 1
-            next_state["pending_ask"] = event.data.get("ask") or None
         elif event.type == "turn/end":
             next_state["active_turn_id"] = ""
-            next_state["active_question"] = ""
-            next_state["active_started_at"] = 0
             reason = event.data.get("reason") or {}
-            next_state["status"] = _turn_status(
-                reason,
-                str(next_state.get("status") or ""),
-            )
+            next_state["status"] = str(reason.get("kind", "completed"))
         return next_state
 
     def view(self, state: dict[str, Any]) -> dict[str, Any]:
@@ -210,8 +145,6 @@ def _fold_turn(
             "status_text": "在翻书",
             "text": "",
             "reasoning": "",
-            "process": [],
-            "elapsed_ms": 0,
             "last_event_seq": event.seq,
             "started_at": event.time,
         }
@@ -222,61 +155,17 @@ def _fold_turn(
     if event.type == "user/message":
         if not next_state.get("question"):
             next_state["question"] = str(event.data.get("content", ""))
-    elif event.type == "assistant/attempt":
-        if "text" in event.data:
-            next_state["text"] = str(event.data["text"])
-        if "reasoning" in event.data:
-            next_state["reasoning"] = str(event.data["reasoning"])
-        if "process" in event.data:
-            next_state["process"] = event.data["process"]
-        if "status_text" in event.data:
-            next_state["status_text"] = str(event.data["status_text"])
-        if "elapsed_ms" in event.data:
-            next_state["elapsed_ms"] = int(event.data["elapsed_ms"])
-        if "last_event_seq" in event.data:
-            next_state["last_event_seq"] = int(event.data["last_event_seq"])
     elif event.type == "assistant/message":
         next_state["text"] = str(event.data.get("content", ""))
         next_state["status"] = str(event.data.get("status", "ok"))
-        if event.data.get("interrupted"):
-            next_state["status"] = "interrupted"
-        for key in ("reasoning", "process", "elapsed_ms"):
-            if key in event.data:
-                next_state[key] = event.data[key]
+        if "reasoning" in event.data:
+            next_state["reasoning"] = str(event.data["reasoning"])
     elif event.type == "turn/end":
         reason = event.data.get("reason") or {}
-        next_state["status"] = _turn_status(
-            reason,
-            str(next_state.get("status") or ""),
-        )
+        next_state["status"] = str(reason.get("kind", "completed"))
         if clear_on_end:
             return None
     return next_state
-
-
-@dataclass(frozen=True)
-class PendingAskProjection:
-    """The clarifying question that is currently waiting for the reader."""
-
-    key: str = "pendingAsk"
-
-    def init(self, header: SessionHeader) -> dict[str, Any] | None:
-        return None
-
-    def apply(
-        self,
-        state: dict[str, Any] | None,
-        event: SessionEvent,
-    ) -> dict[str, Any] | None:
-        if event.type == "turn/start":
-            return None
-        if event.type == "assistant/message":
-            ask = event.data.get("ask")
-            return dict(ask) if isinstance(ask, dict) else None
-        return state
-
-    def view(self, state: dict[str, Any] | None) -> dict[str, Any] | None:
-        return None if state is None else dict(state)
 
 
 class ProjectionRegistry:
@@ -314,7 +203,6 @@ def default_registry() -> ProjectionRegistry:
             SessionListProjection(),
             ActiveTurnProjection(),
             LatestTurnProjection(),
-            PendingAskProjection(),
         ]
     )
 
@@ -322,7 +210,6 @@ def default_registry() -> ProjectionRegistry:
 __all__ = [
     "ActiveTurnProjection",
     "LatestTurnProjection",
-    "PendingAskProjection",
     "Projection",
     "ProjectionRegistry",
     "SessionListProjection",

@@ -2,15 +2,11 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import {
-  createSession,
-  deleteSession,
-  getBook,
-  getSessionProjections,
-  listHarnessSessions,
-} from "../../api";
-import type { Citation, HarnessSessionRow } from "../../types";
+import { createSession, deleteSession, getBook, getSession, listSessions } from "../../api";
+import type { DonePayload } from "../../types";
+import type { ChatMessage, Citation, SessionMeta } from "../../types";
 import { formatElapsed, formatRelative } from "../../lib/format";
+import { errorText } from "../../lib/errors";
 import { ArrowLeftIcon, MenuIcon, CloseIcon, PlusIcon } from "../../ui/icons";
 import { Modal } from "../../ui/Modal";
 import { CitationDrawer } from "../citations/CitationDrawer";
@@ -18,8 +14,31 @@ import { SessionSidebar } from "../sessions/SessionSidebar";
 import { Composer } from "./Composer";
 import { MessageRow } from "./MessageRow";
 import { RichText } from "./RichText";
-import { starterPrompts } from "./messages";
-import { useSessionRuntime } from "../../runtime/useSessionRuntime";
+import { starterPrompts, turnsToMessages } from "./messages";
+import { useTurnStream, type TerminalSnapshot } from "./useTurnStream";
+
+function newId(prefix: string): string {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random()
+    .toString(36)
+    .slice(2, 7)}`;
+}
+
+function assistantFromDone(payload: DonePayload): ChatMessage {
+  return {
+    id: newId("a"),
+    role: "assistant",
+    content: payload.answer || "（这次没有返回内容）",
+    citations: payload.citations,
+    observedSpans: payload.observed_spans,
+    status: payload.status,
+    process: payload.process,
+    reasoning: payload.reasoning,
+    elapsedMs: payload.elapsed_ms,
+    timings: payload.timings,
+    protocol: payload.protocol,
+    turnId: payload.turn_id,
+  };
+}
 
 export function BookPage() {
   const { bookId = "", sessionId } = useParams();
@@ -31,14 +50,20 @@ export function BookPage() {
   const creatingRef = useRef(false);
   const sendingRef = useRef(false);
 
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [citations, setCitations] = useState<Citation[]>([]);
   const [citationsOpen, setCitationsOpen] = useState(false);
   const [deletingId, setDeletingId] = useState("");
-  const [pendingDelete, setPendingDelete] =
-    useState<HarnessSessionRow | null>(null);
-  const [pageError, setPageError] = useState("");
+  const [pendingDelete, setPendingDelete] = useState<SessionMeta | null>(null);
+  const [ask, setAsk] = useState<{
+    question: string;
+    options?: string[];
+  } | null>(null);
+  const [stoppedQuestion, setStoppedQuestion] = useState("");
+  const [retryQuestion, setRetryQuestion] = useState("");
+  const [errorBanner, setErrorBanner] = useState("");
 
   const bookQuery = useQuery({
     queryKey: ["book", bookId],
@@ -48,13 +73,13 @@ export function BookPage() {
 
   const sessionsQuery = useQuery({
     queryKey: ["sessions", bookId],
-    queryFn: () => listHarnessSessions(bookId),
+    queryFn: () => listSessions(bookId),
     enabled: Boolean(bookId),
   });
 
   const sessionQuery = useQuery({
     queryKey: ["session", sessionId],
-    queryFn: () => getSessionProjections(sessionId!),
+    queryFn: () => getSession(sessionId!),
     enabled: Boolean(sessionId) && sessionId !== deletingId,
   });
 
@@ -67,7 +92,7 @@ export function BookPage() {
     },
     onError: (error) => {
       creatingRef.current = false;
-      setPageError(
+      setErrorBanner(
         error instanceof Error ? error.message : "新对话创建失败。",
       );
     },
@@ -82,7 +107,7 @@ export function BookPage() {
     },
     onSuccess: (_result, id) => {
       setPendingDelete(null);
-      queryClient.setQueryData<HarnessSessionRow[]>(
+      queryClient.setQueryData<SessionMeta[]>(
         ["sessions", bookId],
         (current) => current?.filter((session) => session.id !== id),
       );
@@ -96,13 +121,13 @@ export function BookPage() {
     },
     onError: (error) => {
       setPendingDelete(null);
-      setPageError(
+      setErrorBanner(
         error instanceof Error ? error.message : "删除会话失败。",
       );
     },
   });
 
-  const deleteOneSession = (session: HarnessSessionRow) => {
+  const deleteOneSession = (session: SessionMeta) => {
     setPendingDelete(session);
   };
 
@@ -115,8 +140,56 @@ export function BookPage() {
     void queryClient.invalidateQueries({ queryKey: ["sessions", bookId] });
   };
 
-  const onSettled = () => {
+  const onSettled = (snapshot: TerminalSnapshot) => {
     setDraft("");
+    setAsk(null);
+    setErrorBanner("");
+    if (snapshot.kind === "done" && snapshot.done) {
+      const payload = snapshot.done;
+      if (payload.ask && !payload.answer) {
+        setAsk(payload.ask);
+      } else {
+        setMessages((current) => [...current, assistantFromDone(payload)]);
+        setAsk(payload.ask ?? null);
+      }
+      setStoppedQuestion("");
+      setRetryQuestion("");
+    } else if (snapshot.kind === "cancelled") {
+      const combined = snapshot.text.trim();
+      setMessages((current) => [
+        ...current,
+        {
+          id: newId("a"),
+          role: "assistant",
+          content: combined
+            ? `${combined}\n\n（已停止，未完成）`
+            : "（已停止）",
+          status: "cancelled",
+        },
+      ]);
+      setStoppedQuestion(snapshot.question);
+      setRetryQuestion("");
+    } else {
+      const combined = snapshot.text.trim();
+      setMessages((current) => [
+        ...current,
+        {
+          id: newId("a"),
+          role: "assistant",
+          content: combined || "（这次没有答完）",
+          status: "error",
+          errorDetail: snapshot.error?.detail || snapshot.message || "",
+        },
+      ]);
+      setErrorBanner(
+        errorText(
+          snapshot.error,
+          snapshot.message || "这次请求失败了，可以重试。",
+        ),
+      );
+      setRetryQuestion(snapshot.question);
+      setStoppedQuestion("");
+    }
     refreshSessions();
     if (sessionId) {
       void queryClient.invalidateQueries({
@@ -125,15 +198,14 @@ export function BookPage() {
     }
   };
 
-  const runtime = useSessionRuntime({ onSettled });
-  const hydrateSession = runtime.hydrate;
-  const attachTurnRef = useRef(runtime.attach);
-  const detachTurnRef = useRef(runtime.detach);
+  const turn = useTurnStream({ onSettled });
+  const attachTurnRef = useRef(turn.attach);
+  const detachTurnRef = useRef(turn.detach);
 
   useEffect(() => {
-    attachTurnRef.current = runtime.attach;
-    detachTurnRef.current = runtime.detach;
-  }, [runtime.attach, runtime.detach]);
+    attachTurnRef.current = turn.attach;
+    detachTurnRef.current = turn.detach;
+  }, [turn.attach, turn.detach]);
 
   useEffect(() => {
     attachedTurnRef.current = "";
@@ -155,7 +227,7 @@ export function BookPage() {
       });
       return;
     }
-    if (!creatingRef.current && !pageError) {
+    if (!creatingRef.current && !errorBanner) {
       creatingRef.current = true;
       startNewSession();
     }
@@ -164,32 +236,75 @@ export function BookPage() {
     sessionsQuery.data,
     bookId,
     navigate,
-    pageError,
+    errorBanner,
     startNewSession,
   ]);
 
+  /* eslint-disable react-hooks/set-state-in-effect --
+     Sync a fetched server transcript into the local optimistic transcript. */
   useEffect(() => {
     if (!sessionQuery.data) return;
-    hydrateSession(sessionQuery.data);
-    const active = sessionQuery.data.projections.activeTurn;
-    if (
-      active &&
-      active.status === "running" &&
-      sessionId &&
-      attachedTurnRef.current !== active.turn_id
-    ) {
-      attachedTurnRef.current = active.turn_id;
-      void attachTurnRef.current(sessionId, active.turn_id, active.question, {
-        text: active.text,
-        elapsedMs: active.elapsed_ms,
-        status: active.status_text,
-        startedAt: active.started_at,
-        lastEventId: active.last_event_seq,
+    const turns = sessionQuery.data.turns ?? [];
+    const active = sessionQuery.data.active_turn;
+    const base = turnsToMessages(turns);
+    if (active) {
+      base.push({
+        id: `u-active-${active.turn_id}`,
+        role: "user",
+        content: active.question,
       });
-    } else if (!active || active.status !== "running") {
+      if (active.status !== "running") {
+        const partial = active.text.trim();
+        base.push({
+          id: `a-active-${active.turn_id}`,
+          role: "assistant",
+          content: partial || "（这一轮在服务重启时中断）",
+          status: "interrupted",
+          errorDetail: "上一轮在服务重启时中断",
+          process: active.process,
+          reasoning: active.reasoning,
+          elapsedMs: active.elapsed_ms,
+          turnId: active.turn_id,
+        });
+      }
+    }
+    setMessages(base);
+    const last = turns[turns.length - 1];
+    setStoppedQuestion(last?.status === "cancelled" ? last.question : "");
+    setRetryQuestion(
+      active && active.status !== "running"
+        ? active.question
+        : last?.status === "error" || last?.status === "interrupted"
+          ? last.question
+          : "",
+    );
+    setAsk(sessionQuery.data.pending_ask ?? null);
+    setErrorBanner(
+      active && active.status !== "running"
+        ? "上一轮在服务重启时中断，可以重试。"
+        : last?.status === "interrupted"
+          ? "上一轮在服务重启时中断，可以重试。"
+          : "",
+    );
+    if (active && active.status === "running") {
+      if (
+        sessionId &&
+        attachedTurnRef.current !== active.turn_id
+      ) {
+        attachedTurnRef.current = active.turn_id;
+        void attachTurnRef.current(sessionId, active.turn_id, active.question, {
+          text: active.text,
+          elapsedMs: active.elapsed_ms,
+          status: active.status_text,
+          startedAt: active.started_at,
+          lastEventId: active.last_event_seq,
+        });
+      }
+    } else {
       attachedTurnRef.current = "";
     }
-  }, [sessionQuery.data, sessionId, hydrateSession]);
+  }, [sessionQuery.data, sessionId]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   const scrollToBottom = (smooth = true) => {
     const element = scrollRef.current;
@@ -204,31 +319,45 @@ export function BookPage() {
     scrollToBottom(false);
   }, [sessionId]);
 
-  const activeText = runtime.state.active?.text ?? "";
-  const transcript = runtime.state.transcript;
-
   useEffect(() => {
-    if (runtime.streaming || transcript.length > 0 || activeText) {
+    if (
+      turn.state.streaming ||
+      messages.length > 0 ||
+      turn.state.text
+    ) {
       scrollToBottom(true);
     }
-  }, [transcript.length, runtime.streaming, activeText]);
+  }, [
+    messages.length,
+    turn.state.streaming,
+    turn.state.text,
+  ]);
 
-  const run = (text: string) => {
+  const run = (text: string, appendUser: boolean) => {
     const clean = text.trim();
-    if (!clean || !sessionId || runtime.streaming || sendingRef.current) {
+    if (!clean || !sessionId || turn.state.streaming || sendingRef.current) {
       return;
     }
     sendingRef.current = true;
     setDraft("");
-    setPageError("");
-    void runtime.start(sessionId, clean).finally(() => {
+    setAsk(null);
+    setErrorBanner("");
+    setStoppedQuestion("");
+    setRetryQuestion("");
+    if (appendUser) {
+      setMessages((current) => [
+        ...current,
+        { id: newId("u"), role: "user", content: clean },
+      ]);
+    }
+    void turn.start(sessionId, clean).finally(() => {
       sendingRef.current = false;
     });
   };
 
-  const send = () => run(draft);
+  const send = () => run(draft, true);
 
-  const selectSession = (session: HarnessSessionRow) => {
+  const selectSession = (session: SessionMeta) => {
     setSidebarOpen(false);
     if (session.id === sessionId) return;
     navigate(`/books/${bookId}/sessions/${session.id}`);
@@ -245,11 +374,6 @@ export function BookPage() {
   const angles = bookQuery.data?.profile?.angles;
   const prompts = useMemo(() => starterPrompts(angles ?? []), [angles]);
   const activeSession = sessions.find((session) => session.id === sessionId);
-  const banner = pageError || runtime.state.errorBanner;
-  const ask = runtime.state.pendingAsk;
-  const stoppedQuestion = runtime.state.stoppedQuestion;
-  const retryQuestion = runtime.state.retryQuestion;
-  const active = runtime.state.active;
 
   if (bookQuery.isError || sessionsQuery.isError) {
     return (
@@ -353,9 +477,9 @@ export function BookPage() {
         <main className="chat-pane">
           <div className="chat-scroll" ref={scrollRef}>
             <div className="chat-inner">
-              {transcript.length === 0 &&
-              !runtime.streaming &&
-              !activeText ? (
+              {messages.length === 0 &&
+              !turn.state.streaming &&
+              !turn.state.text ? (
                 <section className="empty-chat">
                   <div>
                     <p className="library-kicker">开始聊</p>
@@ -387,9 +511,9 @@ export function BookPage() {
                       </button>
                     ))}
                   </div>
-                  {banner && (
+                  {errorBanner && (
                     <div className="error-banner">
-                      <span>{banner}</span>
+                      <span>{errorBanner}</span>
                       <button className="ghost-button" onClick={newSession}>
                         重试
                       </button>
@@ -398,7 +522,7 @@ export function BookPage() {
                 </section>
               ) : (
                 <div className="message-list">
-                  {transcript.map((message) => (
+                  {messages.map((message) => (
                     <MessageRow
                       key={message.id}
                       message={message}
@@ -411,31 +535,19 @@ export function BookPage() {
                     />
                   ))}
 
-                  {active && (
-                    <MessageRow
-                      key={`u-${active.turnId}`}
-                      message={{
-                        id: `u-${active.turnId}`,
-                        role: "user",
-                        content: active.question,
-                      }}
-                      onCitations={() => undefined}
-                    />
-                  )}
-
-                  {runtime.streaming && active && (
+                  {turn.state.streaming && (
                     <article className="message-assistant">
                       <div className="assistant-mark" aria-hidden="true">
                         书
                       </div>
                       <div className="assistant-content">
-                        {active.text && <RichText text={active.text} />}
+                        {turn.state.text && <RichText text={turn.state.text} />}
                         <div className="status-line" aria-live="polite">
                           <span className="status-dot" />
-                          {active.statusText || "在翻书"}
-                          {formatElapsed(active.elapsedMs) ? (
+                          {turn.state.status || "在翻书"}
+                          {formatElapsed(turn.state.elapsed) ? (
                             <span className="status-elapsed">
-                              · {formatElapsed(active.elapsedMs)}
+                              · {formatElapsed(turn.state.elapsed)}
                             </span>
                           ) : null}
                         </div>
@@ -443,7 +555,7 @@ export function BookPage() {
                     </article>
                   )}
 
-                  {ask && !runtime.streaming && (
+                  {ask && !turn.state.streaming && (
                     <div className="ask-card">
                       <p className="ask-label">想先确认一下</p>
                       <p className="ask-question">{ask.question}</p>
@@ -453,7 +565,7 @@ export function BookPage() {
                             <button
                               key={option}
                               className="ghost-button"
-                              onClick={() => run(option)}
+                              onClick={() => run(option, true)}
                             >
                               {option}
                             </button>
@@ -463,25 +575,25 @@ export function BookPage() {
                     </div>
                   )}
 
-                  {stoppedQuestion && !runtime.streaming && (
+                  {stoppedQuestion && !turn.state.streaming && (
                     <div className="stopped-banner">
                       <span>这轮停在这里，要继续吗？</span>
                       <button
                         className="ghost-button"
-                        onClick={() => run(stoppedQuestion)}
+                        onClick={() => run(stoppedQuestion, false)}
                       >
                         继续
                       </button>
                     </div>
                   )}
 
-                  {banner && !runtime.streaming && (
+                  {errorBanner && !turn.state.streaming && (
                     <div className="error-banner">
-                      <span>{banner}</span>
+                      <span>{errorBanner}</span>
                       {retryQuestion && (
                         <button
                           className="ghost-button"
-                          onClick={() => run(retryQuestion)}
+                          onClick={() => run(retryQuestion, false)}
                         >
                           重试
                         </button>
@@ -497,9 +609,9 @@ export function BookPage() {
             value={draft}
             onChange={setDraft}
             onSend={send}
-            onStop={() => void runtime.stop()}
-            streaming={runtime.streaming}
-            cancelling={runtime.state.cancelling}
+            onStop={() => void turn.stop()}
+            streaming={turn.state.streaming}
+            cancelling={turn.state.cancelling}
             disabled={!sessionId}
           />
         </main>

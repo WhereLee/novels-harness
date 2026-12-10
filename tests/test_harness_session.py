@@ -39,66 +39,21 @@ def test_append_derive_and_projection() -> None:
     )
     session.append_surface(
         "assistant/message",
-        {
-            "content": "像洪七公。",
-            "status": "ok",
-            "citations": [{"chapter": 1, "line": 2, "text": "原文"}],
-            "ask": {"question": "还聊谁？"},
-            "process": [{"id": "p1", "status": "done"}],
-        },
+        {"content": "像洪七公。", "status": "ok"},
     )
     session.append("turn/end", {"turn": 0, "reason": {"kind": "completed"}})
 
     assert derive_messages(session.events) == [
         {"role": "user", "content": "郭靖最像谁？", "source": {"kind": "user"}},
-        {
-            "role": "assistant",
-            "content": "像洪七公。",
-            "status": "ok",
-            "citations": [{"chapter": 1, "line": 2, "text": "原文"}],
-        },
+        {"role": "assistant", "content": "像洪七公。", "status": "ok"},
     ]
 
     projections = default_registry().snapshot(session)
-    answer = projections["transcript"]["messages"][-1]
-    assert answer["content"] == "像洪七公。"
-    assert answer["citations"] == [{"chapter": 1, "line": 2, "text": "原文"}]
-    assert answer["process"] == [{"id": "p1", "status": "done"}]
+    assert projections["transcript"]["messages"][-1]["content"] == "像洪七公。"
     assert projections["sessionList"]["title"] == "郭靖最像谁？"
     assert projections["sessionList"]["answered_count"] == 1
     assert projections["activeTurn"] is None
-    assert projections["latestTurn"]["status"] == "ok"
-    assert projections["pendingAsk"] == {"question": "还聊谁？"}
-
-
-def test_active_turn_folds_attempts_and_cancel_reason() -> None:
-    session = make_session()
-    session.append("turn/start", {"turn": 0, "turn_id": "t1", "question": "q"})
-    session.append(
-        "assistant/attempt",
-        {
-            "text": "写到一半",
-            "reasoning": "想一下",
-            "process": [{"id": "p", "status": "running"}],
-            "status_text": "在翻书",
-            "elapsed_ms": 1200,
-        },
-    )
-    projections = default_registry().snapshot(session)
-    assert projections["activeTurn"]["text"] == "写到一半"
-    assert projections["activeTurn"]["process"][0]["status"] == "running"
-
-    session.append_surface(
-        "assistant/message",
-        {"content": "写到一半", "status": "cancelled", "interrupted": True},
-    )
-    session.append("turn/end", {"turn": 0, "reason": {"kind": "aborted"}})
-    projections = default_registry().snapshot(session)
-    assert projections["activeTurn"] is None
-    assert projections["latestTurn"]["status"] == "cancelled"
-    assert projections["sessionList"]["status"] == "cancelled"
-    assert projections["sessionList"]["active_turn_id"] == ""
-    assert projections["pendingAsk"] is None
+    assert projections["latestTurn"]["status"] == "completed"
 
 
 def test_append_requires_surface_op() -> None:
@@ -219,40 +174,3 @@ def test_legacy_import_preserves_final_turn_and_open_turn(tmp_path: Path) -> Non
     assert session.header.book_id == "b1"
     restored = load_session(destination)
     assert restored.seq == session.seq
-
-
-def test_import_legacy_turns_without_turn_ids(tmp_path: Path) -> None:
-    legacy = tmp_path / "old.jsonl"
-    records = [
-        {
-            "type": "turn",
-            "question": "q1",
-            "answer": "a1",
-            "status": "ok",
-            "ts": "2026-12-09T10:00:00+00:00",
-        },
-        {
-            "type": "turn",
-            "question": "q2",
-            "answer": "a2",
-            "status": "ok",
-            "ts": "2026-12-09T10:01:00+00:00",
-        },
-    ]
-    legacy.write_text(
-        "\n".join(json.dumps(item, ensure_ascii=False) for item in records) + "\n",
-        encoding="utf-8",
-    )
-    session = import_legacy_session(
-        legacy,
-        tmp_path / "new.jsonl",
-        session_id="old",
-    )
-    messages = derive_messages(session.events)
-    assert [item["content"] for item in messages] == ["q1", "a1", "q2", "a2"]
-    turn_ids = [
-        event.data["turn_id"]
-        for event in session.events
-        if event.type == "turn/start"
-    ]
-    assert turn_ids == ["legacy-0", "legacy-1"]

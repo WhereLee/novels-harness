@@ -185,7 +185,7 @@ def execute(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
 
 **优先级**：P0。
 
-### GAP-04 读模型：projection 已落地，旧 payload/SSE 仍在迁移
+### GAP-04 读模型：hand-built payload + React state vs projection
 
 **DSH 事实**：ProjectionDefinition 是纯 fold；框架驱动每个 commit event；client 读 wire view。
 
@@ -202,9 +202,9 @@ export interface ProjectionDefinition<K extends string, S> {
 }
 ```
 
-**当前事实**：旧 `GET /api/sessions/{id}` 仍在手拼 payload；新 `GET /api/sessions/{id}/projections` 已走 `default_registry()`，并支持旧会话回填。
+**当前事实**：`GET /api/sessions/{id}` 从 `SessionMeta` + `turns()` 手拼 messages/turns/active_turn/pending_ask。
 
-**Evidence** `src/bookfriend/server.py:1977-2012`
+**Evidence** `src/bookfriend/server.py:1874-1909`
 
 ```python
 @app.get("/api/sessions/{session_id}")
@@ -220,37 +220,21 @@ def get_session(session_id: str) -> dict[str, Any]:
     }
 ```
 
-**Evidence** `src/bookfriend/server.py:2037-2045`
+**当前事实**：前端把 transcript 复制到本地 `messages`；active turn 再 push；onSettled 再 append。
 
-```python
-@app.get("/api/sessions/{session_id}/projections")
-def get_session_projections(session_id: str) -> dict[str, Any]:
-    ...
-    path = _ensure_harness_session(record, meta, manager)
-    session = load_session_readonly(path)
-    return _harness_view(record, meta, session)
+**Evidence** `web-next/src/features/chat/BookPage.tsx:243-306`
+
+```tsx
+const base = turnsToMessages(turns);
+if (active) { base.push({ ... }); ... }
+setMessages(base);
+...
+if (active && active.status === "running") {
+  void attachTurnRef.current(...)
+}
 ```
 
-**当前事实**：新前端已不再把 transcript 复制进 `messages`；`sessionStore` 从 projection 水合，SSE 只更新 active turn。
-
-**Evidence** `web-next/src/runtime/sessionStore.ts:202-240`
-
-```ts
-export function sessionReducer(state, action) {
-  switch (action.type) {
-    case "hydrate": {
-      const view = action.view;
-      ...
-      return {
-        ...state,
-        transcript: projectionToTranscript(projections.transcript.messages),
-        active: activeFromProjection(projections.activeTurn),
-        pendingAsk: projections.pendingAsk ?? null,
-      };
-    }
-```
-
-**差距**：读侧已经切到 projection，但写路径仍是旧 `TurnRuntime`，SSE 仍是旧 `status/delta/process/done` 帧；旧 `/api/sessions/{id}` 只是迁移期兼容层，尚未删除。还没有 projection cache/增量 patch/状态版本。
+**差距**：同一状态有 4 个副本；API 每加字段都要改 server + types + components；刷新/多标签/重试靠 effect/ref 补；无法做 projection cache/增量 patch/状态版本。
 
 **优先级**：P0。
 
@@ -480,7 +464,7 @@ import { WebController } from './web/controller.ts'
 
 **当前事实**：FastAPI handler 直接访问 `_session_or_404`、`SessionStore`、`_turn_runtimes`、`_active_turn`；每个 endpoint 都知道内部结构。
 
-**Evidence** `src/bookfriend/server.py:2476-2560`
+**Evidence** `src/bookfriend/server.py:2320-2396`
 
 ```python
 @app.post("/api/sessions/{session_id}/messages")

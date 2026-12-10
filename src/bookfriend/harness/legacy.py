@@ -20,7 +20,7 @@ from typing import Any
 
 from .events import json_value, now_ms
 from .session import SessionHeader
-from .store import JsonlSessionStore, load_session
+from .store import JsonlSessionStore
 
 
 def _timestamp(value: Any, default: int) -> int:
@@ -89,24 +89,9 @@ def import_legacy_session(
     snapshots: dict[str, dict[str, Any]] = {}
     finals: dict[str, dict[str, Any]] = {}
     order: list[str] = []
-    anonymous = 0
-    anonymous_starts: dict[str, str] = {}
     for record in records:
         record_type = record.get("type")
         turn_id = str(record.get("turn_id") or "")
-        if not turn_id and record_type in {"turn_start", "turn_snapshot", "turn"}:
-            question = str(record.get("question") or "")
-            if record_type == "turn_start":
-                turn_id = f"legacy-{anonymous}"
-                anonymous += 1
-                anonymous_starts[question] = turn_id
-            elif record_type == "turn" and question in anonymous_starts:
-                turn_id = anonymous_starts.pop(question)
-            elif record_type == "turn_snapshot" and question in anonymous_starts:
-                turn_id = anonymous_starts[question]
-            else:
-                turn_id = f"legacy-{anonymous}"
-                anonymous += 1
         if record_type == "turn_start" and turn_id:
             starts[turn_id] = record
             if turn_id not in order:
@@ -141,11 +126,7 @@ def import_legacy_session(
         if question:
             session.append_surface(
                 "user/message",
-                {
-                    "content": question,
-                    "source": {"kind": "user"},
-                    "turn_id": turn_id,
-                },
+                {"content": question, "source": {"kind": "user"}},
                 time=created,
             )
 
@@ -158,18 +139,7 @@ def import_legacy_session(
                 "turn_id": turn_id,
                 "elapsed_ms": int(final.get("elapsed_ms", 0) or 0),
             }
-            for key in (
-                "usage",
-                "citations",
-                "tool_trace",
-                "timings",
-                "protocol",
-                "observed_spans",
-                "ask",
-                "error",
-                "corpus_fingerprint",
-                "process",
-            ):
+            for key in ("usage", "citations", "tool_trace", "timings", "protocol"):
                 if key in final:
                     data[key] = final[key]
             if final.get("reasoning"):
@@ -216,42 +186,4 @@ def import_legacy_session(
     return session
 
 
-def materialize_legacy_session(
-    source: Path,
-    destination: Path,
-    *,
-    session_id: str,
-    book_id: str = "",
-    title: str = "",
-) -> Any:
-    """Ensure a harness JSONL exists for an old turn-level session.
-
-    Empty sessions still get a header-only file so the read model has a stable
-    identity. An existing destination is never overwritten.
-    """
-
-    destination = Path(destination)
-    if destination.is_file():
-        return load_session(destination)
-    source = Path(source)
-    records = _read_records(source) if source.is_file() else []
-    if not records:
-        return JsonlSessionStore.create(
-            destination,
-            SessionHeader(
-                id=session_id,
-                created_at=now_ms(),
-                book_id=book_id,
-                title=title,
-            ),
-        )
-    return import_legacy_session(
-        source,
-        destination,
-        session_id=session_id,
-        book_id=book_id,
-        title=title,
-    )
-
-
-__all__ = ["import_legacy_session", "materialize_legacy_session"]
+__all__ = ["import_legacy_session"]

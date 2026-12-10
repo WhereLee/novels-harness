@@ -5,7 +5,7 @@ export function formatCount(value?: number): string {
   return value.toLocaleString("zh-CN");
 }
 
-export function formatDate(iso?: string | number): string {
+export function formatDate(iso?: string): string {
   if (!iso) return "";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
@@ -24,7 +24,7 @@ export function formatElapsed(ms: number): string {
   return `${minutes}:${String(seconds).padStart(2, "0")}`;
 }
 
-export function formatRelative(iso?: string | number): string {
+export function formatRelative(iso?: string): string {
   if (!iso) return "";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
@@ -39,7 +39,7 @@ export function formatRelative(iso?: string | number): string {
   return formatDate(iso);
 }
 
-export function groupLabel(iso?: string | number): string {
+export function groupLabel(iso?: string): string {
   if (!iso) return "更早";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "更早";

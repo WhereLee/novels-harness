@@ -22,18 +22,13 @@ with a session; tests skip with a clear message when the local library is empty.
 
 ## Structure
 
-- `src/runtime`: projection-driven session store + stream transport (the
-  transcript/active turn/ask live here, not in `BookPage`).
 - `src/features/library`: bookshelf and upload.
-- `src/features/sessions`: projection-backed session sidebar and grouping.
-- `src/features/chat`: chat page, composer, message rendering.
+- `src/features/sessions`: session sidebar and grouping.
+- `src/features/chat`: chat page, composer, stream hook, message rendering.
 - `src/features/citations`: source drawer.
 - `src/ui`: primitives/icons/error boundary.
 - `src/styles`: tokens, base, layout, feature styles.
-- `src/api.ts`, `src/types.ts`: typed API/SSE/projection contract.
-
-Initial transcript comes from `GET /api/sessions/{id}/projections`; SSE is
-still the transport for live deltas until the Phase 3B write-path cutover.
+- `src/api.ts`, `src/types.ts`: typed API/SSE contract.
 
 ## Design direction
 
