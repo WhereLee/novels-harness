@@ -1563,6 +1563,10 @@ class BookFriendAgent:
                 str(schema.get("function", {}).get("name"))
                 for schema in active_tools
             }
+            known_tools = {
+                str(schema.get("function", {}).get("name"))
+                for schema in self.tool_schemas
+            }
             for call_index, call in enumerate(response.tool_calls, 1):
                 args = parse_tool_arguments(call.arguments)
                 log(event="tool_start", step=step, tool=call.name, args=args)
@@ -1654,13 +1658,21 @@ class BookFriendAgent:
                         ),
                     }
                 elif call.name not in allowed_tools:
+                    if call.name not in known_tools:
+                        note = (
+                            f"没有名为 {call.name} 的工具。可用工具："
+                            + "、".join(sorted(allowed_tools))
+                            + "。请改名后重试，或直接回答。"
+                        )
+                    else:
+                        note = (
+                            f"{call.name} 本轮已关闭；请用剩余工具，"
+                            "或直接基于已有证据回答。"
+                        )
                     observation = {
                         "available": False,
                         "blocked": True,
-                        "note": (
-                            f"{call.name} 本轮已关闭；请用剩余工具，"
-                            "或直接基于已有证据回答。"
-                        ),
+                        "note": note,
                     }
                 else:
                     usage.tool_calls += 1
