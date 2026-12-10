@@ -212,11 +212,24 @@ Remaining:
 
 ### 14. Real corpus replacement acceptance
 
-- Run `POST /api/books/{id}/replace` with a changed text and open an old
-  session in the browser.
-- Verify stale banners, hidden old citations, Journal fingerprint filtering,
-  and old-session behavior.
-- Decide: filter stale turns or fork a new session.
+Done:
+
+- `test_replace_book_text_keeps_sessions_and_archives_knowledge` now appends a
+  turn with the old fingerprint before replacement and asserts the old turn is
+  returned with `stale_corpus=true` afterwards.
+- Real API/browser probe on a disposable book:
+  1. uploaded “替换验收书”, created a session, appended an old turn with a
+     quoted citation;
+  2. replaced the text via `POST /api/books/{id}/replace`;
+  3. opened the session: stale banner
+     “这条回答基于旧正文，替换后仅作历史保留。” shown, citation button
+     count **0**, no console errors.
+- Old citations are now hidden for stale turns so they cannot point at
+  rewritten line numbers.
+- Temporary book directory removed after the probe.
+
+Decision: keep old turns as history (with the banner) rather than forking a new
+session; deleting is available per session.
 
 ### 15. Long-turn latency
 

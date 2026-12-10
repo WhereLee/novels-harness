@@ -78,6 +78,20 @@ def test_replace_book_text_keeps_sessions_and_archives_knowledge(
     assert record is not None
     session = client.post(f"/api/books/{book['id']}/sessions").json()
     old_fingerprint = record.corpus_fingerprint
+    meta = server.SessionManager(record).get(session["id"])
+    assert meta is not None
+    server.SessionManager(record).store(meta).append(
+        QuestionResult(
+            question="旧问题",
+            answer="旧回答",
+            status="ok",
+            elapsed_ms=10,
+            usage={},
+            tool_trace=[],
+            trace=[],
+        ),
+        corpus_fingerprint=old_fingerprint,
+    )
 
     knowledge = KnowledgeStore(record.knowledge_root)
     wiki = knowledge.wiki.create(
@@ -124,6 +138,11 @@ def test_replace_book_text_keeps_sessions_and_archives_knowledge(
     assert replaced.raw_root.joinpath("001_第一章_新开端.txt").is_file()
     sessions = client.get(f"/api/books/{book['id']}/sessions").json()
     assert any(item["id"] == session["id"] for item in sessions)
+    detail = client.get(f"/api/sessions/{session['id']}").json()
+    old_turn = next(
+        turn for turn in detail["turns"] if turn["question"] == "旧问题"
+    )
+    assert old_turn["stale_corpus"] is True
 
     archived_wiki = KnowledgeStore(replaced.knowledge_root).wiki.current(
         "wiki-old"

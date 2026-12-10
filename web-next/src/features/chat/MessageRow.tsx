@@ -17,7 +17,7 @@ export function MessageRow({ message, narration, onCitations }: Props) {
     return <div className="message-user">{message.content}</div>;
   }
 
-  const citations = message.citations ?? [];
+  const citations = message.staleCorpus ? [] : message.citations ?? [];
   const visible = readerCitations(citations);
   const interrupted =
     message.status === "failed" ||
