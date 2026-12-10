@@ -158,6 +158,36 @@ test("session delete API removes a disposable session", async ({
   expect(missing.status()).toBe(404);
 });
 
+test("deleting the active session leaves a usable session page", async ({
+  page,
+  request,
+}) => {
+  const errors = trackErrors(page);
+  const failed: string[] = [];
+  page.on("response", (response) => {
+    if (response.status() === 404) failed.push(response.url());
+  });
+  const picked = await pickSession(request);
+  const created = (await (
+    await request.post(`/api/books/${picked.book.id}/sessions`)
+  ).json()) as { id: string };
+  await page.goto(`/books/${picked.book.id}/sessions/${created.id}`);
+  await expect(page.getByRole("textbox", { name: "输入问题" })).toBeVisible();
+
+  page.on("dialog", (dialog) => {
+    if (dialog.type() === "confirm") void dialog.accept();
+  });
+  const activeRow = page.locator(".session-row-wrap", {
+    has: page.locator(".session-row.is-active"),
+  });
+  await activeRow.getByRole("button", { name: /删除会话/ }).click();
+
+  await expect(page).not.toHaveURL(new RegExp(created.id));
+  await expect(page.getByRole("textbox", { name: "输入问题" })).toBeVisible();
+  expect(failed).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test("narration switch is saved across reloads", async ({ page, request }) => {
   const errors = trackErrors(page);
   const picked = await pickSession(request);

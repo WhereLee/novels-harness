@@ -173,8 +173,12 @@ become a real product requirement. Document the loss window.
   next list request, without touching `updated_at` (so they keep their place).
 - Each row has a hover/focus delete action with a confirmation; deleting the
   active session returns to the book and selects/creates the next one.
+- Deleting the active session disables its session query and optimistically
+  removes it from the cached list, so the app does not refetch a 404 while
+  navigating away.
 - Playwright: delete button appears on hover; disposable session delete API is
-  verified and returns 404 afterwards.
+  verified and returns 404 afterwards; deleting the active session leaves a
+  usable session page with no console errors.
 - Still to consider: rename, bulk “清理未命名会话”, max visible list.
 
 ### 11. Lab migration

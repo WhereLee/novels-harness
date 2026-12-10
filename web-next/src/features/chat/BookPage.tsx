@@ -68,6 +68,7 @@ export function BookPage() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [citations, setCitations] = useState<Citation[]>([]);
   const [citationsOpen, setCitationsOpen] = useState(false);
+  const [deletingId, setDeletingId] = useState("");
   const [ask, setAsk] = useState<{
     question: string;
     options?: string[];
@@ -91,7 +92,7 @@ export function BookPage() {
   const sessionQuery = useQuery({
     queryKey: ["session", sessionId],
     queryFn: () => getSession(sessionId!),
-    enabled: Boolean(sessionId),
+    enabled: Boolean(sessionId) && sessionId !== deletingId,
   });
 
   const create = useMutation({
@@ -113,12 +114,21 @@ export function BookPage() {
 
   const deleteOne = useMutation({
     mutationFn: (id: string) => deleteSession(id),
+    onMutate: (id) => {
+      setDeletingId(id);
+    },
     onSuccess: (_result, id) => {
+      queryClient.setQueryData<SessionMeta[]>(
+        ["sessions", bookId],
+        (current) => current?.filter((session) => session.id !== id),
+      );
       void queryClient.invalidateQueries({ queryKey: ["sessions", bookId] });
-      queryClient.removeQueries({ queryKey: ["session", id] });
       if (id === sessionId) {
         navigate(`/books/${bookId}`, { replace: true });
       }
+    },
+    onSettled: () => {
+      setDeletingId("");
     },
     onError: (error) => {
       setErrorBanner(

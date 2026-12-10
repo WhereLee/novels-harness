@@ -310,7 +310,7 @@ The model could read four ranges around a search hit and still miss it.
 - Full backend suite: 365 passed.
 - `ruff check src/bookfriend src/novel_harness tests`: clean.
 - Frontend `npm run lint`, `npm test`, `npm run build`: clean.
-- Playwright `npm run test:e2e`: 16 passed (Chrome channel, real backend plus
+- Playwright `npm run test:e2e`: 17 passed (Chrome channel, real backend plus
   deterministic SSE routes and a resumed truncated stream).
 
 ## Reader-facing quality pass
