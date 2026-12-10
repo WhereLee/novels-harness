@@ -122,3 +122,4 @@ docs/dsh-wiki/
 - 修改 wiki 后运行证据审计。
 - 新增结论必须带 Evidence；没有证据的结论不进入摘要。
 - 如果 DSH 版本更新，先更新 commit/覆盖矩阵，再逐页修引用。
+- Phase 1 实现状态与命令见 [`../HARNESS_PHASE_1.md`](../HARNESS_PHASE_1.md)。
