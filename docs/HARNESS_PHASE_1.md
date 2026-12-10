@@ -90,3 +90,5 @@ python -m bookfriend.harness.cli replay /tmp/<id>.harness.jsonl
 - 没有 subagent/job/compaction engine。
 
 下一步（Phase 2）才是把 `run_question` 的 loop 拆到 `harness/agent`，把 `BookTools` 挂到 ToolRegistry，并让现有 API 同时写新日志做对照。
+
+> 后续：Phase 2 的离线核心（ToolRegistry / LLM seam / AgentLoop）已见 [`HARNESS_PHASE_2.md`](HARNESS_PHASE_2.md)。
