@@ -83,8 +83,11 @@ Remaining:
   clients and checked before each attempt and each streamed line.
 - Unit test: a stream that emits one delta then observes cancel raises
   `LLMError(kind="cancelled", emitted=True)`.
-- Remaining: a completely silent socket still waits for the stream read
-  timeout; closing the HTTP connection from another thread is a P2 item.
+- A daemon watchdog polls `cancel_check` every 200ms and closes the HTTP
+  response; a completely silent socket now unblocks with
+  `LLMError(kind="cancelled")`. Unit test: `SilentHTTPResponse`.
+- Remaining: non-stream calls still rely on the request timeout; closing a
+  socket from another thread is best-effort across Python/urllib versions.
 
 ### 5. Fake-provider fault suite
 
@@ -95,13 +98,16 @@ Done unit coverage:
 - circuit-open skip;
 - emitted error does not fallback;
 - stream cancel after partial content;
-- retry sleep/deadline bounds.
+- retry sleep/deadline bounds;
+- HTTP 429 retries then succeeds;
+- HTTP 400 request_error does not retry;
+- malformed SSE line is skipped while valid deltas still stream.
 
 Still to add:
 
-- HTTP 429 / 500 / malformed SSE cases against a local fake provider;
 - a fake-provider integration script committed under `tests/` or `scripts/`;
-- CI wiring (currently validation is `ruff + pytest + npm lint/test/build`).
+- CI wiring (currently validation is `ruff + pytest + npm lint/test/build` and
+  `npm run test:e2e` locally).
 
 ### 6. Durable turn state across restart
 

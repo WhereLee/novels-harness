@@ -299,10 +299,11 @@ The model could read four ranges around a search hit and still miss it.
 
 - `cancel_check` is threaded through Responses/Chat/Fallback/Resilient clients
   and checked before each attempt and each streamed line.
-- Unit test: a stream that emits one delta then observes cancel raises
-  `LLMError(kind="cancelled", emitted=True)`.
-- Remaining: a completely silent socket still waits for the stream read
-  timeout; closing the HTTP connection from another thread is a P2 item.
+- A daemon watchdog closes the HTTP response when cancel is observed, so a
+  completely silent stream no longer waits for the read timeout.
+- Unit tests: partial-delta cancel (`emitted=True`), silent-socket cancel
+  (`emitted=False`, returns in <1s).
+- Remaining: non-stream calls still rely on the request timeout.
 
 ### Tests
 

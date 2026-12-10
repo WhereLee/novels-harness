@@ -634,6 +634,25 @@ class ResponsesClient:
                         _stream_timeout(self.provider),
                     ),
                 ) as resp:
+                    if cancel_check is not None:
+
+                        def watch_cancel() -> None:
+                            while True:
+                                time.sleep(0.2)
+                                is_closed = getattr(resp, "isclosed", None)
+                                if callable(is_closed) and is_closed():
+                                    return
+                                if cancel_check():
+                                    try:
+                                        resp.close()
+                                    except Exception:  # noqa: BLE001
+                                        pass
+                                    return
+
+                        threading.Thread(
+                            target=watch_cancel,
+                            daemon=True,
+                        ).start()
                     current_event = ""
                     for raw_line in resp:
                         if cancel_check is not None and cancel_check():
@@ -914,6 +933,12 @@ class ResponsesClient:
                     exc.emitted = True
                 last_error = exc
             except TimeoutError as exc:
+                if cancel_check is not None and cancel_check():
+                    raise LLMError(
+                        "用户已取消",
+                        emitted=emitted,
+                        kind="cancelled",
+                    ) from exc
                 last_error = LLMError(
                     f"请求超时：{exc}",
                     emitted=emitted,
@@ -924,6 +949,12 @@ class ResponsesClient:
                 OSError,
                 http.client.HTTPException,
             ) as exc:
+                if cancel_check is not None and cancel_check():
+                    raise LLMError(
+                        "用户已取消",
+                        emitted=emitted,
+                        kind="cancelled",
+                    ) from exc
                 kind = (
                     "timeout"
                     if isinstance(getattr(exc, "reason", None), TimeoutError)
@@ -935,6 +966,12 @@ class ResponsesClient:
                     kind=kind,
                 )
             except ValueError as exc:
+                if cancel_check is not None and cancel_check():
+                    raise LLMError(
+                        "用户已取消",
+                        emitted=emitted,
+                        kind="cancelled",
+                    ) from exc
                 last_error = LLMError(
                     f"响应不是合法 JSON：{exc}",
                     emitted=emitted,
@@ -1447,6 +1484,25 @@ class ChatClient:
                         _stream_timeout(self.provider),
                     ),
                 ) as resp:
+                    if cancel_check is not None:
+
+                        def watch_cancel() -> None:
+                            while True:
+                                time.sleep(0.2)
+                                is_closed = getattr(resp, "isclosed", None)
+                                if callable(is_closed) and is_closed():
+                                    return
+                                if cancel_check():
+                                    try:
+                                        resp.close()
+                                    except Exception:  # noqa: BLE001
+                                        pass
+                                    return
+
+                        threading.Thread(
+                            target=watch_cancel,
+                            daemon=True,
+                        ).start()
                     for raw_line in resp:
                         if cancel_check is not None and cancel_check():
                             raise LLMError(
@@ -1574,6 +1630,12 @@ class ChatClient:
                     exc.emitted = True
                 last_error = exc
             except TimeoutError as exc:
+                if cancel_check is not None and cancel_check():
+                    raise LLMError(
+                        "用户已取消",
+                        emitted=emitted,
+                        kind="cancelled",
+                    ) from exc
                 last_error = LLMError(
                     f"请求超时：{exc}",
                     emitted=emitted,
@@ -1584,6 +1646,12 @@ class ChatClient:
                 OSError,
                 http.client.HTTPException,
             ) as exc:
+                if cancel_check is not None and cancel_check():
+                    raise LLMError(
+                        "用户已取消",
+                        emitted=emitted,
+                        kind="cancelled",
+                    ) from exc
                 kind = (
                     "timeout"
                     if isinstance(getattr(exc, "reason", None), TimeoutError)
@@ -1595,6 +1663,12 @@ class ChatClient:
                     kind=kind,
                 )
             except ValueError as exc:
+                if cancel_check is not None and cancel_check():
+                    raise LLMError(
+                        "用户已取消",
+                        emitted=emitted,
+                        kind="cancelled",
+                    ) from exc
                 last_error = LLMError(
                     f"响应不是合法 JSON：{exc}",
                     emitted=emitted,

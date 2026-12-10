@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import io
 import json
+import time
+import urllib.error
 from typing import Any
 
 import pytest
@@ -22,13 +25,13 @@ from novel_harness.llm import (
 )
 
 
-def provider(name: str = "mimo") -> ProviderConfig:
+def provider(name: str = "mimo", max_retries: int = 1) -> ProviderConfig:
     return ProviderConfig(
         name=name,
         api_key="test-key",
         base_url="https://example.test/v1",
         timeout=10,
-        max_retries=1,
+        max_retries=max_retries,
         max_output_tokens=4096,
     )
 
@@ -794,3 +797,141 @@ def test_stream_cancel_check_stops_after_partial_content(
 
     assert exc_info.value.kind == "cancelled"
     assert exc_info.value.emitted is True
+
+
+def _http_error(code: int, detail: str = "boom") -> urllib.error.HTTPError:
+    return urllib.error.HTTPError(
+        "https://example.test/v1/responses",
+        code,
+        "error",
+        {},
+        io.BytesIO(detail.encode("utf-8")),
+    )
+
+
+def test_http_429_retries_and_then_succeeds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[Any] = []
+
+    def fake_urlopen(request: Any, *args: Any, **kwargs: Any) -> Any:
+        calls.append(request)
+        if len(calls) == 1:
+            raise _http_error(429, "slow down")
+        return FakeHTTPResponse(
+            payload={
+                "choices": [
+                    {
+                        "message": {"content": "ok"},
+                        "finish_reason": "stop",
+                    }
+                ]
+            }
+        )
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    monkeypatch.setattr("novel_harness.llm.time.sleep", lambda *_: None)
+
+    result = ChatClient(provider(max_retries=2), model()).chat(
+        [{"role": "user", "content": "q"}]
+    )
+
+    assert result.content == "ok"
+    assert len(calls) == 2
+
+
+def test_http_400_does_not_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[Any] = []
+
+    def fake_urlopen(request: Any, *args: Any, **kwargs: Any) -> Any:
+        calls.append(request)
+        raise _http_error(400, "bad request")
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+
+    with pytest.raises(LLMError) as exc_info:
+        ChatClient(provider(max_retries=3), model()).chat(
+            [{"role": "user", "content": "q"}]
+        )
+
+    assert exc_info.value.kind == "request_error"
+    assert len(calls) == 1
+
+
+def test_stream_skips_malformed_sse_and_keeps_valid_deltas(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lines = [
+        "data: {not json\n",
+        sse(
+            {
+                "choices": [
+                    {"delta": {"content": "好"}, "finish_reason": None}
+                ]
+            }
+        )
+        + "\n",
+        sse(
+            {
+                "choices": [{"delta": {}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 2, "completion_tokens": 1},
+            }
+        )
+        + "\n",
+        "data: [DONE]\n",
+    ]
+    patch_urlopen(monkeypatch, FakeHTTPResponse(lines=lines))
+    emitted: list[str] = []
+
+    result = ChatClient(provider(), model()).chat(
+        [{"role": "user", "content": "q"}],
+        on_delta=emitted.append,
+    )
+
+    assert emitted == ["好"]
+    assert result.content == "好"
+    assert result.finish_reason == "stop"
+
+
+class SilentHTTPResponse:
+    """A stream that sends no bytes until the watchdog closes the socket."""
+
+    def __init__(self) -> None:
+        self._closed = False
+
+    def __enter__(self) -> "SilentHTTPResponse":
+        return self
+
+    def __exit__(self, *args: Any) -> None:
+        self._closed = True
+
+    def isclosed(self) -> bool:
+        return self._closed
+
+    def close(self) -> None:
+        self._closed = True
+
+    def __iter__(self):
+        while not self._closed:
+            time.sleep(0.01)
+        raise OSError("socket closed")
+
+
+def test_silent_stream_cancel_closes_the_socket(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    patch_urlopen(monkeypatch, SilentHTTPResponse())
+    started = time.monotonic()
+
+    with pytest.raises(LLMError) as exc_info:
+        ChatClient(provider(), model()).chat(
+            [{"role": "user", "content": "q"}],
+            on_delta=lambda _: None,
+            cancel_check=lambda: time.monotonic() - started > 0.2,
+        )
+
+    assert exc_info.value.kind == "cancelled"
+    assert exc_info.value.emitted is False
+    assert time.monotonic() - started < 3
