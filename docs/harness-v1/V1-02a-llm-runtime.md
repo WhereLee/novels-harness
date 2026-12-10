@@ -1826,7 +1826,7 @@ tests/test_harness_v1_02a_session_schema.py
 1. **Chat content_filter 丢失 usage**
    `_settle` 先调用 `_finish_reason` 抛 `CONTENT_REFUSED`，后发 usage。已改为 content_filter 时先 yield `UsageChunk` 再抛错；测试覆盖。
 2. **空 tool-call name 崩溃**
-   `ToolCallBlock` 拒绝空 name，但 DSH assembler 允许 `name: ''`；max-tokens 裁剪前先装配所有 block，截断 tool call 会崩。已允许空 name（tool runtime 再拒绝执行），并补 max-tokens 截断测试。
+   `ToolCallBlock` 拒绝空 name，但 DSH assembler 允许 `name: ''`；max-tokens 裁剪前先装配所有 block，截断 tool call 会崩。已允许空 name 以便 max-tokens 裁剪；正常 finish 的 adapter 仍以 `MALFORMED_RESPONSE` 拒绝空 name，避免进入 tool runtime。补 max-tokens 截断和空 name 测试。
 3. **connect 阶段取消不可中断**
    `urlopen` 阻塞在 connect/响应头等待，cancel callback 尚未注册。已把 connect 放入 worker thread，主线程每 50ms 检查 cancel；取消时立即 ABORTED，worker 返回后关闭响应；补本地慢 header server 测试。
 4. **缺少 totalTokens 合成**
