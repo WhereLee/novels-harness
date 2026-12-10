@@ -122,5 +122,4 @@ docs/dsh-wiki/
 - 修改 wiki 后运行证据审计。
 - 新增结论必须带 Evidence；没有证据的结论不进入摘要。
 - 如果 DSH 版本更新，先更新 commit/覆盖矩阵，再逐页修引用。
-- Phase 1 实现状态与命令见 [`../HARNESS_PHASE_1.md`](../HARNESS_PHASE_1.md)。
-- Phase 2（AgentLoop / ToolRegistry / LLM seam）见 [`../HARNESS_PHASE_2.md`](../HARNESS_PHASE_2.md)。
+- Phase 1/2 的实现代码与状态文档已移除；当前 wiki 只保留研究、差距和目标架构，作为重新立项的依据。

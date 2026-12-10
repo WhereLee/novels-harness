@@ -536,30 +536,8 @@ def test_session_and_chat_stream(
     assert entry["citations"][0]["line"] == 1
     assert journal["digest"]
 
-    shadow = (
-        server.library.get(book["id"]).sessions_dir / f"{session['id']}.harness.jsonl"
-    )
-    assert shadow.is_file()
-    from bookfriend.harness.store import load_session
-
-    shadow_session = load_session(shadow)
-    assert [event.type for event in shadow_session.events] == [
-        "turn/start",
-        "user/message",
-        "assistant/message",
-        "turn/end",
-    ]
-    assert shadow_session.derive_messages()[-1]["content"] == "张三在第一段出场。"
-
-    harness = client.get(f"/api/sessions/{session['id']}/harness")
-    assert harness.status_code == 200, harness.text
-    harness_data = harness.json()
-    assert harness_data["diff"]["ok"] is True
-    assert harness_data["projections"]["sessionList"]["answered_count"] == 1
-
     deleted = client.delete(f"/api/sessions/{session['id']}").json()
     assert deleted["deleted"] is True
-    assert shadow.exists() is False
     assert deleted["journal_entries_removed"] == 1
 
 

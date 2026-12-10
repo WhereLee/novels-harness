@@ -132,11 +132,7 @@ class SessionManager:
         return SessionStore(self.log_path(meta.id))
 
     def delete(self, session_id: str) -> bool:
-        paths = [
-            self.path(session_id),
-            self.log_path(session_id),
-            self.root / f"{session_id}.harness.jsonl",
-        ]
+        paths = [self.path(session_id), self.log_path(session_id)]
         existed = any(path.is_file() for path in paths)
         for path in paths:
             if path.is_file():
