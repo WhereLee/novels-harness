@@ -1,15 +1,20 @@
-# V1-02：LLM runtime
+# V1-02a：LLM runtime（Responses + Chat）
 
-> 父计划：`docs/开发404.md`  
-> 状态：设计文档，待用户确认；未实现  
-> 日期：2026-12-11  
+> 父计划：`docs/开发404.md`
+>
+> 状态：V1-02a 设计文档，已按 2026-12-11 裁决更新；未实现
+>
+> 日期：2026-12-11
+>
 > DSH 基线：`da0d9842537f4ce472691d53ad9467eaa5a0b0a8`
+>
+> 范围：V1-02a = runtime + Responses + Chat；V1-02b = Messages，独立文档在开始 02b 前创建
 
 ## 1. 目标
 
 在 `src/bookfriend/harness/llm/` 建立一个 provider-neutral 的 LLM runtime，作为 V1-03 Tool runtime、V1-04 AgentLoop、V1-05 Context 的共同底座。
 
-V1-02 只做：
+V1-02a 只做：
 
 - `LlmAdapter` / `PreparedLlmCall` / adapter registry；
 - 流式 `StreamChunk` 协议与 `BlockAssembler`；
@@ -31,25 +36,25 @@ V1-02 只做：
 - API / SSE / 前端 / server；
 - 旧 `novel_harness.llm` 的替换或接入；
 - 图片、文件、attachment、tool-addition/removal；
-- DeepSeek Messages adapter；
+- DeepSeek Messages adapter（由 V1-02b 实现；V1-02a 只保证 seam）；
 - 跨请求的 retry 状态持久化（V1-04 落 Session）；
 - 插件 waterfall、Cordis 插件树；
 - 自动跨 provider failover（本 V1 只做显式 route plan，见 §5）。
 
 ## 2. 非目标
 
-1. **不写 Session**。V1-02 不调用 `Session.append`；`assistant/message`、`assistant/attempt` 的持久化由 V1-04 根据 attempt 帧完成。这样“超时/重试不污染 session”是结构保证，而不是事后补丁。
+1. **不写 Session**。V1-02a 不调用 `Session.append`；`assistant/message`、`assistant/attempt` 的持久化由 V1-04 根据 attempt 帧完成。这样“超时/重试不污染 session”是结构保证，而不是事后补丁。
 2. **不接旧应用**。旧 `novel_harness/llm.py`、`bookfriend/agent.py`、server、前端均不改。
 3. **不做 provider 插件市场**。只注册当前真实使用的协议 adapter。
 4. **不做隐式 fallback**。没有配置 route plan 时，`LlmRuntime.stream()` 只尝试一个 provider/model；失败就是失败。
-5. **不做 circuit breaker**。旧项目的全局 breaker 是进程级可变状态，V1-02 不继承；如果以后需要，作为独立 policy 重新设计。
-6. **不做 replay 签名持久化**。`ReplayEnvelope` 类型保留，但当前 Responses/Chat adapter 不产生 provider-private replay state；等接入需要 signature 的协议时再启用。
+5. **不做 circuit breaker**。旧项目的全局 breaker 是进程级可变状态，V1-02a 不继承；如果以后需要，作为独立 policy 重新设计。
+6. **V1-02a 不做 replay 签名持久化**。`ReplayEnvelope` 类型保留，但当前 Responses/Chat adapter 不产生 provider-private replay state；V1-02b 的 Messages adapter 会启用 thinking signature 的保存与回放。
 
 ## 3. Wiki 主张
 
 本轮先读 wiki，再按 wiki 路径核对 DSH 源码。
 
-| wiki 页面 | 主张 | 核对结果 | V1-02 用途 |
+| wiki 页面 | 主张 | 核对结果 | V1-02a 用途 |
 |---|---|---|---|
 | `12-llm-streaming.md` | `StreamChunk` 是封闭 union：block-start / text-delta / reasoning-delta / tool-call-delta / block-end / usage / finish；adapter 必须先发 usage、再发 terminal finish，finish 后不得再有 chunk | 与 `packages/llm/llm/src/types.ts:488-508` 一致 | 定义 Python 侧 `StreamChunk` 与 adapter 输出契约 |
 | `12-llm-streaming.md` | `BlockAssembler` 是唯一装配算法；`max-tokens` 同时丢弃 tool-call block 和对应 replay metadata | 与 `assembler.ts:130-150` 一致 | 实现 assembler 与 max-tokens 规则 |
@@ -62,12 +67,12 @@ V1-02 只做：
 | `12-llm-streaming.md` | DeepSeek adapter 的 watchdog 只限制“等待下一 chunk”，不限制总时长 | 与 `llm-deepseek/src/adapter.ts:70-93` 一致 | idle timeout 设计 |
 | `12-llm-streaming.md` | SSE 未终止尾部不当 event；非法 JSON / event type 不一致 -> `MALFORMED_RESPONSE`；stop reason 封闭映射 | 与 `sse.ts:13-27`、`translate.ts:112-119` 一致 | SSE parser 与 finish 映射 |
 | `12-llm-streaming.md` | `EMPTY_RESPONSE`、`INVALID_TOOL_ARGUMENTS`、`CONTENT_REFUSED` 的处理；refusal 先 yield usage 再抛错 | 与 `translate.ts:172-188` 一致 | adapter 错误路径 |
-| `05-agent-loop.md` | 失败 finish 先写 `assistant/attempt`，再走 request-error；成功写 `assistant/message`；取消写 interrupted message 或 attempt | 与 `agent.ts:481-545` 一致 | V1-04 的消费契约；V1-02 只提供 attempt 帧 |
+| `05-agent-loop.md` | 失败 finish 先写 `assistant/attempt`，再走 request-error；成功写 `assistant/message`；取消写 interrupted message 或 attempt | 与 `agent.ts:481-545` 一致 | V1-04 的消费契约；V1-02a 只提供 attempt 帧 |
 | `03-session.md` | `assistant/message` 带 `message`、`stream`、可选 `usage`、可选 `interrupted`；空 content 不进入 derived history | 与 `core/session/src/types.ts:323-341`、`surface.ts` 一致 | attempt 结果形状 |
-| `16-target-architecture.md` | 模型调用前必须 flush session（checkpoint）；失败 fail-closed | 与 `session-checkpoint-policy/src/index.ts:63-82` 一致 | V1-04 在调用 runtime 前 flush；V1-02 不写 session |
+| `16-target-architecture.md` | 模型调用前必须 flush session（checkpoint）；失败 fail-closed | 与 `session-checkpoint-policy/src/index.ts:63-82` 一致 | V1-04 在调用 runtime 前 flush；V1-02a 不写 session |
 | `17-migration-saas.md` | Phase 2 把 `ResponsesClient`/`ChatClient` 迁到 adapter，把 `ResilientClient`/`FallbackClient` 迁到 runtime + retry/fallback | 属于迁移计划，不是 DSH 事实 | adapter/retry/fallback 的命名来源 |
 
-**结论**：wiki 12 对 DSH 流式、装配、retry、usage、cancel、错误 taxonomy 的描述与源码一致。真正需要裁决的是 `开发404` 要求 fallback，而 DSH 明确没有跨 provider 自动 failover；V1-02 采用“显式 route plan + 首内容前才允许切换”的项目扩展，并在 §5 记录差异。
+**结论**：wiki 12 对 DSH 流式、装配、retry、usage、cancel、错误 taxonomy 的描述与源码一致。真正需要裁决的是 `开发404` 要求 fallback，而 DSH 明确没有跨 provider 自动 failover；V1-02a 采用“显式 route plan + 首内容前才允许切换”的项目扩展，并在 §5 记录差异。
 
 ## 4. DSH 源码证据
 
@@ -125,7 +130,7 @@ export interface PreparedLlmCall {
         return this.streamWithRegistration(options, { ... })
 ```
 
-**判断**：V1-02 必须有 `prepare_call` 与一次性 dispatch。retry 不能复用同一个 `PreparedLlmCall`，每次 retry 都要重新 prepare，否则会触发 `INVALID_PREPARED_CALL`。
+**判断**：V1-02a 必须有 `prepare_call` 与一次性 dispatch。retry 不能复用同一个 `PreparedLlmCall`，每次 retry 都要重新 prepare，否则会触发 `INVALID_PREPARED_CALL`。
 
 ### 4.2 StreamChunk 与 finish
 
@@ -154,7 +159,7 @@ export interface FinishReasonMap {
 }
 ```
 
-**判断**：V1-02 的 `StreamChunk` 必须逐字段对齐；Python 用 frozen dataclass，不用裸 dict。`finish` 必须是终止 chunk；runtime 在收到 finish 后停止继续 yield，adapter 若继续产出属于协议违规。
+**判断**：V1-02a 的 `StreamChunk` 必须逐字段对齐；Python 用 frozen dataclass，不用裸 dict。`finish` 必须是终止 chunk；runtime 在收到 finish 后停止继续 yield，adapter 若继续产出属于协议违规。
 
 ### 4.3 BlockAssembler
 
@@ -250,7 +255,7 @@ export function normalizeLlmFailure(value: unknown): LlmFailure {
 }
 ```
 
-**判断**：V1-02 的 runtime 必须把 adapter throw 变成 terminal finish，而不是把异常漏给消费者；只有消费者自己的错误才继续抛出。Python 侧用 `LlmError`/`LlmFailure` 实现同样的边界。
+**判断**：V1-02a 的 runtime 必须把 adapter throw 变成 terminal finish，而不是把异常漏给消费者；只有消费者自己的错误才继续抛出。Python 侧用 `LlmError`/`LlmFailure` 实现同样的边界。
 
 ### 4.5 Retry
 
@@ -304,9 +309,9 @@ function localDelay(config: ResolvedRetryPolicy, retry: number, random: () => nu
 ```
 
 **判断**：
-- DSH 的 `maxRetries` 是“首次请求之后还能重试几次”，不是总尝试次数；旧项目 `range(max_retries)` 是总次数，V1-02 不能沿用。
-- retry 状态以 provider+policyKey 为键；V1-02 不在内部藏持久化状态，而是由调用方传入/保存 `RetryState`，V1-04 再落 Session。
-- `llm/retry` 必须在等待前记录，`llm/retry-started` 在等待成功后记录；V1-02 用 callback 暴露这两个时点。
+- DSH 的 `maxRetries` 是“首次请求之后还能重试几次”，不是总尝试次数；旧项目 `range(max_retries)` 是总次数，V1-02a 不能沿用。
+- retry 状态以 provider+policyKey 为键；V1-02a 不在内部藏持久化状态，而是由调用方传入/保存 `RetryState`，V1-04 再落 Session。
+- `llm/retry` 必须在等待前记录，`llm/retry-started` 在等待成功后记录；V1-02a 用 callback 暴露这两个时点。
 
 ### 4.6 取消与 idle timeout
 
@@ -451,25 +456,28 @@ function updateUsage(usage: TokenUsage, raw: unknown): void {
   }
 ```
 
-**判断**：V1-02 只负责产生 attempt 帧和结果；V1-04 才能决定写 `assistant/message` 还是 `assistant/attempt`。V1-02 不越界写 Session。
+**判断**：V1-02a 只负责产生 attempt 帧和结果；V1-04 才能决定写 `assistant/message` 还是 `assistant/attempt`。V1-02a 不越界写 Session。
 
 ## 5. 与 wiki / 计划的差异
 
 ### 5.1 `开发404` 要求 fallback，DSH 明确没有自动 failover
 
 - DSH 事实：`agent.ts:617-621` 在 step 准备后固定 provider/model；`RequestErrorAction` 只有 `retry | undefined`；wiki 12 §5.4 明确“不存在跨 provider 自动 failover”。
-- 计划要求：`开发404` V1-02 范围包含 fallback。
-- 裁决：**不做隐式 failover**。V1-02 提供显式 `RoutePlan` / `FallbackExecutor`：
+- 计划要求：`开发404` V1-02a 范围包含 fallback。
+- 旧 `FallbackClient` / `ResilientClient` 已经有 `emitted` 守卫：内容输出后不切换。新设计保留这个安全底线，但把“备用路线”从隐式环境变量/别名改成显式 `RoutePlan`。
+- 裁决：**不做隐式 failover**。V1-02a 提供显式 `RoutePlan` / `FallbackExecutor`：
   - 调用方必须在开始前给出有序 route plan；
   - 只有当前 route 在**没有产生任何内容 chunk**（text/reasoning/tool-call）时，才允许切到下一条 route；
   - 一旦产生内容，后续失败只能 terminal 或同 route retry，不能换 provider；
   - `CONTENT_REFUSED`、`CONTEXT_WINDOW_EXCEEDED`、`INVALID_REQUEST` 不触发 fallback。
 - 这是项目扩展，不是 DSH 行为；实现后在 `17-migration-saas.md` 标注。
 
-### 5.2 DSH retry 在 AgentLoop/`llm-retry`，V1-02 还没有 AgentLoop
+注意：**同 route retry 允许在已产生内容后继续**；失败 attempt 由 V1-04 写成 `assistant/attempt`，最终聊天记录只来自成功 attempt。**fallback 不允许在内容后换 provider**。两者不是同一件事：retry 是同一个“大脑”重来，fallback 是换“大脑”。
+
+### 5.2 DSH retry 在 AgentLoop/`llm-retry`，V1-02a 还没有 AgentLoop
 
 - DSH 事实：adapter 只做一次 provider attempt；retry 由 `llm-retry` 监听 `agent/request-error`，重试计数从 Session projection 恢复。
-- 裁决：V1-02 提供独立的 `RetryExecutor`：
+- 裁决：V1-02a 提供独立的 `RetryExecutor`：
   - 它执行 attempt 循环、backoff、可取消等待；
   - 它不写 Session，通过 `on_retry_scheduled` / `on_retry_started` callback 暴露 DSH 的两个 durable 时点；
   - 调用方传入 `RetryState`，V1-04 用 Session projection 提供持久实现。
@@ -498,28 +506,59 @@ function updateUsage(usage: TokenUsage, raw: unknown): void {
 
 - V1-01 事实：`events.py:_validate_blocks` 只接受 `text` 和 `tool-call`。
 - DSH 事实：assistant content 可以是 `text`、`reasoning`、`image`、`file`、`tool-call` 等。
-- 裁决：V1-02 扩展 **reasoning** block；image/file/tool-addition/removal 仍拒绝。原因：
+- 裁决：V1-02a 扩展 **reasoning** block；image/file/tool-addition/removal 仍拒绝。原因：
   - 当前两个 provider 都会流式输出 reasoning；
   - 不扩展就无法持久化真实 assistant message，只能丢弃 reasoning，属于降级；
-  - image/file 需要 attachment 服务，不在 V1-02。
+  - image/file 需要 attachment 服务，不在 V1-02a。
 
 ### 5.6 V1-01 的 `stream` 记录是简化格式
 
 - V1-01 事实：`stream` 只接受 `{kind: text|reasoning, text, time}`。
 - DSH 事实：`AssistantStreamRecord` 是 compact delta run（text-chunks / reasoning-chunks / tool-call-chunks / raw chunk），保留 delta 边界、usage、finish、replay。
-- 裁决：V1-02 定义并测试 DSH 形状的 `AssistantStreamRecord` 与 accumulator；**但 V1-02 不写 Session**，所以不改 `_validate_stream`。V1-04 落事件时再迁移 stream 校验。V1-02 的 `AttemptOutcome.stream` 使用新格式，V1-04 直接消费。
+- 裁决：V1-02a 定义并测试 DSH 形状的 `AssistantStreamRecord` 与 accumulator；**但 V1-02a 不写 Session**，所以不改 `_validate_stream`。V1-04 落事件时再迁移 stream 校验。V1-02a 的 `AttemptOutcome.stream` 使用新格式，V1-04 直接消费。
 
 ### 5.7 旧项目的 circuit breaker 不继承
 
 - 旧项目 `_CircuitBreaker` 是进程级 `_BREAKERS` dict + lock，跨 provider/model 共享失败计数。
 - DSH 没有这个机制；它把路由选择放在 step 之前。
-- 裁决：V1-02 不做 breaker。需要时作为显式 `RoutePolicy` 在 V1-04 之上实现，不藏进 adapter。
+- 裁决：V1-02a 不做 breaker。需要时作为显式 `RoutePolicy` 在 V1-04 之上实现，不藏进 adapter。
 
 ### 5.8 `maxRetries` 语义差异
 
 - 旧项目：`for attempt in range(max_retries)`，`max_retries` 是总尝试次数。
 - DSH：`maxRetries` 是首次请求之后还能重试几次。
-- 裁决：V1-02 用 DSH 语义；旧配置如果要保持 10 次总尝试，应配 `max_retries=9`。
+- 裁决：V1-02a 用 DSH 语义；旧配置如果要保持 10 次总尝试，应配 `max_retries=9`。
+
+### 5.9 协议范围最终裁决：三种都做，拆 V1-02a / V1-02b
+
+- **2026-12-11 用户裁决**：Responses、Chat Completions、Messages 三种协议都做。
+- **V1-02a**：runtime + Responses + Chat + retry/fallback/timeout/cancel/usage/errors + reasoning schema。
+- **V1-02b**：Messages adapter + thinking/signature + tool_use/tool_result + Messages usage/stop/refusal + conformance。
+- **顺序**：V1-02a 完成并审查 → V1-02b 完成并审查 → V1-03。
+- **理由**：
+  - 三种协议不互斥，runtime 保持协议中立；
+  - 一个 V1 不能同时承担 runtime、两个 OpenAI 协议和 Messages 的完整审查面；
+  - 02a 先覆盖书友真实路由，02b 单独验收 DSH Messages 行为；
+  - 02a 必须在**不改 runtime/loop/session 公共接口**的前提下允许新增 Messages adapter；02b 不得修改 02a 的公共契约，除非先修 02a 并重新审查。
+- **否决项**：不再把“只做 Responses/Chat”当作最终范围；02a 不做 Messages 只是分阶段，不是永久不做。
+
+### 5.10 V1-02b 的验收边界
+
+- CI：协议级 mock Messages server + DSH fixture + V1-02a 回归。
+- 真实端点：至少一次 smoke test 才能宣称生产可用；没有端点则标“协议实现完成、真实端点未验证”，不能写成完全验收。
+- 02b 不实现 DSH `llm-deepseek` 的 files/images/betas/extensions；这些是 DSH 的额外能力，不是当前书友小说问答的必要条件。若未来需要，单独扩展。
+- 02b 必须复用 02a 的 `LlmRuntime`/`StreamChunk`/`BlockAssembler`/`RetryExecutor`，不能复制第二套 runtime。
+
+### 5.11 V1-02 裁决记录（2026-12-11）
+
+| # | 裁决 | 结论 | 文档位置 |
+|---|---|---|---|
+| 1 | Fallback | 显式 `RoutePlan`；首内容前才允许切换；不做隐式 failover | §5.1、§6.9 |
+| 2 | Retry | V1-02a 实现 `RetryExecutor`；V1-04 负责 `llm/retry` 持久化与恢复 | §5.2、§6.8 |
+| 3 | Session 写入 | LLM runtime 不写 Session；只发 attempt 帧；V1-04 落账 | §2、§6.6 |
+| 4 | Schema | 只扩展 reasoning；image/file/tool-addition/removal 后置 | §5.5、§6.13 |
+| 5 | 协议 | Responses / Chat / Messages 三种都做；拆 V1-02a / V1-02b | §5.9、§6.11.4 |
+| 6 | Circuit breaker | 不继承旧全局 breaker；需要时另设显式 route policy | §5.7 |
 
 ## 6. 设计契约
 
@@ -544,6 +583,7 @@ src/bookfriend/harness/llm/
     __init__.py
     openai_responses.py
     openai_chat.py
+    # V1-02b: deepseek_messages.py（02a 不创建）
   config.py         # LlmProviderConfig, LlmModelConfig
 ```
 
@@ -853,7 +893,7 @@ AssistantStreamRecord =
 
 ### 6.6 Attempt 帧
 
-V1-02 不写 Session，但 retry 必须按 attempt 结算；否则“先输出一半，再重试”会让消费者无法区分两次尝试。
+V1-02a 不写 Session，但 retry 必须按 attempt 结算；否则“先输出一半，再重试”会让消费者无法区分两次尝试。
 
 ```python
 @dataclass(frozen=True)
@@ -927,7 +967,7 @@ V1-04 映射：
 - `AbortedOutcome` 且 `visible_blocks` 非空 -> `assistant/message {interrupted: true}`；
 - `AbortedOutcome` 且无可见内容 -> `assistant/attempt`。
 
-`AttemptEnd` 是 settlement barrier：调用方必须先持久化/处理它，再消费后续 `RetrySchedule` / `FallbackSchedule`；持久化失败必须终止，不能继续 retry/fallback。V1-02 的 executor 只负责发出帧，不替调用方做这个决定。
+`AttemptEnd` 是 settlement barrier：调用方必须先持久化/处理它，再消费后续 `RetrySchedule` / `FallbackSchedule`；持久化失败必须终止，不能继续 retry/fallback。V1-02a 的 executor 只负责发出帧，不替调用方做这个决定。
 
 ### 6.7 LlmRuntime
 
@@ -1062,7 +1102,7 @@ class RetryExecutor:
    - 等待成功 -> 调用 `on_started`（V1-04 在这里 append `llm/retry-started`），更新 state，进入下一次 attempt。
 7. `maxRetries` 是首次之后的重试次数；`max_retries=0` 表示不重试。
 8. `always` 模式无上限，直到成功、取消或调用方停止；测试必须用 cancel 收尾。`always` 忽略 `max_retries` / `retryable_codes`，但字段仍保留在类型里，便于配置复用。
-9. `state` 由调用方持有；V1-04 用 Session projection 恢复 `retry`/`retry_id`，V1-02 不藏全局状态。Executor 内部维护当前 retry；每个 `RetrySchedule` 都携带 `retry`/`retry_id`，调用方据此持久化。结束时最后一条 schedule 即最新状态；没有 schedule 则 state 不变。
+9. `state` 由调用方持有；V1-04 用 Session projection 恢复 `retry`/`retry_id`，V1-02a 不藏全局状态。Executor 内部维护当前 retry；每个 `RetrySchedule` 都携带 `retry`/`retry_id`，调用方据此持久化。结束时最后一条 schedule 即最新状态；没有 schedule 则 state 不变。
 10. `random` 只用于测试确定性；生产默认 `random.random`。
 11. `on_scheduled` / `on_started` 抛错视为 fail-closed：不继续等待或重试，向上传播。V1-04 的 Session append 失败不能被吞。
 
@@ -1125,7 +1165,7 @@ class FallbackExecutor:
 
 retry 状态按 provider+policyKey 隔离；每条 route 通过 `state_for_route` 取自己的 `RetryState`，不能把 primary 的 retry 计数带到 fallback。V1-04 用 Session projection 实现这个回调。
 
-**为什么不允许内容后 fallback**：DSH 在 step 准备后固定 provider/model，避免把不同 provider 的 token、cache、content policy 混在一起。V1-02 的 route plan 是显式扩展，但仍然遵守“内容一旦开始就固定路由”的底线。
+**为什么不允许内容后 fallback**：DSH 在 step 准备后固定 provider/model，避免把不同 provider 的 token、cache、content policy 混在一起。V1-02a 的 route plan 是显式扩展，但仍然遵守“内容一旦开始就固定路由”的底线。
 
 ### 6.10 Transport / SSE / timeout / cancel
 
@@ -1373,9 +1413,23 @@ finish 映射：
 - 空响应 -> `EMPTY_RESPONSE`；
 - tool args 校验同上。
 
-#### 6.11.4 不使用 DeepSeek Messages adapter
+#### 6.11.4 V1-02b 的 Messages adapter（本 V1 不实现，但必须留 seam）
 
-DSH 的 `llm-deepseek` 是 Messages API（thinking/tool_use/content_block），当前项目的 DeepSeek/MiMo 路由走 OpenAI-compatible Responses/Chat。V1-02 实现实际使用的两个协议，adapter 接口由两种协议证明；Messages adapter 等路由真正需要时再加。这不是降级：当前产品没有 Messages 路由，强行实现一个未使用协议会扩大测试面且无法真实验收。
+DSH 的 `llm-deepseek` 是 Messages API（thinking/tool_use/content_block），当前书友的 DeepSeek/MiMo 路由走 OpenAI-compatible Responses/Chat。用户已裁决三种协议都做，但拆成两个 V1：
+
+- V1-02a：只实现 Responses + Chat；
+- V1-02b：实现 Messages adapter。
+
+V1-02a 必须保证以下 seam，使 02b 不需要改 runtime：
+
+- `ReasoningBlock` / `ToolCallBlock` / `ReplayEnvelope` / `TokenUsage` 已能表达 Messages 的 thinking、tool_use、cache 和 signature；
+- `LlmAdapter` / `PreparedLlmCall` / `LlmRuntime` 中不出现 Responses/Chat 专属分支；
+- `for_adapter` 按 adapter 实例剥离 replay state，避免跨 adapter 透传 signature；
+- `StreamChunk` 的 block-start/end 与 reasoning-delta 足以表达 Messages 的 content_block 生命周期；
+- `FinishReason` 已覆盖 stop / tool-calls / max-tokens / aborted / error；
+- `GenerateOptions.reasoning_effort` 能映射 Messages 的 thinking effort。
+
+02b 新增 `adapters/deepseek_messages.py`、Messages serialize/translate（具体文件名在 02b 文档定），复用 02a 的 transport/SSE/assembler/attempt/retry。02b 不实现 DSH `llm-deepseek` 的 files/images/betas/extensions。
 
 ### 6.12 Usage 归一化
 
@@ -1427,7 +1481,7 @@ cache_write = None
 
 ### 6.13 Session schema 扩展
 
-V1-02 需要改 `src/bookfriend/harness/session/events.py`：
+V1-02a 需要改 `src/bookfriend/harness/session/events.py`：
 
 1. `_validate_blocks` 接受 `reasoning`：
    - `type == "reasoning"`；
@@ -1497,11 +1551,13 @@ class LlmProviderConfig:
 5. `retry.py` / `fallback.py`：policy、executor、callbacks。
 6. `adapters/openai_responses.py` / `openai_chat.py`：真实协议。
 7. `session/events.py` reasoning/source/usage 扩展。
-8. 测试与文档反哺。
+8. 测试与前向兼容（fake Messages-like adapter）。
+9. 文档反哺。
+10. V1-02b 另做 Messages adapter，不塞进 02a。
 
 ## 7. 验收标准
 
-V1-02 完成必须全部满足。
+V1-02a 完成必须全部满足。
 
 ### 7.1 流式
 
@@ -1578,7 +1634,7 @@ V1-02 完成必须全部满足。
 - assistant reasoning block 可持久化并通过 V1-01 validator。
 - assistant source/usage 形状按 §6.13 校验。
 - text/tool-call 行为不变；V1-01 全部测试通过。
-- V1-02 不 append Session；没有新的 `assistant/message` 写入路径。
+- V1-02a 不 append Session；没有新的 `assistant/message` 写入路径。
 
 ### 7.10 边界与质量
 
@@ -1586,27 +1642,33 @@ V1-02 完成必须全部满足。
 - 不修改 server/API/前端。
 - 没有模块级可变 registry / 全局 dict 冒充注册表。
 - 没有临时线程 + dict 冒充 retry/fallback 状态。
-- ruff clean；全量后端测试通过；新增 V1-02 测试通过。
+- ruff clean；全量后端测试通过；新增 V1-02a 测试通过。
 - 不需要真实 API key；本地 SSE server + fake transport 即可验收。
+
+### 7.11 V1-02a 对 V1-02b 的前向兼容
+
+- 注册一个 fake Messages-like adapter（只实现测试用的协议形状），能发 thinking/reasoning、tool_use、usage、replay state；runtime 无需改动即可流式、装配、取消。
+- runtime 不出现 provider/protocol 分支；`for_adapter` 正确剥离跨 adapter replay state。
+- V1-02a 不验收真实 Messages；真实 Messages 在 V1-02b 验收。
 
 ## 8. 测试计划
 
 新增：
 
 ```text
-tests/test_harness_v1_02_types.py
-tests/test_harness_v1_02_sse.py
-tests/test_harness_v1_02_assembler.py
-tests/test_harness_v1_02_stream.py
-tests/test_harness_v1_02_transport.py
-tests/test_harness_v1_02_responses_adapter.py
-tests/test_harness_v1_02_chat_adapter.py
-tests/test_harness_v1_02_runtime.py
-tests/test_harness_v1_02_retry.py
-tests/test_harness_v1_02_fallback.py
-tests/test_harness_v1_02_cancel.py
-tests/test_harness_v1_02_usage.py
-tests/test_harness_v1_02_session_schema.py
+tests/test_harness_v1_02a_types.py
+tests/test_harness_v1_02a_sse.py
+tests/test_harness_v1_02a_assembler.py
+tests/test_harness_v1_02a_stream.py
+tests/test_harness_v1_02a_transport.py
+tests/test_harness_v1_02a_responses_adapter.py
+tests/test_harness_v1_02a_chat_adapter.py
+tests/test_harness_v1_02a_runtime.py
+tests/test_harness_v1_02a_retry.py
+tests/test_harness_v1_02a_fallback.py
+tests/test_harness_v1_02a_cancel.py
+tests/test_harness_v1_02a_usage.py
+tests/test_harness_v1_02a_session_schema.py
 ```
 
 覆盖：
@@ -1618,7 +1680,7 @@ tests/test_harness_v1_02_session_schema.py
 - transport：本地 HTTP server、首字节、取消关闭、超时、HTTP 错误体、连接错误。
 - responses adapter：文本/推理/tool call、usage、completed/incomplete/failed、空响应、非法 tool args、content filter。
 - chat adapter：文本/推理/tool call by index、usage-only chunk、finish 延迟、`[DONE]`、EOF、空响应、非法 args。
-- runtime：register/replace/dispose、重复 provider、prepare 默认值、dispatch once、config drift、NO_ADAPTER、adapter throw、consumer early close、for_adapter replay 剥离。
+- runtime：register/replace/dispose、重复 provider、prepare 默认值、dispatch once、config drift、NO_ADAPTER、adapter throw、consumer early close、for_adapter replay 剥离、fake Messages-like adapter 前向兼容。
 - retry：正常/always、maxRetries、非重试码、retry-after、backoff 边界、取消、callback 顺序、state 恢复、policy key。
 - fallback：成功、首内容前切换、首内容后禁止、码白名单、fallback 失败、取消。
 - cancel：connect/stream/silent/retry wait、线程清理、幂等。
@@ -1641,13 +1703,15 @@ tests/test_harness_v1_02_session_schema.py
 | fallback 违背 DSH 路由固定 | provider/cache 混乱 | 显式 route plan；内容后禁止切换；文档标注项目扩展 |
 | usage cache 语义因协议不同 | 计费/预算偏差 | adapter 特定归一化；fixture 精确断言 |
 | reasoning block 扩展触碰 V1-01 | 回归 | 只加 reasoning；V1-01 全量测试；source/usage 可选兼容 |
-| 两个 adapter 范围过大 | V1-02 延期 | 只做当前真实协议；不做 Messages/image/file |
+| 两个 adapter 范围过大 | V1-02a 延期 | 02a 只做当前真实协议；Messages 在 02b；image/file 后置 |
+| 02a 抽象漏掉 Messages 需要 | 02b 被迫改 runtime | 02a 加 fake Messages-like adapter 测试 + 审查 gate |
+| Messages 延后到 02b | 真实端点未验证 | 02b 用 mock + fixture + 真实 smoke；没有端点不宣称生产可用 |
 | 无 Session 集成 | “不污染 session”只能在 LLM 层证明 | attempt recorder 测试；V1-04 再做真实 session 落盘验收 |
 | 旧应用不受影响 | 无法端到端看到新 runtime | 预期如此；V1-04/06 再接 |
 
 回滚：
 
-- V1-02 是独立包 `harness/llm/`，不接 server/API/前端；
+- V1-02a 是独立包 `harness/llm/`，不接 server/API/前端；
 - 删除 `harness/llm/` 与新增测试即可回滚；
 - Session schema 扩展只增加 reasoning/source/usage 校验，回滚时恢复 `events.py` 即可；
 - 旧应用始终走旧 `novel_harness.llm`，不受影响。
@@ -1656,14 +1720,15 @@ tests/test_harness_v1_02_session_schema.py
 
 实现完成后：
 
-1. `docs/dsh-wiki/17-migration-saas.md` 增加“V1-02 实施注记”：
+1. `docs/dsh-wiki/17-migration-saas.md` 增加“V1-02a / V1-02b 实施注记”：
    - 实际包结构；
-   - adapter 只做当前 Responses/Chat，不做 Messages；
+   - 02a 做 Responses/Chat；02b 做 Messages；02a 保证 seam；
    - retry executor 与 V1-04 的持久化分工；
    - 显式 route plan fallback 是项目扩展，DSH 没有自动 failover；
    - reasoning block schema 扩展；
-   - `maxRetries` 语义与旧项目的差异。
-2. `docs/开发404.md` 状态表更新 V1-02 文档链接与状态。
+   - `maxRetries` 语义与旧项目的差异；
+   - 拆分原因与 Messages 真实端点验收边界。
+2. `docs/开发404.md` 状态表更新 V1-02a / V1-02b 的文档链接与状态。
 3. 如果实现中发现 wiki 12 的行号/片段漂移，按源码修正并重新跑证据审计。
 4. 证据审计必须保持 `0 missing / 0 bad range / 0 snippet miss / 0 page without evidence`。
 
@@ -1683,8 +1748,10 @@ tests/test_harness_v1_02_session_schema.py
 - [ ] cancel 真正关闭 socket；idle timeout 分类 TIMEOUT。
 - [ ] usage cache 减法与 total 一致性。
 - [ ] reasoning/source/usage schema 扩展不破坏 V1-01。
+- [ ] 02a 能在不改 runtime 的情况下注册 fake Messages-like adapter。
+- [ ] 02a 的公共类型已覆盖 thinking/tool_use/usage/replay seam。
 - [ ] core 不 import 旧模块；未改 server/API/前端。
 - [ ] 无临时 dict/thread 冒充 registry 或 retry 状态。
 - [ ] 全量测试、ruff、wiki 审计通过。
 
-审查发现必须写入本文件与 `docs/开发404.md`；有阻塞问题必须修复并补测试，不能带入 V1-03。
+审查发现必须写入本文件与 `docs/开发404.md`；有阻塞问题必须修复并补测试，不能带入 V1-02b / V1-03。
