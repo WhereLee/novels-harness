@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +18,13 @@ from bookfriend.library import BookRecord, Library
 from bookfriend.session import SessionStore
 from bookfriend.sessions import SessionMeta
 from bookfriend import server
+
+
+def test_looks_like_followup_markers() -> None:
+    assert server._looks_like_followup("继续")
+    assert server._looks_like_followup("为什么不是洪七公？")
+    assert server._looks_like_followup("那江南六怪呢")
+    assert not server._looks_like_followup("黄蓉第一次出场")
 
 
 def make_client(tmp_path: Path, monkeypatch: Any) -> TestClient:

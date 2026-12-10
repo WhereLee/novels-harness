@@ -154,12 +154,13 @@ def _quoted_line_spans(
 
     if span.kind != "read":
         return []
-    lines: list[tuple[int, str, str]] = []
+    lines: list[tuple[int, str, str, str]] = []
     for line in span.text.splitlines():
         line_no, body = _number_and_body(line)
         if line_no is None:
             continue
-        lines.append((line_no, normalize_quote(body), line))
+        strict = normalize_quote(body)
+        lines.append((line_no, strict, _content_chars(strict), line))
     if not lines:
         return []
 
@@ -168,12 +169,18 @@ def _quoted_line_spans(
     for quote in normalized_quotes:
         if not quote:
             continue
+        loose_quote = _content_chars(quote)
         best: tuple[int, int, int] | None = None
         for start in range(len(lines)):
             combined = ""
+            combined_loose = ""
             for end in range(start, min(len(lines), start + 40)):
                 combined += lines[end][1]
-                if quote in combined:
+                combined_loose += lines[end][2]
+                matched = quote in combined or (
+                    bool(loose_quote) and loose_quote in combined_loose
+                )
+                if matched:
                     span_len = end - start
                     if (
                         best is None
@@ -197,7 +204,7 @@ def _quoted_line_spans(
                 start=key[0],
                 end=key[1],
                 text="\n".join(
-                    item[2]
+                    item[3]
                     for item in lines[start_index : end_index + 1]
                 ),
                 kind="quoted",
@@ -242,8 +249,13 @@ def mark_quoted(
             out.extend(localized)
             continue
         text = normalize_quote(span.text)
+        loose_text = _content_chars(text)
         if any(
             part in text
+            or (
+                bool(normalize_quote_loose(part))
+                and normalize_quote_loose(part) in loose_text
+            )
             for quote in normalized_quotes
             for part in quote_parts(quote)
         ):
@@ -260,6 +272,16 @@ def _content_chars(text: str) -> str:
         for char in normalize_quote(text)
         if char.isalnum() or "\u4e00" <= char <= "\u9fff"
     )
+
+
+def normalize_quote_loose(text: str) -> str:
+    """Punctuation-insensitive quote normalization.
+
+    Models routinely change a comma to a full stop at the end of a quote.
+    That must not turn a real original sentence into an unverified quote.
+    """
+
+    return _content_chars(text)
 
 
 def _gram_set(text: str, size: int) -> set[str]:

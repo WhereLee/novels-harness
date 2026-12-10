@@ -1,0 +1,203 @@
+# Remaining Work Plan
+
+Status: active  
+Created: 2026-12-10  
+Related: `docs/ENGINEERING_ROADMAP.md`, `docs/AI_RELIABILITY_ITERATIONS.md`,
+`docs/FRONTEND_REWRITE_BRIEF.md`
+
+This is the working plan after the P0/P1 reliability pass and the first reader
+frontend rewrite. Items are ordered by reader-visible trust, then reliability,
+then craft and data.
+
+## P0 — reader trust and correctness
+
+### 1. Citation punctuation mismatch
+
+Symptom: an answer quoted a real line, but the footer said “本轮未引用原句”
+because the quote changed a final `，` to `。`. The citation stayed as `search`
+instead of `quoted`.
+
+Fix (done):
+
+- `normalize_quote_loose()` ignores punctuation for containment.
+- `mark_quoted()` and read-line localization fall back to loose matching.
+- `_unverified_quotes()` / `_quote_is_observed()` use loose matching for
+  observed spans and full-corpus recall.
+- Frontend citation mismatch check ignores punctuation.
+- Test: `test_mark_quoted_tolerates_terminal_punctuation`.
+- Browser/API probe: quote answer now has `引用 1 处`, quoted line 81, no
+  “本轮未引用原句”.
+
+### 2. Cross-turn stance drift
+
+Symptom: after “继续”, the same question could silently switch from 李萍 to
+洪七公.
+
+Fix (done):
+
+- For an exact repeated question, the server finds the latest `ok` answer with
+  the same question and passes `prior_stance` into the agent state.
+- Explicit continuation/follow-up wording (继续/接着/那/为什么/展开/etc.) also
+  inherits the previous answer as a stance ledger.
+- The agent adds a `[立场连续性]` system instruction with that prior answer and
+  requires an explicit “我改选…，因为…” when changing.
+- Trace: `question_start.prior_stance=true`.
+- Probe: 李萍 → “继续” → “为什么不是洪七公？” all kept 李萍.
+
+Remaining:
+
+- The prior stance is a full 800-char answer, not a compact structured claim.
+  A future `Stance` object would be cleaner.
+- Very indirect topic shifts may still need the model’s judgment; the prompt
+  explicitly says to ignore the ledger on a new topic.
+
+### 3. Quote mode read wandering
+
+Symptom: quote questions can spend 4 reads and 60s because the model reads
+nearby ranges that miss the search hit.
+
+Fix (done and verified):
+
+- Quote-mode `read_chapter` redirects the first read that misses a search hit
+  to the latest hit window, even if the requested start is more than 5 lines
+  away.
+- After the hit line has been read once in that chapter, later explicit ranges
+  are allowed; this avoids repeatedly forcing the same window.
+- Explicit “开头/章首/第一次” reads are still exempt.
+- Trace: `read_hint_override`.
+- Probe: 60.3s / 6 tool calls → 26.9s / 5 tool calls; quoted citation still
+  correct (第40章 第267行).
+
+Remaining:
+
+- Could use a deterministic `read_hint` tool call for the first read instead of
+  relying on the model, but that is a larger change.
+- Non-quote questions still use the model’s requested ranges.
+
+
+## P1 — reliability and operations
+
+### 4. Provider-level cancel
+
+- `cancel_check` is now threaded through Responses/Chat/Fallback/Resilient
+  clients and checked before each attempt and each streamed line.
+- Unit test: a stream that emits one delta then observes cancel raises
+  `LLMError(kind="cancelled", emitted=True)`.
+- Remaining: a completely silent socket still waits for the stream read
+  timeout; closing the HTTP connection from another thread is a P2 item.
+
+### 5. Fake-provider fault suite
+
+Done unit coverage:
+
+- total deadline with a trickling fake SSE provider;
+- primary failure → fallback;
+- circuit-open skip;
+- emitted error does not fallback;
+- stream cancel after partial content;
+- retry sleep/deadline bounds.
+
+Still to add:
+
+- HTTP 429 / 500 / malformed SSE cases against a local fake provider;
+- a fake-provider integration script committed under `tests/` or `scripts/`;
+- CI wiring (currently validation is `ruff + pytest + npm lint/test/build`).
+
+### 6. Durable turn state across restart
+
+Current behavior:
+
+- completed turns are idempotent via JSONL `turn_id`;
+- an in-flight turn is lost on process restart;
+- frontend detects resume 404, clears the partial draft, and re-posts.
+
+Decision: defer a durable queue/Temporal until multi-user or server restarts
+become a real product requirement. Document the loss window.
+
+### 7. Metrics
+
+- `/api/metrics` includes totals, p50/p95 elapsed/TTFT, LLM counters, circuit
+  state, recent turns, fallback and narration on/off.
+- Still in-process; resets on restart.
+- Next: a small lab metrics view if the product needs history.
+
+## P2 — frontend craft and engineering
+
+### 8. Playwright / visual regression
+
+- Currently manual in-app browser + Lighthouse.
+- Add Playwright smoke:
+  - library → book → new session → send → stop → continue;
+  - citation drawer open/close;
+  - mobile drawer;
+  - disconnect/resume via a fetch wrapper or a test proxy.
+- Add screenshots at 390 / 768 / 1440 for library, empty chat, long answer,
+  streaming, stopped, error, citation drawer.
+- Wire `npm run test:e2e` and a visual snapshot check.
+
+### 9. 1440 / long content / keyboard / reduced motion
+
+- Run the 1440 screenshot pass (the current pass is 390/768/desktop-ish).
+- Long answer: check reading measure, scroll, citations.
+- Keyboard: tab order, drawer focus trap, Escape, composer focus.
+- Reduced motion: ensure animations settle.
+- Upload dialog and ask card E2E.
+
+### 10. Session list quality
+
+- 40+ old test sessions include many “新对话 1 轮” rows.
+- Add rename/delete or a “清理未命名会话” action; show a first-question
+  snippet if title is generic.
+- Consider a max visible list with search (already has search/grouping).
+
+### 11. Lab migration
+
+- New reader is served at `/`; `/legacy/?lab=1` keeps the old lab/knowledge
+  panel.
+- Decide whether to port lab process/knowledge into `web-next` or keep legacy
+  as an internal tool.
+
+## P3 — data and answer quality
+
+### 12. Map coverage
+
+- Current 射雕 map lacks 郭靖/黄蓉 entities; chapter 7/8 summaries omit 黄蓉.
+- Rebuild/backfill map entities and first-appearance fields, or make
+  “first appearance” questions force a text search/read path when the map lacks
+  the entity.
+- Acceptance: “黄蓉第一次出场” answers 第7章 with a cited line, in < 45s.
+
+### 13. Verifier / claim checker
+
+- `AnswerVerifier` and `ClaimChecker` exist but are not wired into the Web chat
+  path.
+- Wire a budgeted claim check for factual answers, with a small maximum, and
+  fail open with a note.
+- Keep it off for pure opinion/discussion turns.
+
+### 14. Real corpus replacement acceptance
+
+- Run `POST /api/books/{id}/replace` with a changed text and open an old
+  session in the browser.
+- Verify stale banners, hidden old citations, Journal fingerprint filtering,
+  and old-session behavior.
+- Decide: filter stale turns or fork a new session.
+
+### 15. Long-turn latency
+
+- Narration can be disabled per reader; quote mode still has 60–90s turns.
+- Measure after the read-hint change.
+- Next levers: fewer tool calls, faster model for tool planning, quote-only
+  first-read policy, provider total deadline (already present).
+
+## Session completion criteria
+
+This pass can stop when:
+
+1. citation punctuation and stance continuity are verified in browser/SSE;
+2. quote read-hint change is verified with a quote question;
+3. provider cancel unit test passes;
+4. frontend lint/test/build and backend ruff/pytest pass;
+5. docs and commits are updated.
+
+Items 8–15 remain follow-up work after this pass unless they become blocking.

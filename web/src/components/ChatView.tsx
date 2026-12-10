@@ -69,8 +69,7 @@ function readerCitations(citations: Citation[]): Citation[] {
 function normalizeCitationText(text: string): string {
   return text
     .replace(/^\s*\d+\t/gm, "")
-    .replace(/\s+/g, "")
-    .replace(/[“”‘’"'「」『』…]/g, "");
+    .replace(/[^\p{L}\p{N}]/gu, "");
 }
 
 function errorMessage(payload: ErrorPayload): string {

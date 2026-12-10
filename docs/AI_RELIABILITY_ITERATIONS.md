@@ -251,6 +251,65 @@ Evidence:
 - Fallback capability parity (tool calling, context window, cost) needs a
   policy rather than “whatever alias is configured”.
 
+## P0 follow-up — citation, stance, quote reads
+
+These were found by the reader after the P1 pass.
+
+### Citation punctuation mismatch
+
+A real quoted line could stay `search` instead of `quoted` when the model
+changed the final `，` to `。`. The reader then saw “本轮未引用原句” next to a
+real quote.
+
+- `normalize_quote_loose()` ignores punctuation for containment checks.
+- `mark_quoted()`, read-line localization, `_unverified_quotes()`, and
+  `_quote_is_observed()` all fall back to loose matching.
+- The citation drawer’s mismatch check ignores punctuation too.
+- Test: `test_mark_quoted_tolerates_terminal_punctuation`.
+- Browser: quote answer now shows `引用 1 处`; drawer opens the quoted line
+  (第40章 第267行) with no contradiction note.
+
+### Cross-turn stance drift
+
+An exact repeated question could silently switch from 李萍 to 洪七公.
+
+- For an exact repeated question, the server passes the latest `ok` answer as
+  `prior_stance`.
+- Follow-ups that start with 继续/接着/那/为什么/etc. or explicit continuation
+  words also inherit the previous answer as a stance ledger.
+- The agent adds `[立场连续性]` and requires “我改选…，因为…” when changing.
+- Trace: `question_start.prior_stance=true`.
+- Probe: 李萍 → “继续” → “为什么不是洪七公？” all kept 李萍; the second opened
+  “不是洪七公，理由很简单…”.
+
+### Quote-mode read wandering
+
+The model could read four ranges around a search hit and still miss it.
+
+- The first read that misses a search hit is redirected to the hit window
+  (`read_hint_override`).
+- Once a chapter’s hit line has been read, later explicit ranges are allowed;
+  this avoids forcing the same window repeatedly.
+- Explicit “开头/章首/第一次” reads stay exempt.
+- Probe: quote question 60.3s / 6 tool calls before; 26.9s / 5 tool calls
+  after, with the same correct quoted citation. Tool trace shows one override
+  per chapter, then the model’s requested ranges.
+
+### Provider cancel
+
+- `cancel_check` is threaded through Responses/Chat/Fallback/Resilient clients
+  and checked before each attempt and each streamed line.
+- Unit test: a stream that emits one delta then observes cancel raises
+  `LLMError(kind="cancelled", emitted=True)`.
+- Remaining: a completely silent socket still waits for the stream read
+  timeout; closing the HTTP connection from another thread is a P2 item.
+
+### Tests
+
+- Full backend suite: 359 passed.
+- `ruff check src/bookfriend src/novel_harness tests`: clean.
+- Frontend `npm run lint`, `npm test`, `npm run build`: clean.
+
 ## Next
 
 1. Fake provider fault suite (timeout, 429, 500, half stream, malformed SSE).

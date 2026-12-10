@@ -20,6 +20,7 @@ from .evidence import (
     EvidenceSpan,
     citations_from_spans,
     mark_quoted,
+    normalize_quote_loose,
     rank_spans_for_answer,
     spans_from_observation,
 )
@@ -495,6 +496,16 @@ class BookFriendAgent:
                 "工具返回后直接继续调用工具或给最终回答，最终回答里也"
                 "不要保留这类过程句。过程状态由界面自己显示。"
             )
+        prior_stance = str((state or {}).get("prior_stance", "")).strip()
+        if prior_stance:
+            system_prompt += (
+                "\n\n[立场连续性]\n"
+                "用户这次是在追问上一轮的话题。你上一轮的回答是：\n"
+                + prior_stance[:800]
+                + "\n如果这也是同一个话题，除非新证据真的改变了判断，否则"
+                "保持同一结论；如果改变，必须在开头明确说“我改选…，因为…”，"
+                "不能静默换人。如果用户已经转到新话题，忽略这段。"
+            )
         history_messages: list[dict[str, Any]] = list(history or [])
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": system_prompt},
@@ -507,6 +518,7 @@ class BookFriendAgent:
         timings: dict[str, int] = {}
         observed_spans: list[EvidenceSpan] = []
         search_hints: dict[int, list[tuple[int, int, int, int]]] = {}
+        read_ranges: dict[int, list[tuple[int, int]]] = {}
         search_seq = 0
 
         def log(**fields: Any) -> None:
@@ -751,6 +763,7 @@ class BookFriendAgent:
             tools_forbidden=tools_forbidden,
             answer_limit=answer_limit,
             narration=narration,
+            prior_stance=bool(prior_stance),
         )
         last_content = ""
         narration_parts: list[str] = []
@@ -899,6 +912,7 @@ class BookFriendAgent:
                     deadline=(
                         started + self.time_budget_s + self.final_grace_s
                     ),
+                    cancel_check=cancel_check,
                 )
             except _TurnCancelled:
                 return answer
@@ -1001,11 +1015,15 @@ class BookFriendAgent:
                             + self.time_budget_s
                             + self.final_grace_s
                         ),
+                        cancel_check=cancel_check,
                     )
                 except _TurnCancelled:
                     log(event="cancelled", step=step, in_stream=True)
                     return finish(last_content, "cancelled", "用户停止")
                 except Exception as exc:
+                    if getattr(exc, "kind", "") == "cancelled":
+                        log(event="cancelled", step=step, in_stream=True)
+                        return finish(last_content, "cancelled", "用户停止")
                     if getattr(exc, "kind", "") != "deadline":
                         raise
                     log(
@@ -1094,6 +1112,7 @@ class BookFriendAgent:
                     on_delta=delta_cb,
                     on_reasoning=reasoning_cb,
                     deadline=started + self.time_budget_s,
+                    cancel_check=cancel_check,
                 )
             except _StepTimeout:
                 timeout_retries += 1
@@ -1134,6 +1153,9 @@ class BookFriendAgent:
                 log(event="cancelled", step=step, in_stream=True)
                 return finish(last_content, "cancelled", "用户停止")
             except Exception as exc:
+                if getattr(exc, "kind", "") == "cancelled":
+                    log(event="cancelled", step=step, in_stream=True)
+                    return finish(last_content, "cancelled", "用户停止")
                 if getattr(exc, "kind", "") != "deadline":
                     raise
                 log(
@@ -1536,9 +1558,16 @@ class BookFriendAgent:
                             and not _START_REQUEST_RE.search(question)
                         )
                         if (
-                            chapter_start_read
-                            and _hint_distance(best) > 20
+                            not _START_REQUEST_RE.search(question)
+                            and (
+                                chapter_start_read
+                                or _hint_distance(best) > 5
+                            )
                             and not contains_hit
+                            and not any(
+                                low <= best[0] <= high
+                                for low, high in read_ranges.get(chapter, [])
+                            )
                         ):
                             new_start = max(1, best[0] - 20)
                             new_end = min(
@@ -1588,6 +1617,27 @@ class BookFriendAgent:
                 else:
                     usage.tool_calls += 1
                     observation = tools.execute(call.name, args_for_exec)
+                    if call.name == "read_chapter" and isinstance(
+                        observation, dict
+                    ):
+                        read_chapter_no = int(
+                            args_for_exec.get("chapter", 0) or 0
+                        )
+                        actual_start = int(
+                            observation.get(
+                                "start",
+                                args_for_exec.get("start", 1),
+                            )
+                            or 1
+                        )
+                        actual_end = int(
+                            observation.get("end", actual_start)
+                            or actual_start
+                        )
+                        if read_chapter_no:
+                            read_ranges.setdefault(
+                                read_chapter_no, []
+                            ).append((actual_start, actual_end))
                     if read_hint_note and isinstance(observation, dict):
                         observation = {
                             **observation,
@@ -2233,7 +2283,7 @@ class BookFriendAgent:
                     }
                 )
         result = self._result(question, answer, status, started, usage, trace, error)
-        result.observed_spans = len(observed_spans)
+        result.observed_spans = len(observed_spans or [])
         if answer and observed_spans:
             marked = mark_quoted(
                 observed_spans,
@@ -2741,6 +2791,7 @@ class BookFriendAgent:
             )
             if (
                 quote is None
+                or len(quote) < 4
                 or len(quote) >= 12
                 or quote in seen
             ):
@@ -2760,10 +2811,25 @@ class BookFriendAgent:
             self._normalize_quote(span.text)
             for span in (observed_spans or [])
         ]
+        observed_span_loose = [
+            normalize_quote_loose(span.text)
+            for span in (observed_spans or [])
+        ]
 
-        def contained(parts: list[str], haystack: str) -> bool:
+        def part_in(part: str, haystack: str, loose: str) -> bool:
+            normalized = self._normalize_quote(part)
+            if normalized and normalized in haystack:
+                return True
+            loose_part = normalize_quote_loose(part)
+            return bool(loose_part) and loose_part in loose
+
+        def contained(
+            parts: list[str],
+            haystack: str,
+            haystack_loose: str,
+        ) -> bool:
             return bool(haystack) and all(
-                self._normalize_quote(part) in haystack for part in parts
+                part_in(part, haystack, haystack_loose) for part in parts
             )
 
         def quote_parts(quote: str) -> list[str]:
@@ -2781,16 +2847,22 @@ class BookFriendAgent:
                 # may come from a different observed span.
                 return all(
                     any(
-                        self._normalize_quote(part) in text
-                        for text in observed_span_texts
+                        part_in(part, text, loose)
+                        for text, loose in zip(
+                            observed_span_texts,
+                            observed_span_loose,
+                        )
                     )
                     for part in parts
                 )
             # A continuous quote must live in one observed span, not be
             # stitched together across chapters/tools.
             return any(
-                self._normalize_quote(parts[0]) in text
-                for text in observed_span_texts
+                part_in(parts[0], text, loose)
+                for text, loose in zip(
+                    observed_span_texts,
+                    observed_span_loose,
+                )
             )
 
         unresolved = [
@@ -2809,6 +2881,14 @@ class BookFriendAgent:
         if text is None:
             text = self._normalize_quote(self.book.full_text())
             setattr(self.book, "_normalized_full_text", text)
+        text_loose = getattr(
+            self.book,
+            "_normalized_full_text_loose",
+            None,
+        )
+        if text_loose is None:
+            text_loose = normalize_quote_loose(self.book.full_text())
+            setattr(self.book, "_normalized_full_text_loose", text_loose)
         self._quote_corpus = text
 
         misses: list[str] = []
@@ -2818,7 +2898,7 @@ class BookFriendAgent:
             # read this turn.  If it only exists elsewhere in the book, it is
             # "recalled": real, but not tool-grounded.  Keep it rather than
             # deleting a correct quote; the UI/trace can show the difference.
-            if contained(quote_parts(quote), text):
+            if contained(quote_parts(quote), text, text_loose):
                 recalled.append(quote)
                 continue
             misses.append(quote)
@@ -2838,11 +2918,21 @@ class BookFriendAgent:
         texts = [
             self._normalize_quote(span.text) for span in observed_spans
         ]
-        if len(parts) > 1:
-            return all(
-                any(part in text for text in texts) for part in parts
+        loose_texts = [
+            normalize_quote_loose(span.text) for span in observed_spans
+        ]
+
+        def found(part: str) -> bool:
+            if any(part in text for text in texts):
+                return True
+            loose_part = normalize_quote_loose(part)
+            return bool(loose_part) and any(
+                loose_part in text for text in loose_texts
             )
-        return any(parts[0] in text for text in texts)
+
+        if len(parts) > 1:
+            return all(found(part) for part in parts)
+        return found(parts[0])
 
     def _short_quote_answer(
         self,

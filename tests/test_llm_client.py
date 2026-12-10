@@ -9,6 +9,7 @@ from novel_harness.config import ModelSpec, ProviderConfig
 from novel_harness.llm import (
     ChatClient,
     FallbackClient,
+    LLMError,
     ResponsesClient,
     _cached_tokens,
     _headers,
@@ -769,3 +770,27 @@ def test_chat_client_sends_api_key_header_only_for_mimo(
     assert mimo_headers["api-key"] == "test-key"
     assert "api-key" not in deepseek_headers
     assert deepseek_headers["authorization"] == "Bearer test-key"
+
+def test_stream_cancel_check_stops_after_partial_content(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lines = [
+        sse({"type": "response.output_text.delta", "delta": "a"}) + "\n",
+        sse({"type": "response.output_text.delta", "delta": "b"}) + "\n",
+    ]
+    patch_urlopen(monkeypatch, FakeHTTPResponse(lines=lines))
+    client = ResponsesClient(provider(), model())
+    state = {"stop": False}
+
+    def on_delta(text: str) -> None:
+        state["stop"] = True
+
+    with pytest.raises(LLMError) as exc_info:
+        client.chat(
+            [{"role": "user", "content": "q"}],
+            on_delta=on_delta,
+            cancel_check=lambda: state["stop"],
+        )
+
+    assert exc_info.value.kind == "cancelled"
+    assert exc_info.value.emitted is True

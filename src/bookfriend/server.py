@@ -705,6 +705,46 @@ def _answered_count(store: Any) -> int:
     )
 
 
+def _looks_like_followup(text: str) -> bool:
+    """Heuristic: explicit continuations should keep the previous stance."""
+
+    stripped = str(text or "").strip()
+    if not stripped:
+        return False
+    if stripped in {
+        "继续",
+        "接着说",
+        "然后呢",
+        "展开",
+        "详细说",
+        "展开说说",
+        "还有呢",
+        "真的吗",
+        "是吗",
+        "怎么说",
+    }:
+        return True
+    return stripped.startswith(
+        (
+            "继续",
+            "接着",
+            "然后",
+            "那",
+            "为什么",
+            "怎么",
+            "展开",
+            "详细",
+            "再说",
+            "还有",
+            "可是",
+            "但是",
+            "所以",
+            "如果是",
+            "有没有",
+        )
+    )
+
+
 def _last_answer(
     store: Any,
     *,
@@ -2191,6 +2231,21 @@ def send_message(
                 )
                 if meta.pending_ask:
                     state["pending_ask"] = meta.pending_ask
+                prior_answers = [
+                    turn
+                    for turn in store.turns()
+                    if turn.get("status") == "ok"
+                    and str(turn.get("question", "")).strip() == text
+                    and str(turn.get("answer", "")).strip()
+                ]
+                if prior_answers:
+                    state["prior_stance"] = str(
+                        prior_answers[-1].get("answer", "")
+                    ).strip()[:800]
+                elif _looks_like_followup(text):
+                    state["prior_stance"] = str(
+                        state.get("ai_last_stance", "")
+                    ).strip()[:800]
                 prior_text, prior_id = _session_prior(record, meta)
                 agent = _make_agent(
                     record,

@@ -13,7 +13,6 @@ from bookfriend.knowledge import (
 )
 from bookfriend.library import BookRecord
 from bookfriend.prior_selection import PriorSelectionRunner, _citation_count
-from novel_harness.book import Book
 
 
 def make_record(tmp_path: Path) -> BookRecord:

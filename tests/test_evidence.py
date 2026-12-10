@@ -52,6 +52,39 @@ def test_spans_from_tool_trace_ignores_non_text_tools() -> None:
     assert len(spans) == 1
 
 
+def test_mark_quoted_tolerates_terminal_punctuation() -> None:
+    spans = spans_from_tool_trace(
+        [
+            {
+                "tool": "search_text",
+                "args": {"pattern": "杨康"},
+                "observation": {
+                    "hits": [
+                        {
+                            "chapter": 37,
+                            "line": 83,
+                            "title": "第36章 大军西征",
+                            "text": (
+                                "杨康设毒计害死江南五怪，到头来却沾上了"
+                                "南希仁的毒血，当真报应不爽，身上都感到"
+                                "一阵寒意。"
+                            ),
+                        }
+                    ]
+                },
+            }
+        ]
+    )
+
+    marked = mark_quoted(
+        spans,
+        ["杨康设毒计害死江南五怪，到头来却沾上了南希仁的毒血，当真报应不爽。"],
+    )
+
+    assert marked[0].kind == "quoted"
+    assert marked[0].start == 83
+
+
 def test_mark_quoted_only_marks_spans_containing_the_quote() -> None:
     spans = spans_from_tool_trace(
         [

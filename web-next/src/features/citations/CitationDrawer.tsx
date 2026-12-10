@@ -14,8 +14,7 @@ type Props = {
 function normalize(text: string): string {
   return text
     .replace(/^\s*\d+\t/gm, "")
-    .replace(/\s+/g, "")
-    .replace(/[“”‘’"'「」『』…]/g, "");
+    .replace(/[^\p{L}\p{N}]/gu, "");
 }
 
 export function CitationDrawer({

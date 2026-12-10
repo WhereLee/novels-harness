@@ -407,6 +407,7 @@ class ResponsesClient:
         on_delta: Callable[[str], None] | None = None,
         on_reasoning: Callable[[str], None] | None = None,
         deadline: float | None = None,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> LLMResponse:
         if on_delta is not None or on_reasoning is not None:
             return self._stream(
@@ -419,6 +420,7 @@ class ResponsesClient:
                 on_delta=on_delta,
                 on_reasoning=on_reasoning,
                 deadline=deadline,
+                cancel_check=cancel_check,
             )
         return self._complete(
             messages,
@@ -428,6 +430,7 @@ class ResponsesClient:
             temperature=temperature,
             extra_body=extra_body,
             deadline=deadline,
+            cancel_check=cancel_check,
         )
 
     def _payload(
@@ -477,6 +480,7 @@ class ResponsesClient:
         extra_body: dict[str, Any] | None,
         temperature: float | None = None,
         deadline: float | None = None,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> LLMResponse:
         payload = self._payload(
             messages,
@@ -490,6 +494,8 @@ class ResponsesClient:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         last_error: Exception | None = None
         for attempt in range(self.provider.max_retries):
+            if cancel_check is not None and cancel_check():
+                raise LLMError("用户已取消", kind="cancelled")
             request = urllib.request.Request(
                 self._url(),
                 data=body,
@@ -590,6 +596,7 @@ class ResponsesClient:
         on_reasoning: Callable[[str], None] | None,
         temperature: float | None = None,
         deadline: float | None = None,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> LLMResponse:
         payload = self._payload(
             messages,
@@ -603,6 +610,8 @@ class ResponsesClient:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         last_error: Exception | None = None
         for attempt in range(self.provider.max_retries):
+            if cancel_check is not None and cancel_check():
+                raise LLMError("用户已取消", kind="cancelled")
             emitted = False
             started = time.monotonic()
             content_parts: list[str] = []
@@ -627,6 +636,12 @@ class ResponsesClient:
                 ) as resp:
                     current_event = ""
                     for raw_line in resp:
+                        if cancel_check is not None and cancel_check():
+                            raise LLMError(
+                                "用户已取消",
+                                emitted=emitted,
+                                kind="cancelled",
+                            )
                         if (
                             deadline is not None
                             and time.monotonic() >= deadline
@@ -989,6 +1004,7 @@ class ResilientClient:
         on_delta: Callable[[str], None] | None = None,
         on_reasoning: Callable[[str], None] | None = None,
         deadline: float | None = None,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> LLMResponse:
         kwargs = {
             "messages": messages,
@@ -1000,6 +1016,7 @@ class ResilientClient:
             "on_delta": on_delta,
             "on_reasoning": on_reasoning,
             "deadline": deadline,
+            "cancel_check": cancel_check,
         }
         if not self._breaker.allow():
             _inc_counter("circuit_open")
@@ -1059,6 +1076,7 @@ class FallbackClient:
         on_delta: Callable[[str], None] | None = None,
         on_reasoning: Callable[[str], None] | None = None,
         deadline: float | None = None,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> LLMResponse:
         kwargs = {
             "tools": tools,
@@ -1068,6 +1086,7 @@ class FallbackClient:
             "extra_body": extra_body,
             "on_delta": on_delta,
             "deadline": deadline,
+            "cancel_check": cancel_check,
         }
         try:
             response = self.primary.chat(
@@ -1214,6 +1233,7 @@ class ChatClient:
         on_delta: Callable[[str], None] | None = None,
         on_reasoning: Callable[[str], None] | None = None,
         deadline: float | None = None,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> LLMResponse:
         if on_delta is not None or on_reasoning is not None:
             return self._chat_stream(
@@ -1226,6 +1246,7 @@ class ChatClient:
                 on_delta=on_delta,
                 on_reasoning=on_reasoning,
                 deadline=deadline,
+                cancel_check=cancel_check,
             )
         payload: dict[str, Any] = {
             "model": self.model.model,
@@ -1253,6 +1274,8 @@ class ChatClient:
 
         last_error: Exception | None = None
         for attempt in range(self.provider.max_retries):
+            if cancel_check is not None and cancel_check():
+                raise LLMError("用户已取消", kind="cancelled")
             request = urllib.request.Request(
                 self._url(),
                 data=body,
@@ -1376,6 +1399,7 @@ class ChatClient:
         on_delta: Callable[[str], None] | None,
         on_reasoning: Callable[[str], None] | None = None,
         deadline: float | None = None,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> LLMResponse:
         payload: dict[str, Any] = {
             "model": self.model.model,
@@ -1400,6 +1424,8 @@ class ChatClient:
 
         last_error: Exception | None = None
         for attempt in range(self.provider.max_retries):
+            if cancel_check is not None and cancel_check():
+                raise LLMError("用户已取消", kind="cancelled")
             emitted = False
             started = time.monotonic()
             request = urllib.request.Request(
@@ -1422,6 +1448,12 @@ class ChatClient:
                     ),
                 ) as resp:
                     for raw_line in resp:
+                        if cancel_check is not None and cancel_check():
+                            raise LLMError(
+                                "用户已取消",
+                                emitted=emitted,
+                                kind="cancelled",
+                            )
                         if (
                             deadline is not None
                             and time.monotonic() >= deadline

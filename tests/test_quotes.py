@@ -175,7 +175,7 @@ def test_mark_unverified_quotes_removes_quotes_and_adds_note() -> None:
 
     assert "“从来没有把弟子的死活放在心上”" not in marked
     assert "从来没有把弟子的死活放在心上" in marked
-    assert "暂不作为原文引用" in marked
+    assert "这句我没在原文里核到" in marked
 
 
 def test_strip_sycophantic_opener() -> None:
@@ -341,7 +341,7 @@ def test_finalize_marks_unverified_quotes() -> None:
         False,
     )
 
-    assert "暂不作为原文引用" in result.answer
+    assert "这句我没在原文里核到" in result.answer
     assert any(
         event.get("event") == "quote_unverified" for event in result.trace
     )
