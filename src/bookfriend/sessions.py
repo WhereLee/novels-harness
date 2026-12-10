@@ -89,15 +89,33 @@ class SessionManager:
             return None
         return SessionMeta.from_dict(data)
 
-    def save(self, meta: SessionMeta) -> None:
-        meta.updated_at = _now()
+    def save(self, meta: SessionMeta, *, touch: bool = True) -> None:
+        if touch:
+            meta.updated_at = _now()
         write_json_atomic(self.path(meta.id), meta.to_dict())
+
+    def _backfill_title(self, meta: SessionMeta) -> None:
+        """Use the first question for old sessions stuck on “新对话”."""
+
+        try:
+            turns = self.store(meta).turns()
+        except OSError:
+            return
+        for turn in turns:
+            question = str(turn.get("question", "")).strip()
+            if not question:
+                continue
+            meta.title = " ".join(question.split())[:28]
+            self.save(meta, touch=False)
+            return
 
     def list(self) -> list[SessionMeta]:
         out: list[SessionMeta] = []
         for path in self.root.glob("*.json"):
             meta = self.get(path.stem)
             if meta is not None:
+                if meta.title == "新对话":
+                    self._backfill_title(meta)
                 out.append(meta)
         out.sort(key=lambda item: item.updated_at, reverse=True)
         return out

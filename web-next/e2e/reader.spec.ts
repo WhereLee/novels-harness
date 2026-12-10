@@ -1,0 +1,166 @@
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+
+type Book = { id: string; title: string };
+type Session = { id: string; answered_count?: number; message_count?: number };
+
+type Picked = { book: Book; session: Session; url: string };
+
+async function pickSession(request: APIRequestContext): Promise<Picked> {
+  const booksResponse = await request.get("/api/books");
+  expect(booksResponse.ok()).toBeTruthy();
+  const books = (await booksResponse.json()) as Book[];
+  test.skip(books.length === 0, "本地书库为空，先上传一本书再跑 E2E");
+
+  for (const book of books) {
+    const sessionsResponse = await request.get(
+      `/api/books/${book.id}/sessions`,
+    );
+    if (!sessionsResponse.ok()) continue;
+    const sessions = (await sessionsResponse.json()) as Session[];
+    const session =
+      sessions.find((item) => (item.answered_count ?? 0) > 0) ?? sessions[0];
+    if (!session) continue;
+    return {
+      book,
+      session,
+      url: `/books/${book.id}/sessions/${session.id}`,
+    };
+  }
+  test.skip(true, "这本书还没有会话，先问一个问题再跑 E2E");
+  throw new Error("unreachable");
+}
+
+async function pickSessionWithCitations(
+  request: APIRequestContext,
+): Promise<Picked> {
+  const books = (await (await request.get("/api/books")).json()) as Book[];
+  for (const book of books) {
+    const sessions = (await (
+      await request.get(`/api/books/${book.id}/sessions`)
+    ).json()) as Session[];
+    for (const session of sessions.slice(0, 25)) {
+      const response = await request.get(`/api/sessions/${session.id}`);
+      if (!response.ok()) continue;
+      const detail = (await response.json()) as {
+        turns?: Array<{ citations?: unknown[] }>;
+      };
+      if (
+        (detail.turns ?? []).some(
+          (turn) => (turn.citations ?? []).length > 0,
+        )
+      ) {
+        return {
+          book,
+          session,
+          url: `/books/${book.id}/sessions/${session.id}`,
+        };
+      }
+    }
+  }
+  test.skip(true, "没有带引用的会话，先问一个引用问题再跑 E2E");
+  throw new Error("unreachable");
+}
+
+function trackErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
+  page.on("console", (message) => {
+    if (message.type() === "error") {
+      errors.push(`console: ${message.text()}`);
+    }
+  });
+  return errors;
+}
+
+test("library lists books and opens the reader", async ({ page, request }) => {
+  const errors = trackErrors(page);
+  const picked = await pickSession(request);
+
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(
+    "继续读，继续聊",
+  );
+
+  await page.goto(picked.url);
+  await expect(page.getByRole("textbox", { name: "输入问题" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "回书房" })).toBeVisible();
+  await expect(
+    page.getByRole("checkbox", { name: "边查边说（旁白）" }),
+  ).toBeVisible();
+
+  expect(errors).toEqual([]);
+});
+
+test("narration switch is saved across reloads", async ({ page, request }) => {
+  const errors = trackErrors(page);
+  const picked = await pickSession(request);
+  await page.goto(picked.url);
+
+  const toggle = page.getByRole("checkbox", { name: "边查边说（旁白）" });
+  await expect(toggle).toBeChecked();
+  await toggle.uncheck();
+  await expect(toggle).not.toBeChecked();
+  await page.reload();
+  await expect(
+    page.getByRole("checkbox", { name: "边查边说（旁白）" }),
+  ).not.toBeChecked();
+
+  await page
+    .getByRole("checkbox", { name: "边查边说（旁白）" })
+    .check();
+  await page.reload();
+  await expect(
+    page.getByRole("checkbox", { name: "边查边说（旁白）" }),
+  ).toBeChecked();
+
+  expect(errors).toEqual([]);
+});
+
+test("citation drawer opens the original text and closes with Escape", async ({
+  page,
+  request,
+}) => {
+  const errors = trackErrors(page);
+  const picked = await pickSessionWithCitations(request);
+  await page.goto(picked.url);
+  await expect(page.getByRole("textbox", { name: "输入问题" })).toBeVisible();
+
+  const citation = page.getByRole("button", { name: /引用 \d+ 处/ }).first();
+  if ((await citation.count()) === 0) {
+    test.skip(true, "这个会话没有引用，换一个带引用的会话再跑");
+  }
+  await expect(citation).toBeVisible();
+  await citation.click();
+  const drawer = page.locator(".dialog-content.citation");
+  await expect(drawer).toBeVisible();
+  await expect(drawer).toContainText("原文");
+  await expect(drawer).toContainText("引用只用于回到原文");
+
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+
+  expect(errors).toEqual([]);
+});
+
+test("1440 layout keeps a readable measure and an accessible composer", async ({
+  page,
+  request,
+}) => {
+  const errors = trackErrors(page);
+  const picked = await pickSession(request);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(picked.url);
+
+  const column = page.locator(".chat-inner").first();
+  await expect(column).toBeVisible();
+  const box = await column.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.width).toBeLessThanOrEqual(780);
+  expect(box!.width).toBeGreaterThanOrEqual(560);
+
+  const composer = page.getByRole("textbox", { name: "输入问题" });
+  await composer.focus();
+  await expect(composer).toBeFocused();
+
+  expect(errors).toEqual([]);
+});

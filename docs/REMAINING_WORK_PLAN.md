@@ -125,15 +125,21 @@ become a real product requirement. Document the loss window.
 
 ### 8. Playwright / visual regression
 
-- Currently manual in-app browser + Lighthouse.
-- Add Playwright smoke:
-  - library → book → new session → send → stop → continue;
-  - citation drawer open/close;
-  - mobile drawer;
-  - disconnect/resume via a fetch wrapper or a test proxy.
-- Add screenshots at 390 / 768 / 1440 for library, empty chat, long answer,
-  streaming, stopped, error, citation drawer.
-- Wire `npm run test:e2e` and a visual snapshot check.
+- Added `@playwright/test`, `playwright.config.ts`, and `e2e/` with:
+  - desktop library → session load;
+  - narration switch persistence across reload;
+  - citation drawer open/Escape;
+  - 1440 reading measure and composer focus;
+  - mobile drawer narration switch + no horizontal overflow.
+- Uses the installed Chrome channel; `npm run test:e2e`.
+- All 5 pass once a session with citations exists in the local library.
+
+Still to add:
+
+- Real streaming/stop/reconnect via a fake SSE route.
+- Screenshot baselines at 390 / 768 / 1440 for empty, long answer, streaming,
+  stopped, error, citation drawer.
+- CI wiring for `npm run test:e2e`.
 
 ### 9. 1440 / long content / keyboard / reduced motion
 

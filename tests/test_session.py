@@ -4,7 +4,9 @@ import json
 from pathlib import Path
 
 from bookfriend.agent import QuestionResult
+from bookfriend.library import BookRecord
 from bookfriend.session import SessionStore
+from bookfriend.sessions import SessionManager
 
 
 def make_result(question: str, answer: str) -> QuestionResult:
@@ -199,3 +201,18 @@ def test_session_ignores_corrupt_lines(tmp_path: Path) -> None:
         {"role": "assistant", "content": "a"},
     ]
     assert store.last_state() == {"goal": "g"}
+
+def test_session_list_backfills_generic_title(tmp_path: Path) -> None:
+    record = BookRecord(id="book-1", title="测试书").bind(tmp_path)
+    manager = SessionManager(record)
+    meta = manager.create()
+    original_updated = meta.updated_at
+    manager.store(meta).append(
+        make_result("黄蓉第一次出场在哪一章？", "第七章。")
+    )
+
+    listed = manager.list()
+
+    assert len(listed) == 1
+    assert listed[0].title == "黄蓉第一次出场在哪一章？"
+    assert listed[0].updated_at == original_updated

@@ -11,7 +11,14 @@ npm run dev      # http://localhost:5174, proxies /api to 127.0.0.1:8000
 npm run build    # writes dist/, served by the backend
 npm run lint
 npm test
+npm run test:e2e # Playwright smoke against 127.0.0.1:8000
 ```
+
+`test:e2e` uses the installed Chrome/Edge channel instead of downloading a
+browser. Override with `PLAYWRIGHT_CHANNEL=msedge` if Chrome is unavailable.
+The Playwright config reuses an already-running backend; otherwise it starts
+`bookfriend --host 127.0.0.1 --port 8000`. E2E needs at least one uploaded book
+with a session; tests skip with a clear message when the local library is empty.
 
 ## Structure
 
