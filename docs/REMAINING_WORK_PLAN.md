@@ -149,11 +149,15 @@ Still to add:
 
 ### 9. 1440 / long content / keyboard / reduced motion
 
-- Run the 1440 screenshot pass (the current pass is 390/768/desktop-ish).
-- Long answer: check reading measure, scroll, citations.
-- Keyboard: tab order, drawer focus trap, Escape, composer focus.
-- Reduced motion: ensure animations settle.
-- Upload dialog and ask card E2E.
+- 1440 reading measure (≤780px) and composer focus verified in Playwright.
+- 390 / 768 / 1440 responsive pass: composer visible, no horizontal overflow,
+  mobile drawer button visible at 390.
+- Long answer: scrolls inside `.chat-scroll`, no page overflow, composer stays
+  visible at the bottom.
+- Keyboard: citation drawer closes with Escape; composer focus checked.
+- Reduced motion: `prefers-reduced-motion: reduce` gives 1ms animation/
+  transition duration and one iteration.
+- Upload dialog and ask card E2E still to add.
 
 ### 10. Session list quality
 

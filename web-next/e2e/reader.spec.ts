@@ -61,6 +61,35 @@ async function pickSessionWithCitations(
   throw new Error("unreachable");
 }
 
+async function pickLongSession(request: APIRequestContext): Promise<Picked> {
+  const books = (await (await request.get("/api/books")).json()) as Book[];
+  for (const book of books) {
+    const sessions = (await (
+      await request.get(`/api/books/${book.id}/sessions`)
+    ).json()) as Session[];
+    for (const session of sessions.slice(0, 30)) {
+      const response = await request.get(`/api/sessions/${session.id}`);
+      if (!response.ok()) continue;
+      const detail = (await response.json()) as {
+        turns?: Array<{ answer?: string }>;
+      };
+      if (
+        (detail.turns ?? []).some(
+          (turn) => (turn.answer ?? "").length >= 800,
+        )
+      ) {
+        return {
+          book,
+          session,
+          url: `/books/${book.id}/sessions/${session.id}`,
+        };
+      }
+    }
+  }
+  test.skip(true, "没有长回答会话，先问一个长问题再跑 E2E");
+  throw new Error("unreachable");
+}
+
 function trackErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
@@ -138,6 +167,89 @@ test("citation drawer opens the original text and closes with Escape", async ({
 
   await page.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
+
+  expect(errors).toEqual([]);
+});
+
+test("responsive widths keep the reader usable", async ({ page, request }) => {
+  const errors = trackErrors(page);
+  const picked = await pickSession(request);
+
+  for (const width of [390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(picked.url);
+    await expect(
+      page.getByRole("textbox", { name: "输入问题" }),
+    ).toBeVisible();
+    const column = page.locator(".chat-inner").first();
+    const box = await column.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.width).toBeLessThanOrEqual(780);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+    if (width === 390) {
+      await expect(
+        page.getByRole("button", { name: "打开会话" }),
+      ).toBeVisible();
+    }
+  }
+
+  expect(errors).toEqual([]);
+});
+
+test("long answer scrolls without breaking the reading column", async ({
+  page,
+  request,
+}) => {
+  const errors = trackErrors(page);
+  const picked = await pickLongSession(request);
+  await page.goto(picked.url);
+  await expect(page.getByRole("textbox", { name: "输入问题" })).toBeVisible();
+
+  const metrics = await page.evaluate(() => {
+    const scroll = document.querySelector(".chat-scroll") as HTMLElement;
+    return {
+      scrollHeight: scroll?.scrollHeight ?? 0,
+      clientHeight: scroll?.clientHeight ?? 0,
+      overflow:
+        document.documentElement.scrollWidth - window.innerWidth,
+    };
+  });
+  expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
+  expect(metrics.overflow).toBeLessThanOrEqual(1);
+
+  await page.evaluate(() => {
+    const scroll = document.querySelector(".chat-scroll") as HTMLElement;
+    scroll.scrollTop = scroll.scrollHeight;
+  });
+  await expect(
+    page.getByRole("textbox", { name: "输入问题" }),
+  ).toBeVisible();
+
+  expect(errors).toEqual([]);
+});
+
+test("reduced motion collapses animations", async ({ page, request }) => {
+  const errors = trackErrors(page);
+  const picked = await pickSession(request);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(picked.url);
+  await expect(page.getByRole("textbox", { name: "输入问题" })).toBeVisible();
+
+  const values = await page.evaluate(() => {
+    const button = document.querySelector(".primary-button") as HTMLElement;
+    const style = getComputedStyle(button);
+    return {
+      animationDuration: style.animationDuration,
+      animationIterationCount: style.animationIterationCount,
+      transitionDuration: style.transitionDuration,
+    };
+  });
+  expect(values.animationDuration).toBe("0.001s");
+  expect(values.animationIterationCount).toBe("1");
+  expect(values.transitionDuration).toBe("0.001s");
 
   expect(errors).toEqual([]);
 });
