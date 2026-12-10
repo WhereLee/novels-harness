@@ -208,11 +208,18 @@ Remaining:
 
 ### 13. Verifier / claim checker
 
-- `AnswerVerifier` and `ClaimChecker` exist but are not wired into the Web chat
-  path.
-- Wire a budgeted claim check for factual answers, with a small maximum, and
-  fail open with a note.
-- Keep it off for pure opinion/discussion turns.
+`AnswerVerifier` and `ClaimChecker` already existed. Wiring decision:
+
+- `ClaimChecker` is now wired through `BOOKFRIEND_CLAIM_CHECK` (default `off`).
+- Off by default because each claim can trigger one judge call; long factual
+  answers would add 10–30s.
+- When on, it extracts at most 8 claims, requires local snippets, and appends a
+  short correction note for contradicted claims; failures fail open with a
+  trace event.
+- `AnswerVerifier` remains off for reader turns; it rewrites whole answers and
+  is better suited to offline/eval runs.
+
+Remaining: a per-turn “严格核对” switch if readers want it without an env var.
 
 ### 14. Real corpus replacement acceptance
 

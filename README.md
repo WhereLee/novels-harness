@@ -87,6 +87,7 @@ BOOKFRIEND_PROFILE_SAMPLE_CHARS=40000
 BOOKFRIEND_PROFILE_LINES_PER_CHAPTER=60
 BOOKFRIEND_PROFILE_MAX_CHAPTERS=24
 BOOKFRIEND_USE_PRIOR=off                 # 阅读先验选择是实验，默认不注入新会话
+BOOKFRIEND_CLAIM_CHECK=off               # on 时对事实句做归属校对；每个 claim 一次判定调用，会增加延迟
 ```
 
 上下文预算按 token，不按字符。聊天头部的“上下文”可以查看当前估算用量，并手动“压缩到现在”；压缩只改模型上下文，原始会话仍保留。

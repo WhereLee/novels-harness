@@ -63,6 +63,9 @@ from .usage import Usage
 load_env()
 
 MODEL_ALIAS = os.environ.get("BOOKFRIEND_MODEL", "mimo-flash")
+CLAIM_CHECK = os.environ.get(
+    "BOOKFRIEND_CLAIM_CHECK", "off"
+).strip().lower() in ("1", "on", "true", "yes")
 LIBRARY_ROOT = Path(
     os.environ.get(
         "BOOKFRIEND_LIBRARY_ROOT",
@@ -2265,6 +2268,7 @@ def send_message(
                     on_process=on_process,
                     cancel_check=runtime.cancel_event.is_set,
                     narration=narration_enabled,
+                    claim_check=CLAIM_CHECK,
                     memory_anchors=_journal_anchors(
                         record,
                         session_id,
