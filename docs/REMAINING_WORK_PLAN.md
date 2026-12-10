@@ -175,10 +175,12 @@ Still to add:
 
 ### 11. Lab migration
 
-- New reader is served at `/`; `/legacy/?lab=1` keeps the old lab/knowledge
-  panel.
-- Decide whether to port lab process/knowledge into `web-next` or keep legacy
-  as an internal tool.
+Decision: keep the lab/knowledge panel in `/legacy/?lab=1` as an internal tool.
+It is not part of the reader product; porting it would add routes and UI weight
+without improving reading. The new reader stays at `/`; the legacy app remains
+for debugging priors, wiki, probes and reports.
+
+Revisit only if the knowledge panel needs to be used by non-operators.
 
 ## P3 — data and answer quality
 

@@ -277,11 +277,23 @@ Evidence:
 
 Still open:
 
-- Playwright/visual regression is not installed yet; the in-app browser and
-  Lighthouse are the current acceptance.
-- Lab mode/context/knowledge panel remain only in the legacy app.
-- Upload E2E, ask-card E2E, and 100+ session performance are not automated yet.
-- Long-running turns can still be 70–100s; this is an AI-chain/model issue, not
-  a layout issue.
-- Cross-turn stance can still drift on “继续” (observed one 李萍 → 洪七公
-  switch); needs a stance/policy fix.
+- Visual snapshot baselines are not committed; functional Playwright + manual
+  screenshots are the current acceptance.
+- Lab mode/context/knowledge panel remain only in the legacy app by decision:
+  they are internal tools, not reader features. `/legacy/?lab=1` stays.
+- 100+ session rendering performance is not measured; grouping/search is in
+  place and the list is capped only by data.
+- Long-running turns can still be 60–90s for comparison questions; quote turns
+  dropped to ~27s after the read-hint change.
+- Cross-turn stance is fixed for exact repeats and explicit follow-ups; very
+  indirect topic shifts still rely on the model honoring the stance prompt.
+
+## Reader E2E (2026-12-10)
+
+- `npm run test:e2e` runs 13 Playwright tests against the real backend:
+  - library → session, narration persistence, citation drawer, responsive
+    390/768/1440, long-answer scroll, reduced motion, upload dialog;
+  - deterministic SSE states: ask card, cancelled/continue, error/retry;
+  - disposable session delete API.
+- Chrome channel is used instead of downloading a browser.
+- All 13 pass; no console errors in the covered flows.
