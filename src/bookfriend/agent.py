@@ -113,6 +113,10 @@ _QUOTE_REFUSAL_RE = re.compile(
 _START_REQUEST_RE = re.compile(
     r"(?:开头|章首|第一段|最前|起首|开篇|开始那|这一段开头)"
 )
+_FIRST_APPEARANCE_RE = re.compile(
+    r"(?:第一次|首次|初次|初|最早).{0,6}(?:出场|出现|登场|露面|提到|说起)"
+    r"|(?:出场|登场|露面).{0,6}(?:第一次|首次|初次|最早)"
+)
 _CHAR_LIMIT_PREFIX_RE = re.compile(
     r"(?:控制在|限制在|不超过|最多|限于|压缩到|精简到|回答|写|用|只)"
     r"\s*(\d{1,6})\s*字(?:以内|内|以下|左右|之内|上下)?"
@@ -206,6 +210,10 @@ def _wants_quote(text: str) -> bool:
     if _QUOTE_REFUSAL_RE.search(text):
         return False
     return bool(_QUOTE_REQUEST_RE.search(text))
+
+
+def _wants_first_appearance(text: str) -> bool:
+    return bool(_FIRST_APPEARANCE_RE.search(text))
 
 
 _QUOTE_ANALYSIS_RE = re.compile(
@@ -695,6 +703,9 @@ class BookFriendAgent:
         verification_tools = tool_mode == "all"
         quote_mode = verification_tools and _wants_quote(question)
         quote_only = verification_tools and _quote_only_request(question)
+        first_appearance = verification_tools and _wants_first_appearance(
+            question
+        )
         if tool_mode == "none":
             active_tools: list[dict[str, Any]] = []
         elif tool_mode == "map_only":
@@ -739,6 +750,15 @@ class BookFriendAgent:
                 )
         else:
             active_tools = self.tool_schemas
+        if first_appearance and not quote_mode:
+            messages[0]["content"] = (
+                str(messages[0]["content"])
+                + "\n\n[本轮任务：第一次出场]\n"
+                "book_memory 的 first_chapter 只是采样导航，可能漏章或偏后，"
+                "不能直接当答案。先用 search_text 搜人物名，按最早命中位置"
+                "read_chapter 读前后文，确认是本人出场（不是别人提名字），"
+                "再给章节和一句话场景。找不到就明说找不到。"
+            )
         if answer_limit is not None and answer_limit <= 400:
             active_tools = [
                 schema
@@ -772,6 +792,9 @@ class BookFriendAgent:
         quote_retry = False
         source_retry = False
         raw_tool_retry = False
+        first_appearance_retry = False
+        first_appearance_searched = False
+        first_appearance_read = False
         half_retry = False
         planning_retry = False
         searches_since_read = 0
@@ -1369,6 +1392,31 @@ class BookFriendAgent:
                             + "\n\n（这轮没回原文核对，"
                             "上面的细节先当待核。）"
                         )
+                    if (
+                        first_appearance
+                        and not first_appearance_read
+                        and not first_appearance_retry
+                    ):
+                        first_appearance_retry = True
+                        last_content = ""
+                        log(event="first_appearance_retry")
+                        messages.append(
+                            {"role": "assistant", "content": answer}
+                        )
+                        messages.append(
+                            {
+                                "role": "user",
+                                "content": (
+                                    "这轮问的是第一次出场/最早出现。你还"
+                                    "没有 read_chapter 核对最早命中位置。"
+                                    "book_memory 的 first_chapter 只是导航，"
+                                    "不能当答案；请先 search_text 人物名，"
+                                    "再读最早命中位置的前后文，确认是本人"
+                                    "出场，然后重写。"
+                                ),
+                            }
+                        )
+                        continue
                     misses = self._unverified_quotes(answer, observed_spans)
                     over_limit = bool(
                         answer_limit
@@ -1616,6 +1664,14 @@ class BookFriendAgent:
                     }
                 else:
                     usage.tool_calls += 1
+                    if first_appearance and call.name == "search_text":
+                        first_appearance_searched = True
+                    elif (
+                        first_appearance
+                        and call.name == "read_chapter"
+                        and first_appearance_searched
+                    ):
+                        first_appearance_read = True
                     observation = tools.execute(call.name, args_for_exec)
                     if call.name == "read_chapter" and isinstance(
                         observation, dict

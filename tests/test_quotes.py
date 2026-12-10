@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from bookfriend.agent import BookFriendAgent
+from bookfriend.agent import BookFriendAgent, _wants_first_appearance
 from bookfriend.usage import Usage
 from novel_harness.book import Book
 from novel_harness.config import ModelSpec, ProviderConfig
@@ -25,6 +25,14 @@ def make_agent() -> BookFriendAgent:
     agent = BookFriendAgent.__new__(BookFriendAgent)
     agent.book = FakeBook()  # type: ignore[assignment]
     return agent
+
+
+def test_first_appearance_detection() -> None:
+    assert _wants_first_appearance("黄蓉第一次出场在第几章？")
+    assert _wants_first_appearance("黄蓉初登场是哪一章")
+    assert _wants_first_appearance("郭靖首次出现时在做什么")
+    assert not _wants_first_appearance("黄蓉为什么离家出走")
+    assert not _wants_first_appearance("郭靖第一次见到洪七公是哪一章")
 
 
 def test_unverified_quotes_flags_missing_long_quote() -> None:

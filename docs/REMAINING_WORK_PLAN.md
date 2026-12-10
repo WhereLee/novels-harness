@@ -167,11 +167,27 @@ Still to add:
 
 ### 12. Map coverage
 
-- Current 射雕 map lacks 郭靖/黄蓉 entities; chapter 7/8 summaries omit 黄蓉.
-- Rebuild/backfill map entities and first-appearance fields, or make
-  “first appearance” questions force a text search/read path when the map lacks
-  the entity.
-- Acceptance: “黄蓉第一次出场” answers 第7章 with a cited line, in < 45s.
+The 射雕 map actually has 郭靖 and 黄蓉 entities, but sampled `first_chapter`
+values can be late or wrong (黄蓉 was listed as chapter 11; her real first
+scene is chapter 7). The map is navigation, not evidence.
+
+Fix (done):
+
+- First-appearance questions (“第一次出场/初登场/首次出现/最早提到”) get a
+  turn-level instruction: search the name, read the earliest hit, confirm the
+  character actually appears, then answer.
+- If the model tries to answer from `book_memory` without a `search_text` +
+  `read_chapter` pass, the agent sends one deterministic retry.
+- Probe: “黄蓉第一次出场在第几章？只回答章号和一句话场景，80字内。”
+  → 第07章 比武招亲, 张家口酒店 scene, quoted citation line 143, 25.3s,
+  6 tool calls, no retry needed.
+
+Remaining:
+
+- Rebuild/backfill the sampled map, or mark `first_chapter` as approximate in
+  the card payload. The current safeguard is behavior-level, not data-level.
+- Acceptance: 郭靖 first appearance should answer 第01/02章 with a cited line,
+  not the map’s chapter 6.
 
 ### 13. Verifier / claim checker
 
