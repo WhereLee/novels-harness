@@ -1,7 +1,7 @@
 # Harness Phase 2：AgentLoop、ToolRegistry、LLM seam
 
 > Phase 2 把 Phase 1 的 session/event 内核接到一个可运行的 turn/step loop 上。
-> 仍然是**离线核心**：没有接现有 `/api/sessions/{id}/messages`，也没有 shadow write。
+> Shadow write 已接在现有 `/api/sessions/{id}/messages` worker 里；但 `AgentLoop` 还没有接现有 SSE，回答仍由旧 agent 产生。
 
 ## 已实现
 
