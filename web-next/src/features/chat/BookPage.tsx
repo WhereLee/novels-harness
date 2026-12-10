@@ -17,24 +17,10 @@ import { RichText } from "./RichText";
 import { starterPrompts, turnsToMessages } from "./messages";
 import { useTurnStream, type TerminalSnapshot } from "./useTurnStream";
 
-const NARRATION_KEY = "bookfriend.narration";
-
-function initialNarration(): boolean {
-  try {
-    return localStorage.getItem(NARRATION_KEY) !== "off";
-  } catch {
-    return true;
-  }
-}
-
 function newId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random()
     .toString(36)
     .slice(2, 7)}`;
-}
-
-function combine(narration: string, text: string): string {
-  return [narration.trim(), text.trim()].filter(Boolean).join("\n\n");
 }
 
 function assistantFromDone(payload: DonePayload): ChatMessage {
@@ -66,7 +52,6 @@ export function BookPage() {
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
-  const [narration, setNarration] = useState(initialNarration);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [citations, setCitations] = useState<Citation[]>([]);
   const [citationsOpen, setCitationsOpen] = useState(false);
@@ -170,7 +155,7 @@ export function BookPage() {
       setStoppedQuestion("");
       setRetryQuestion("");
     } else if (snapshot.kind === "cancelled") {
-      const combined = combine(snapshot.narration, snapshot.text);
+      const combined = snapshot.text.trim();
       setMessages((current) => [
         ...current,
         {
@@ -185,7 +170,7 @@ export function BookPage() {
       setStoppedQuestion(snapshot.question);
       setRetryQuestion("");
     } else {
-      const combined = combine(snapshot.narration, snapshot.text);
+      const combined = snapshot.text.trim();
       setMessages((current) => [
         ...current,
         {
@@ -269,10 +254,7 @@ export function BookPage() {
         content: active.question,
       });
       if (active.status !== "running") {
-        const partial = [active.narration, active.text]
-          .filter(Boolean)
-          .join("\n\n")
-          .trim();
+        const partial = active.text.trim();
         base.push({
           id: `a-active-${active.turn_id}`,
           role: "assistant",
@@ -312,7 +294,6 @@ export function BookPage() {
         attachedTurnRef.current = active.turn_id;
         void attachTurnRef.current(sessionId, active.turn_id, active.question, {
           text: active.text,
-          narration: active.narration,
           elapsedMs: active.elapsed_ms,
           status: active.status_text,
           startedAt: active.started_at,
@@ -342,8 +323,7 @@ export function BookPage() {
     if (
       turn.state.streaming ||
       messages.length > 0 ||
-      turn.state.text ||
-      turn.state.narration
+      turn.state.text
     ) {
       scrollToBottom(true);
     }
@@ -351,17 +331,7 @@ export function BookPage() {
     messages.length,
     turn.state.streaming,
     turn.state.text,
-    turn.state.narration,
   ]);
-
-  const changeNarration = (value: boolean) => {
-    setNarration(value);
-    try {
-      localStorage.setItem(NARRATION_KEY, value ? "on" : "off");
-    } catch {
-      // Private mode can reject storage; the current session still works.
-    }
-  };
 
   const run = (text: string, appendUser: boolean) => {
     const clean = text.trim();
@@ -380,7 +350,7 @@ export function BookPage() {
         { id: newId("u"), role: "user", content: clean },
       ]);
     }
-    void turn.start(sessionId, clean, narration).finally(() => {
+    void turn.start(sessionId, clean).finally(() => {
       sendingRef.current = false;
     });
   };
@@ -441,8 +411,6 @@ export function BookPage() {
       onSelect={selectSession}
       onNew={newSession}
       onDelete={deleteOneSession}
-      narration={narration}
-      onNarrationChange={changeNarration}
       busy={create.isPending}
     />
   );
@@ -511,8 +479,7 @@ export function BookPage() {
             <div className="chat-inner">
               {messages.length === 0 &&
               !turn.state.streaming &&
-              !turn.state.text &&
-              !turn.state.narration ? (
+              !turn.state.text ? (
                 <section className="empty-chat">
                   <div>
                     <p className="library-kicker">开始聊</p>
@@ -574,11 +541,6 @@ export function BookPage() {
                         书
                       </div>
                       <div className="assistant-content">
-                        {turn.state.narration && (
-                          <div className="narration">
-                            <RichText text={turn.state.narration} />
-                          </div>
-                        )}
                         {turn.state.text && <RichText text={turn.state.text} />}
                         <div className="status-line" aria-live="polite">
                           <span className="status-dot" />

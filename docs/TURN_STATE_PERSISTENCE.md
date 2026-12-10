@@ -4,6 +4,11 @@ Status: implemented 2026-12-11
 Related: `docs/AI_RELIABILITY_ITERATIONS.md`,
 `docs/FRONTEND_REWRITE_BRIEF.md`
 
+> Later on 2026-12-11 the “边查边说” (between-tools narration) feature was
+> removed at the product's request. `turn_start` no longer stores a narration
+> flag, and snapshots expose only the reader-visible answer draft. The rest of
+> this document is unchanged.
+
 ## The failure this fixes
 
 A reader sends a question, the model is still generating, and they refresh the
@@ -95,10 +100,10 @@ Common invariant:
 The session JSONL now carries three records for an active turn:
 
 ```json
-{"type":"turn_start","turn_id":"...","question":"...","narration":true,
+{"type":"turn_start","turn_id":"...","question":"...",
  "corpus_fingerprint":"...","ts":"..."}
 {"type":"turn_snapshot","turn_id":"...","status":"running",
- "status_text":"在翻书","text":"...","narration":"...","reasoning":"...",
+ "status_text":"在翻书","text":"...","reasoning":"...",
  "process":[...],"last_event_seq":42,"elapsed_ms":1200,"ts":"..."}
 {"type":"turn","turn_id":"...","question":"...","answer":"...","status":"ok",
  "citations":[...],...}
@@ -128,7 +133,6 @@ The session JSONL now carries three records for an active turn:
     "status": "running|interrupted",
     "status_text": "在翻书",
     "text": "已生成的正文",
-    "narration": "已生成的旁白",
     "process": [...],
     "last_event_seq": 42,
     "elapsed_ms": 1200,
@@ -149,7 +153,7 @@ snapshot cursor. It does not need a client-stored turn id.
 1. loads the session detail;
 2. renders finished turns;
 3. if `active_turn.status === "running"`, seeds the live stream with the
-   snapshot text/narration and resumes from the snapshot seq;
+   snapshot text and resumes from the snapshot seq;
 4. if `active_turn.status === "interrupted"`, renders the question and partial
    answer, shows “上一轮在服务重启时中断，可以重试”, and offers retry.
 
@@ -174,8 +178,8 @@ not enabled; the reader gets an explicit retry instead of silent re-execution.
 
 | State | Durable? |
 |---|---|
-| Question, turn id, turn started, narration setting | yes, `turn_start` |
-| Reader-visible draft, narration, process, cursor | yes, snapshots at the configured interval |
+| Question, turn id, turn started | yes, `turn_start` |
+| Reader-visible draft, process, cursor | yes, snapshots at the configured interval |
 | Exact SSE token sequence / Last-Event-ID replay after hard crash | no; live runtime only |
 | Final answer, citations, usage, tool trace | yes, final turn record |
 | Server restart continuation of the original model call | no; turn is marked interrupted |
@@ -191,11 +195,11 @@ queue/storage project.
 
 - Backend: `369 passed`; `ruff` clean.
 - Frontend: lint, Vitest 6, build clean.
-- Playwright: `18 passed`, including
-  `active turn snapshot reattaches after reload` (seed text + narration +
-  resumed delta + final answer, no duplicate question).
+- Playwright: `17 passed`, including
+  `active turn snapshot reattaches after reload` (seed text + resumed delta +
+  final answer, no duplicate question).
 - Real browser refresh: canonical question, reload during generation; question,
-  narration and `在翻书 · 3 秒` remained, then the stream continued.
+  draft text and `在翻书 · 3 秒` remained, then the stream continued.
 - Real crash: killed the server during a turn; after restart the session showed
   `interrupted`, the original question, a visible retry banner, and no console
   error. The session was deleted after the probe.

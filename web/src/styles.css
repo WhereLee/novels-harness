@@ -813,15 +813,6 @@ button:focus-visible,
   color: var(--muted);
 }
 
-.assistant-text.narration-text {
-  margin-bottom: 14px;
-  padding-left: 12px;
-  border-left: 2px solid var(--line);
-  color: var(--muted);
-  font-size: 15px;
-  line-height: 1.75;
-}
-
 .assistant-text p {
   margin: 0 0 0.9em;
 }

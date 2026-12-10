@@ -353,8 +353,7 @@ def _recover_pending_turn(
         return False
     snapshot = store.turn_snapshot(turn_id) or {}
     text = str(snapshot.get("text") or "")
-    narration = str(snapshot.get("narration") or "")
-    answer = "\n\n".join(part for part in (narration, text) if part).strip()
+    answer = text.strip()
     elapsed_ms = _elapsed_from_start(str(start.get("ts") or ""), snapshot)
     result = QuestionResult(
         question=str(start.get("question") or ""),
@@ -447,13 +446,11 @@ def _active_turn_payload(
             "status": "running",
             "status_text": snapshot["status_text"],
             "text": snapshot["text"],
-            "narration": snapshot["narration"],
             "reasoning": snapshot["reasoning"],
             "process": snapshot["process"],
             "last_event_seq": snapshot["last_event_seq"],
             "elapsed_ms": snapshot["elapsed_ms"],
             "started_at": str(start.get("started_at") or ""),
-            "narration_enabled": bool(start.get("narration_enabled", True)),
             "interrupted": False,
         }
     active = store.active_turn()
@@ -484,7 +481,6 @@ def _start_turn_snapshotter(store: Any, runtime: TurnRuntime) -> None:
                     status=str(snapshot["status"]),
                     status_text=str(snapshot["status_text"]),
                     text=str(snapshot["text"]),
-                    narration=str(snapshot["narration"]),
                     reasoning=str(snapshot["reasoning"]),
                     process=list(snapshot["process"]),
                     last_event_seq=seq,
@@ -534,7 +530,6 @@ def _record_turn_metrics(
     *,
     fallback_reason: str = "",
     error_kind: str = "",
-    narration: bool = True,
 ) -> None:
     try:
         quoted = sum(
@@ -568,7 +563,6 @@ def _record_turn_metrics(
                 retries=retries,
                 fallback_reason=fallback_reason,
                 error_kind=error_kind,
-                narration=narration,
             )
         )
     except Exception:  # noqa: BLE001 - metrics must never break a turn
@@ -750,7 +744,6 @@ def _knowledge_overview(record: BookRecord) -> dict[str, Any]:
 class ChatIn(BaseModel):
     text: str
     turn_id: str = ""
-    narration: bool = True
 
 
 class KnowledgeRunIn(BaseModel):
@@ -2373,12 +2366,10 @@ def send_message(
         if not _begin_session_work(session_id, record.id):
             raise HTTPException(status_code=409, detail="这个会话正在处理中")
 
-        narration_enabled = bool(payload.narration)
         try:
             start_record = store.append_turn_start(
                 turn_id,
                 text,
-                narration=narration_enabled,
                 corpus_fingerprint=record.corpus_fingerprint,
             )
             _set_active_meta(
@@ -2412,17 +2403,11 @@ def send_message(
 
         def sink(event: dict[str, Any]) -> None:
             nonlocal delta_seen
-            # Content that accompanies a tool call is reader-facing narration.
-            # Keep it when the reader enabled narration; otherwise discard the
-            # provisional prose so it cannot leak into the final message.
+            # Prose that accompanies a tool call is planning, not reader text.
+            # Drop the provisional draft so it cannot leak into the answer.
             if event.get("event") == "llm_end" and event.get("tool_calls"):
                 if delta_seen:
-                    runtime.publish(
-                        "narration_commit"
-                        if narration_enabled
-                        else "delta_reset",
-                        {},
-                    )
+                    runtime.publish("delta_reset", {})
                 delta_seen = False
             if event.get("event") == "llm_start" and delta_seen:
                 runtime.publish("delta_reset", {})
@@ -2532,7 +2517,6 @@ def send_message(
                     on_reasoning=on_reasoning,
                     on_process=on_process,
                     cancel_check=runtime.cancel_event.is_set,
-                    narration=narration_enabled,
                     claim_check=CLAIM_CHECK,
                     memory_anchors=_journal_anchors(
                         record,
@@ -2551,8 +2535,8 @@ def send_message(
                 if runtime.cancel_event.is_set():
                     result.status = "cancelled"
                     result.error = result.error or "用户停止"
-                    # Keep whatever the reader already saw, including a
-                    # between-tools narration, but mark the turn as unfinished.
+                    # Keep whatever the reader already saw, but mark the turn
+                    # as unfinished.
                     partial = str(result.answer or "").strip()
                     if partial and partial != "（已停止）":
                         result.answer = partial + "\n\n（已停止，未完成）"
@@ -2585,7 +2569,6 @@ def send_message(
                             agent_meta.get("fallback_reason", "")
                         ),
                         error_kind="cancelled",
-                        narration=narration_enabled,
                     )
                     return
 
@@ -2616,7 +2599,6 @@ def send_message(
                     fallback_reason=str(
                         agent_meta.get("fallback_reason", "")
                     ),
-                    narration=narration_enabled,
                 )
             except Exception as exc:
                 log.exception("bookfriend: 未处理异常")
@@ -2670,7 +2652,6 @@ def send_message(
                         agent_meta.get("fallback_reason", "")
                     ),
                     error_kind=str(getattr(exc, "kind", "unknown")),
-                    narration=narration_enabled,
                 )
             finally:
                 try:

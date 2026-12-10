@@ -85,7 +85,6 @@ def test_get_session_recovers_interrupted_turn(
     store.append_turn_start(
         "turn-interrupted",
         "张三在哪里？",
-        narration=True,
         corpus_fingerprint=record.corpus_fingerprint,
     )
     store.append_turn_snapshot(
@@ -93,7 +92,6 @@ def test_get_session_recovers_interrupted_turn(
         status="running",
         status_text="在翻书",
         text="话还没说完",
-        narration="我先翻一下。",
         reasoning="",
         process=[],
         last_event_seq=7,
@@ -116,7 +114,6 @@ def test_get_session_recovers_interrupted_turn(
     assert len(interrupted) == 1
     assert interrupted[0]["status"] == "interrupted"
     assert "话还没说完" in interrupted[0]["answer"]
-    assert "我先翻一下。" in interrupted[0]["answer"]
     assert data["session"]["active_turn_id"] == ""
     assert data["session"]["active_status"] == ""
     assert data["session"]["message_count"] == 1

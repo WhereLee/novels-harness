@@ -307,7 +307,6 @@ export async function readChapter(
 export type StreamEvent = { id?: number } & (
   | { kind: "status"; data: StatusPayload }
   | { kind: "delta"; data: { text: string } }
-  | { kind: "narration_commit"; data: Record<string, never> }
   | { kind: "delta_reset"; data: Record<string, never> }
   | { kind: "reasoning"; data: { text: string } }
   | { kind: "process"; data: { step: ProcessStep } }
@@ -433,9 +432,6 @@ function parseBlock(block: string): StreamEvent | null {
     const data = JSON.parse(dataLines.join("\n"));
     if (event === "status") return { id, kind: "status", data };
     if (event === "delta") return { id, kind: "delta", data };
-    if (event === "narration_commit") {
-      return { id, kind: "narration_commit", data };
-    }
     if (event === "delta_reset") return { id, kind: "delta_reset", data };
     if (event === "reasoning") return { id, kind: "reasoning", data };
     if (event === "process") return { id, kind: "process", data };

@@ -4,6 +4,11 @@ Status: P0 implemented; P1 pending
 Created: 2026-12-10  
 Related: `docs/ENGINEERING_ROADMAP.md`
 
+> Historical note (2026-12-11): the “边查边说” narration feature described in
+> this log was removed. The sections below record what was built and measured at
+> the time; they are not current behavior. See `README.md` for the current turn
+> and process behavior.
+
 ## Scope
 
 This pass made the AI turn survive the failures that matter most to a reader:

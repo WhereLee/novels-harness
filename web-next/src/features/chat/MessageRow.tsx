@@ -4,7 +4,6 @@ import { RichText } from "./RichText";
 
 type Props = {
   message: ChatMessage;
-  narration?: string;
   onCitations: (citations: Citation[]) => void;
 };
 
@@ -12,7 +11,7 @@ function readerCitations(citations: Citation[]): Citation[] {
   return citations.filter((citation) => citation.kind === "quoted").slice(0, 3);
 }
 
-export function MessageRow({ message, narration, onCitations }: Props) {
+export function MessageRow({ message, onCitations }: Props) {
   if (message.role === "user") {
     return <div className="message-user">{message.content}</div>;
   }
@@ -31,11 +30,6 @@ export function MessageRow({ message, narration, onCitations }: Props) {
         书
       </div>
       <div className="assistant-content">
-        {narration && (
-          <div className="narration">
-            <RichText text={narration} />
-          </div>
-        )}
         <RichText text={message.content || "（没有返回内容）"} />
 
         {visible.length > 0 && (

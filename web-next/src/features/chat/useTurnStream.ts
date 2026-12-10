@@ -10,7 +10,6 @@ type State = {
   turnId: string;
   status: string;
   text: string;
-  narration: string;
   reasoning: string;
   process: ProcessStep[];
   elapsed: number;
@@ -18,12 +17,10 @@ type State = {
 
 type Action =
   | { type: "start"; question: string; turnId: string }
-  | { type: "seed"; text: string; narration: string; elapsed: number; status?: string }
+  | { type: "seed"; text: string; elapsed: number; status?: string }
   | { type: "status"; text: string }
   | { type: "delta"; text: string }
-  | { type: "commit_narration" }
   | { type: "reset_text" }
-  | { type: "reset_narration" }
   | { type: "reasoning"; text: string }
   | { type: "process"; step: ProcessStep }
   | { type: "heartbeat"; elapsed: number }
@@ -38,7 +35,6 @@ const initial: State = {
   turnId: "",
   status: "",
   text: "",
-  narration: "",
   reasoning: "",
   process: [],
   elapsed: 0,
@@ -48,7 +44,6 @@ export type TerminalSnapshot = {
   kind: "done" | "cancelled" | "error";
   question: string;
   text: string;
-  narration: string;
   done?: DonePayload;
   error?: ErrorPayload;
   message?: string;
@@ -77,7 +72,6 @@ function reducer(state: State, action: Action): State {
       return {
         ...state,
         text: action.text,
-        narration: action.narration,
         elapsed: action.elapsed,
         status: action.status || state.status,
       };
@@ -85,19 +79,8 @@ function reducer(state: State, action: Action): State {
       return { ...state, status: action.text };
     case "delta":
       return { ...state, text: state.text + action.text };
-    case "commit_narration": {
-      const text = state.text.trim();
-      if (!text) return state;
-      return {
-        ...state,
-        narration: state.narration ? `${state.narration}\n\n${text}` : text,
-        text: "",
-      };
-    }
     case "reset_text":
       return { ...state, text: "" };
-    case "reset_narration":
-      return { ...state, narration: "" };
     case "reasoning":
       return { ...state, reasoning: state.reasoning + action.text };
     case "process":
@@ -130,7 +113,6 @@ type StartOptions = {
   lastEventId?: number;
   seed?: {
     text: string;
-    narration: string;
     elapsedMs: number;
     status?: string;
     startedAt?: string;
@@ -150,7 +132,7 @@ export function useTurnStream({ onSettled }: Options) {
   const abortRef = useRef<AbortController | null>(null);
   const activeRef = useRef<ActiveTurn | null>(null);
   const settledRef = useRef(onSettled);
-  const liveRef = useRef({ question: "", text: "", narration: "" });
+  const liveRef = useRef({ question: "", text: "" });
   const startedAtRef = useRef(0);
 
   useEffect(() => {
@@ -179,7 +161,6 @@ export function useTurnStream({ onSettled }: Options) {
     async (
       sessionId: string,
       question: string,
-      narration: boolean,
       options: StartOptions = {},
     ) => {
       if (activeRef.current) return;
@@ -207,27 +188,24 @@ export function useTurnStream({ onSettled }: Options) {
       liveRef.current = {
         question,
         text: options.seed?.text ?? "",
-        narration: options.seed?.narration ?? "",
       };
       dispatch({ type: "start", question, turnId });
       if (options.seed) {
         dispatch({
           type: "seed",
           text: options.seed.text,
-          narration: options.seed.narration,
           elapsed: options.seed.elapsedMs,
           status: options.seed.status,
         });
       }
 
     const finish = (
-      snapshot: Omit<TerminalSnapshot, "question" | "text" | "narration">,
+      snapshot: Omit<TerminalSnapshot, "question" | "text">,
     ) => {
       settledRef.current({
         ...snapshot,
         question,
         text: liveRef.current.text,
-        narration: liveRef.current.narration,
       });
       dispatch({ type: "clear" });
     };
@@ -246,17 +224,6 @@ export function useTurnStream({ onSettled }: Options) {
           liveRef.current.text += event.data.text;
           dispatch({ type: "delta", text: event.data.text });
           break;
-        case "narration_commit": {
-          const text = liveRef.current.text.trim();
-          if (text) {
-            liveRef.current.narration = liveRef.current.narration
-              ? `${liveRef.current.narration}\n\n${text}`
-              : text;
-            liveRef.current.text = "";
-          }
-          dispatch({ type: "commit_narration" });
-          break;
-        }
         case "delta_reset":
           liveRef.current.text = "";
           dispatch({ type: "reset_text" });
@@ -303,7 +270,6 @@ export function useTurnStream({ onSettled }: Options) {
                 question,
                 turnId,
                 active.lastEventId,
-                narration,
                 controller.signal,
                 handleEvent,
               );
@@ -324,9 +290,7 @@ export function useTurnStream({ onSettled }: Options) {
               return;
             }
             liveRef.current.text = "";
-            liveRef.current.narration = "";
             dispatch({ type: "reset_text" });
-            dispatch({ type: "reset_narration" });
             active.lastEventId = 0;
             resumed = false;
             continue;
@@ -366,14 +330,13 @@ export function useTurnStream({ onSettled }: Options) {
       question: string,
       seed: {
         text: string;
-        narration: string;
         elapsedMs: number;
         status?: string;
         startedAt?: string;
         lastEventId: number;
       },
     ) =>
-      start(sessionId, question, true, {
+      start(sessionId, question, {
         post: false,
         turnId,
         lastEventId: seed.lastEventId,
@@ -387,7 +350,6 @@ export function useTurnStream({ onSettled }: Options) {
       kind: "error",
       question: liveRef.current.question,
       text: liveRef.current.text,
-      narration: liveRef.current.narration,
       message,
     });
     dispatch({ type: "clear" });
@@ -412,7 +374,7 @@ export function useTurnStream({ onSettled }: Options) {
     abortRef.current?.abort();
     abortRef.current = null;
     activeRef.current = null;
-    liveRef.current = { question: "", text: "", narration: "" };
+    liveRef.current = { question: "", text: "" };
     dispatch({ type: "clear" });
   }, []);
 

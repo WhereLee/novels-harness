@@ -204,18 +204,16 @@ test("active turn snapshot reattaches after reload", async ({
     status: "running",
     status_text: "在翻书",
     text: "已经写到一半",
-    narration: "我先翻一下。",
     reasoning: "",
     process: [],
     last_event_seq: 4,
     elapsed_ms: 5000,
     started_at: "2026-12-10T00:00:00+00:00",
-    narration_enabled: true,
     interrupted: false,
   };
   const finalTurn = {
     question: active.question,
-    answer: "我先翻一下。\n\n已经写到一半，继续写完。",
+    answer: "已经写到一半，继续写完。",
     turn_id: active.turn_id,
     status: "ok",
     error: "",
@@ -269,7 +267,6 @@ test("active turn snapshot reattaches after reload", async ({
   await page.goto(url);
   await expect(page.getByText("刷新后还在吗？")).toBeVisible();
   await expect(page.getByText("已经写到一半")).toBeVisible();
-  await expect(page.getByText(/我先翻一下/)).toBeVisible();
   await expect(page.getByText(/继续写完/)).toBeVisible();
   await expect(page.getByText("刷新后还在吗？")).toHaveCount(1);
 

@@ -81,7 +81,6 @@ class SessionStore:
         turn_id: str,
         question: str,
         *,
-        narration: bool = True,
         corpus_fingerprint: str = "",
     ) -> dict[str, Any]:
         """Persist the open turn before generation starts.
@@ -96,7 +95,6 @@ class SessionStore:
             "type": "turn_start",
             "turn_id": turn_id,
             "question": question,
-            "narration": bool(narration),
             "corpus_fingerprint": corpus_fingerprint,
         }
         self._append_record(record)
@@ -109,7 +107,6 @@ class SessionStore:
         status: str,
         status_text: str,
         text: str,
-        narration: str,
         reasoning: str,
         process: list[dict[str, Any]],
         last_event_seq: int,
@@ -129,7 +126,6 @@ class SessionStore:
             "status": status,
             "status_text": status_text,
             "text": text,
-            "narration": narration,
             "reasoning": reasoning,
             "process": process,
             "last_event_seq": last_event_seq,
@@ -168,11 +164,9 @@ class SessionStore:
             "turn_id": turn_id,
             "question": str(start.get("question", "")),
             "started_at": str(start.get("ts", "")),
-            "narration_enabled": bool(start.get("narration", True)),
             "status": str(snapshot.get("status") or "running"),
             "status_text": str(snapshot.get("status_text") or "在翻书"),
             "text": str(snapshot.get("text") or ""),
-            "narration": str(snapshot.get("narration") or ""),
             "reasoning": str(snapshot.get("reasoning") or ""),
             "process": snapshot.get("process") or [],
             "last_event_seq": int(snapshot.get("last_event_seq") or 0),

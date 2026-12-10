@@ -22,7 +22,7 @@ async function pickSession(request: APIRequestContext): Promise<string> {
   throw new Error("unreachable");
 }
 
-test("mobile drawer exposes the narration switch and has no horizontal overflow", async ({
+test("mobile drawer opens and closes without horizontal overflow", async ({
   page,
   request,
 }) => {
@@ -39,18 +39,9 @@ test("mobile drawer exposes the narration switch and has no horizontal overflow"
   const openDrawer = page.getByRole("button", { name: "打开会话" });
   await openDrawer.click();
 
-  const toggle = page.getByRole("checkbox", { name: "边查边说（旁白）" });
-  await expect(toggle).toBeVisible();
-  await toggle.uncheck();
-
+  await expect(page.getByRole("button", { name: "新对话" }).first()).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(toggle).toBeHidden();
-
-  await openDrawer.click();
-  await expect(
-    page.getByRole("checkbox", { name: "边查边说（旁白）" }),
-  ).not.toBeChecked();
-  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
 
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - window.innerWidth,

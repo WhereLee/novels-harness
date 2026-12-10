@@ -223,7 +223,6 @@ def test_active_turn_start_snapshot_and_close(tmp_path: Path) -> None:
     store.append_turn_start(
         "turn-open",
         "郭靖第一次到张家口遇到谁？",
-        narration=False,
         corpus_fingerprint="fp",
     )
     store.append_turn_snapshot(
@@ -231,7 +230,6 @@ def test_active_turn_start_snapshot_and_close(tmp_path: Path) -> None:
         status="running",
         status_text="在翻书",
         text="黄",
-        narration="我先翻一下。",
         reasoning="",
         process=[{"id": "tool-1", "status": "running"}],
         last_event_seq=12,
@@ -242,9 +240,7 @@ def test_active_turn_start_snapshot_and_close(tmp_path: Path) -> None:
     assert active is not None
     assert active["turn_id"] == "turn-open"
     assert active["text"] == "黄"
-    assert active["narration"] == "我先翻一下。"
     assert active["last_event_seq"] == 12
-    assert active["narration_enabled"] is False
     assert store.turns() == []
     assert [item["turn_id"] for item in store.pending_turn_starts()] == [
         "turn-open"

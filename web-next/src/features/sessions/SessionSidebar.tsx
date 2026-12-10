@@ -10,8 +10,6 @@ type Props = {
   onSelect: (session: SessionMeta) => void;
   onNew: () => void;
   onDelete?: (session: SessionMeta) => void;
-  narration: boolean;
-  onNarrationChange: (value: boolean) => void;
   busy?: boolean;
 };
 
@@ -24,8 +22,6 @@ export function SessionSidebar({
   onSelect,
   onNew,
   onDelete,
-  narration,
-  onNarrationChange,
   busy = false,
 }: Props) {
   const [query, setQuery] = useState("");
@@ -83,22 +79,6 @@ export function SessionSidebar({
           aria-label="搜索会话"
           style={{ padding: "7px 10px", fontSize: 12 }}
         />
-      </div>
-
-      <div className="sidebar-setting">
-        <label className="setting-row">
-          <span>边查边说（旁白）</span>
-          <input
-            type="checkbox"
-            checked={narration}
-            onChange={(event) => onNarrationChange(event.target.checked)}
-          />
-        </label>
-        <p className="setting-help">
-          {narration
-            ? "查证前后会有一句短旁白。"
-            : "关闭后更快，工具调用前不再出现短句。"}
-        </p>
       </div>
 
       <div className="session-scroll">

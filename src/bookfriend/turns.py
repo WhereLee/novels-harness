@@ -77,7 +77,6 @@ class TurnRuntime:
 
         with self._condition:
             text: list[str] = []
-            narration: list[str] = []
             reasoning: list[str] = []
             process: list[dict[str, Any]] = []
             status_text = ""
@@ -86,10 +85,9 @@ class TurnRuntime:
                 if event.kind == "delta":
                     text.append(str(event.data.get("text", "")))
                 elif event.kind == "narration_commit":
-                    part = "".join(text).strip()
-                    if part:
-                        narration.append(part)
-                    text = []
+                    # Legacy event from sessions/producers before narration
+                    # was removed; it no longer contributes reader text.
+                    continue
                 elif event.kind == "delta_reset":
                     text = []
                 elif event.kind == "status":
@@ -118,7 +116,6 @@ class TurnRuntime:
                 "status": lifecycle,
                 "status_text": status_text or "在翻书",
                 "text": "".join(text),
-                "narration": "\n\n".join(narration),
                 "reasoning": "".join(reasoning),
                 "process": process,
                 "last_event_seq": self._events[-1].seq if self._events else 0,

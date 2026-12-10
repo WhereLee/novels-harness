@@ -462,7 +462,6 @@ class BookFriendAgent:
         on_reasoning: Any | None = None,
         on_process: Any | None = None,
         cancel_check: Callable[[], bool] | None = None,
-        narration: bool = True,
         memory_anchors: dict[str, list[str]] | None = None,
     ) -> QuestionResult:
         started = time.monotonic()
@@ -496,14 +495,6 @@ class BookFriendAgent:
                 + json.dumps(state, ensure_ascii=False, indent=2)
             )
         system_prompt = self._system_prompt()
-        if not narration:
-            system_prompt += (
-                "\n\n[本轮读者设置：关闭旁白]\n"
-                "调用工具前不要输出任何给读者看的正文；不要写“我先查/"
-                "我先读/我确认一下/我先定位”这类过程句。直接调用工具；"
-                "工具返回后直接继续调用工具或给最终回答，最终回答里也"
-                "不要保留这类过程句。过程状态由界面自己显示。"
-            )
         prior_stance = str((state or {}).get("prior_stance", "")).strip()
         if prior_stance:
             system_prompt += (
@@ -782,11 +773,9 @@ class BookFriendAgent:
             quote_mode=quote_mode,
             tools_forbidden=tools_forbidden,
             answer_limit=answer_limit,
-            narration=narration,
             prior_stance=bool(prior_stance),
         )
         last_content = ""
-        narration_parts: list[str] = []
         force_next = False
         refusal_retries = 0
         quote_retry = False
@@ -804,19 +793,6 @@ class BookFriendAgent:
         timeout_retries = 0
 
         def finish(answer: str, status: str, error: str = "") -> QuestionResult:
-            # A tool-using turn may narrate between calls.  Keep those short
-            # reader-facing lines, but do not duplicate them when the final
-            # answer already repeats the same lead-in.
-            if narration_parts:
-                final_text = answer.strip()
-                pieces = [
-                    part
-                    for part in narration_parts
-                    if part and part not in final_text
-                ]
-                if final_text:
-                    pieces.append(final_text)
-                answer = "\n\n".join(pieces)
             self.last_usage = usage.as_dict()
             result = self._finalize(
                 question,
@@ -1237,19 +1213,6 @@ class BookFriendAgent:
                 )
             usage.add(response)
             self.last_usage = usage.as_dict()
-            if (
-                narration
-                and response.tool_calls
-                and response.content.strip()
-            ):
-                line = response.content.strip()
-                if not narration_parts or narration_parts[-1] != line:
-                    narration_parts.append(line)
-                    log(
-                        event="narration",
-                        chars=len(line),
-                        preview=line[:120],
-                    )
             if not response.tool_calls and response.content.strip():
                 last_content = response.content.strip()
 
@@ -2642,9 +2605,8 @@ class BookFriendAgent:
     def _is_planning_only(answer: str) -> bool:
         """True for a short "let me read/search next" non-answer.
 
-        Interleaved narration is allowed before tools, but a turn must not end
-        with only a plan.  Keep this strict: a short judgment or a sentence
-        with an actual conclusion is not planning.
+        A turn must not end with only a plan.  Keep this strict: a short
+        judgment or a sentence with an actual conclusion is not planning.
         """
 
         head = " ".join(answer.split())

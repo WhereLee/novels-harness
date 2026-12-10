@@ -60,7 +60,6 @@ def test_turn_runtime_snapshot_projects_visible_draft() -> None:
     runtime.publish("status", {"message": "在翻书"})
     runtime.publish("delta", {"text": "先"})
     runtime.publish("delta", {"text": "查"})
-    runtime.publish("narration_commit", {})
     runtime.publish("delta", {"text": "结论"})
     runtime.publish(
         "process",
@@ -77,13 +76,11 @@ def test_turn_runtime_snapshot_projects_visible_draft() -> None:
     snapshot = runtime.snapshot()
     assert snapshot["status"] == "running"
     assert snapshot["status_text"] == "在翻书"
-    assert snapshot["narration"] == "先查"
-    assert snapshot["text"] == "结论"
-    assert snapshot["last_event_seq"] == 6
+    assert snapshot["text"] == "先查结论"
+    assert snapshot["last_event_seq"] == 5
     assert snapshot["process"][0]["label"] == "在找原文"
 
-    runtime.publish("done", {"answer": "先查\n\n结论"})
+    runtime.publish("done", {"answer": "先查结论"})
     done = runtime.snapshot()
     assert done["status"] == "done"
-    assert done["narration"] == "先查"
-    assert done["text"] == "结论"
+    assert done["text"] == "先查结论"

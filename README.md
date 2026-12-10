@@ -155,11 +155,12 @@ PYTHONPATH=src python -m bookfriend.evaluation --book <book_id>
 - 阅读地图按需构建到 `book_map.db`，Agent 的 `book_memory` 优先查 SQLite 地图。
 - 稳定前缀缓存：固定规则 → 阅读偏好 → 历史；usage 记录 `cached_tokens` / `cache_miss_tokens`。
 - 协议：默认 OpenAI Responses（无状态 `input` + `function_call_output`），流式 reasoning 和工具事件驱动过程面板；Chat Completions 只作应急回退。
-- 读者模式过程：流式时显示一行状态（在翻书/在读第 X 章），并保留 agent 在查证前后的短旁白（边查边说）；旁白不会在工具调用或重试时被清掉，完成后留在回答开头。侧栏可以关闭“边查边说（旁白）”：关闭后不再生成/显示工具前的短句，只保留状态行和最终回答，通常更快。lab 模式（`?lab=1`）保留完整步骤和 reasoning。
+- 读者模式过程：流式时只显示一行状态（在翻书/在读第 X 章）；不在工具调用前后生成“边查边说”旁白。lab 模式（`?lab=1`）保留完整步骤和 reasoning。
 - 工具：目录、原文检索（多关键词/章内过滤/连续短语优先）、读章、统计、章节卡、Wiki、联网、提问、阅读档案更新；研究子 Agent 默认关闭，需 `BOOKFRIEND_ENABLE_RESEARCH=on`。
+- 子 Agent：当前 `research` 仍是一次性同步调用，没有独立 Session/生命周期；完整差距与目标是 `docs/DSH_SUBAGENT_GAP_REPORT.md`。
 - 证据护栏：读者只显示本轮可定位的 `quoted` 引用；有查过记录但没有可定位引文时显示“本轮未引用原句”，无原文观察时显示“本轮未查原文”；0 工具引文重写、未核引文去引号并就地标注、归属检查。`ClaimChecker` 可通过 `BOOKFRIEND_CLAIM_CHECK=on` 接入（默认关闭，逐 claim 判定会增加延迟）；`AnswerVerifier` 仍只用于离线/评测。
-- 会话：append-only JSONL，刷新恢复，支持多会话、停止/重试、手动压缩；reader 隐藏零消息和仅取消的会话。进行中的 turn 会先写 `turn_start`，并按间隔写 `turn_snapshot`；刷新后可渲染原问题、旁白/正文草稿并从 `Last-Event-ID` 续流。服务重启时未完成的 turn 会收尾为 `interrupted`，保留问题与草稿并给出重试，不静默丢失。
-- 前端：React 19 + Vite + TypeScript，`web-next/` 是新的 reader 界面，由后端挂在 `/`；阅读列 720px，纸色/墨色/少量朱砂，会话按日期分组并可搜索、删除，引用抽屉显示精确引文块和上下文，移动端为抽屉导航。旧界面保留在 `/legacy/?lab=1`，用于 lab/知识库/完整过程面板。Playwright 冒烟覆盖书架、会话、旁白持久化、引用抽屉、390/768/1440、长回答、reduced motion、提问卡、停止/继续、错误重试和上传对话框。
+- 会话：append-only JSONL，刷新恢复，支持多会话、停止/重试、手动压缩；reader 隐藏零消息和仅取消的会话。进行中的 turn 会先写 `turn_start`，并按间隔写 `turn_snapshot`；刷新后可渲染原问题和正文草稿，并从 `Last-Event-ID` 续流。服务重启时未完成的 turn 会收尾为 `interrupted`，保留问题与草稿并给出重试，不静默丢失。
+- 前端：React 19 + Vite + TypeScript，`web-next/` 是新的 reader 界面，由后端挂在 `/`；阅读列 720px，纸色/墨色/少量朱砂，会话按日期分组并可搜索、删除，引用抽屉显示精确引文块和上下文，移动端为抽屉导航。旧界面保留在 `/legacy/?lab=1`，用于 lab/知识库/完整过程面板。Playwright 冒烟覆盖书架、会话、进行中回合恢复、引用抽屉、390/768/1440、长回答、reduced motion、提问卡、停止/继续、错误重试和上传对话框。
 
 ## 开发守则
 

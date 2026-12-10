@@ -113,9 +113,6 @@ test("library lists books and opens the reader", async ({ page, request }) => {
   await page.goto(picked.url);
   await expect(page.getByRole("textbox", { name: "输入问题" })).toBeVisible();
   await expect(page.getByRole("button", { name: "回书房" })).toBeVisible();
-  await expect(
-    page.getByRole("checkbox", { name: "边查边说（旁白）" }),
-  ).toBeVisible();
   await page.locator(".session-row-wrap").first().hover();
   await expect(
     page.getByRole("button", { name: /删除会话/ }).first(),
@@ -193,31 +190,6 @@ test("deleting the active session asks in-app and leaves a usable page", async (
   await expect(page).not.toHaveURL(new RegExp(created.id));
   await expect(page.getByRole("textbox", { name: "输入问题" })).toBeVisible();
   expect(failed).toEqual([]);
-  expect(errors).toEqual([]);
-});
-
-test("narration switch is saved across reloads", async ({ page, request }) => {
-  const errors = trackErrors(page);
-  const picked = await pickSession(request);
-  await page.goto(picked.url);
-
-  const toggle = page.getByRole("checkbox", { name: "边查边说（旁白）" });
-  await expect(toggle).toBeChecked();
-  await toggle.uncheck();
-  await expect(toggle).not.toBeChecked();
-  await page.reload();
-  await expect(
-    page.getByRole("checkbox", { name: "边查边说（旁白）" }),
-  ).not.toBeChecked();
-
-  await page
-    .getByRole("checkbox", { name: "边查边说（旁白）" })
-    .check();
-  await page.reload();
-  await expect(
-    page.getByRole("checkbox", { name: "边查边说（旁白）" }),
-  ).toBeChecked();
-
   expect(errors).toEqual([]);
 });
 

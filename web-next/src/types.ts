@@ -223,13 +223,11 @@ export type ActiveTurn = {
   status: string;
   status_text: string;
   text: string;
-  narration: string;
   reasoning: string;
   process: ProcessStep[];
   last_event_seq: number;
   elapsed_ms: number;
   started_at: string;
-  narration_enabled: boolean;
   interrupted?: boolean;
 };
 

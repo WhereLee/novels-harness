@@ -24,7 +24,6 @@ class TurnMetrics:
     retries: int
     fallback_reason: str = ""
     error_kind: str = ""
-    narration: bool = True
 
 
 def _percentile(values: list[int], pct: float) -> int:
@@ -57,9 +56,6 @@ class MetricsStore:
             self._totals["completion_tokens"] += item.completion_tokens
             self._totals["retries"] += item.retries
             self._totals["quoted"] += item.quoted
-            self._totals[
-                "narration:on" if item.narration else "narration:off"
-            ] += 1
             if item.fallback_reason:
                 self._totals["fallback_turns"] += 1
             if item.error_kind:
