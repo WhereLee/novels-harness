@@ -10,7 +10,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "httpx>=0.27"]
+dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.15,<0.16"]
 
 [project.scripts]
 bookfriend = "bookfriend.__main__:main"
@@ -25,3 +25,11 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 88
+
+[tool.ruff.lint]
+# Keep CI stable across ruff releases: the same E/F baseline used locally.
+select = ["E4", "E7", "E9", "F"]
