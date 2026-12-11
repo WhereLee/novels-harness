@@ -1,0 +1,91 @@
+[
+  {
+    "round": 1,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-11",
+    "implementation_commit": "8e9e1bd",
+    "verdict": "blocking_open",
+    "findings": [
+      {
+        "id": "B-1",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/api/stream.py ProjectionStream.item",
+        "evidence": "While awaiting accept for a new generation, an item from the previous generation compared only against the accepted generation and was applied or errored instead of being ignored; item generation must compare against max(generation, pending_generation).",
+        "fix_commit": "ac51d4e",
+        "re_review": "pending"
+      },
+      {
+        "id": "N-1",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/api/mux.py _accept; stream.py ProjectionStream.accept",
+        "evidence": "accept did not carry or verify the baseline seq and duplicate accepts were silently accepted; contract requires accept{generation,seq} to bind the baseline.",
+        "fix_commit": "ac51d4e",
+        "re_review": "pending"
+      },
+      {
+        "id": "N-2",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/api/controller.py next_generation",
+        "evidence": "Generation is a per-process counter, so a host restart reuses numbers; documented deviation (DECISIONS D-29), not a code defect.",
+        "fix_commit": null,
+        "re_review": "documented"
+      },
+      {
+        "id": "N-3",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/api/protocol.py decode_server_frame; stream.py _apply",
+        "evidence": "Item patches were not validated against the five projection keys and could omit value; contract fixture shipped a placeholder patch that the decoder accepted.",
+        "fix_commit": "ac51d4e",
+        "re_review": "pending"
+      },
+      {
+        "id": "N-4",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/api/fastapi.py remote_mux",
+        "evidence": "The WebSocket loop swallowed all receive errors without an error frame and never called MuxConnection.close(); streams leaked on disconnect and invalid JSON was silent.",
+        "fix_commit": "ac51d4e",
+        "re_review": "pending"
+      },
+      {
+        "id": "N-5",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/api/fastapi.py create_router",
+        "evidence": "Unary snapshot/page endpoints bypassed the principal/resource seam; only the mux authorized stream access.",
+        "fix_commit": "ac51d4e",
+        "re_review": "pending"
+      },
+      {
+        "id": "N-6",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/api/contract.py build_contract_fixture",
+        "evidence": "The contract error list omitted NOT_FOUND although the mux and unary adapters emit it.",
+        "fix_commit": "ac51d4e",
+        "re_review": "pending"
+      },
+      {
+        "id": "N-7",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/api/controller.py session_list",
+        "evidence": "session_list reported the connection generation counter as seq; callers could not reconcile per-session seq.",
+        "fix_commit": "ac51d4e",
+        "re_review": "pending"
+      },
+      {
+        "id": "N-8",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/api/mux.py _open, emit",
+        "evidence": "open.keys was decoded but ignored; the open snapshot, baseline entries, and later patches were unfiltered.",
+        "fix_commit": "ac51d4e",
+        "re_review": "pending"
+      },
+      {
+        "id": "N-9",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/tools/pipeline.py:250; src/bookfriend/harness/agent/loop.py on_settle; src/bookfriend/harness/projection/definitions.py TranscriptProjection",
+        "evidence": "D-07: presentCall/presentResult views were computed but never written to tool/call or tool/result, so card intent was unreachable through the projection API and replay.",
+        "fix_commit": "ac51d4e",
+        "re_review": "pending"
+      }
+    ]
+  }
+]

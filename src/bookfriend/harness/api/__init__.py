@@ -15,6 +15,7 @@ from .mux import MuxConnection, StreamHandle
 from .protocol import (
     CLIENT_FRAME_TYPES,
     ERROR_CODES,
+    PROJECTION_KEYS,
     SERVER_FRAME_TYPES,
     ProtocolError,
     decode_client_frame,
@@ -33,6 +34,7 @@ __all__ = [
     "EXTENSIONS",
     "HarnessSessionService",
     "MuxConnection",
+    "PROJECTION_KEYS",
     "ProjectionStream",
     "ProtocolError",
     "SERVER_FRAME_TYPES",

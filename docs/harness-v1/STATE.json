@@ -4,7 +4,7 @@
   "dsh_path": "C:\\Users\\lrs\\Desktop\\btxt\\dsh-src",
   "dsh_commit": "da0d9842537f4ce472691d53ad9467eaa5a0b0a8",
   "current_v1": "V1-06",
-  "step": "S4",
+  "step": "S8",
   "status": "in_progress",
   "workflow": "S0 范围裁决 -> S1 取证 -> S2 设计 -> S3 确认 -> S4 实现 -> S5 回归 -> S6 自审 -> S7 独立审查 -> S8 修复复审 -> S9 接线 -> S10 文档同步 -> S11 提交 -> S12 下一阶段；Gate G0-G6 见 docs/开发404.md §5",
   "last_commit": "1c0c9c3",
@@ -52,7 +52,7 @@
     "V1-06": {
       "module": "in_progress",
       "wired": "none",
-      "note": "S0 范围裁决 + S1 evidence 20 条 + S2 设计完成；S4 实施中"
+      "note": "S4 完成 8e9e1bd；review round1 blocking_open（B-1 + N1-N9）已由 ac51d4e 修复；round2 复审进行中"
     },
     "V1-07": {
       "module": "not_started",

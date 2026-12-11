@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from .protocol import PROJECTION_KEYS
+
 
 class StreamProtocolError(Exception):
     def __init__(self, code: str, message: str) -> None:
@@ -144,16 +146,9 @@ class ProjectionStream:
         )
 
     def _apply(self, patches: list[dict[str, Any]]) -> None:
-        allowed = {
-            "transcript",
-            "sessionList",
-            "activeTurn",
-            "latestTurn",
-            "pendingAsk",
-        }
         for patch in patches:
             key = patch.get("key")
-            if not isinstance(key, str) or key not in allowed:
+            if not isinstance(key, str) or key not in PROJECTION_KEYS:
                 raise StreamProtocolError(
                     "PROTOCOL_ERROR", "patch key is outside the contract"
                 )
