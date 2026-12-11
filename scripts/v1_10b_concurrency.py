@@ -16,6 +16,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+from evidence_provenance import provenance as _provenance  # noqa: E402
 OUT = ROOT / "docs" / "harness-v1" / "V1-10b-concurrency.json"
 TEST_FILE = "tests/test_app_v1_10b_runtime.py"
 
@@ -34,24 +36,6 @@ CASES = [
 ]
 
 
-def _provenance() -> dict:
-    try:
-        commit = subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
-        ).strip()
-        dirty = bool(
-            subprocess.check_output(
-                ["git", "status", "--porcelain"], cwd=ROOT, text=True
-            ).strip()
-        )
-    except (OSError, subprocess.CalledProcessError):
-        commit, dirty = "", None
-    return {
-        "commit": commit,
-        "dirty": dirty,
-        "command": "python scripts/" + Path(__file__).name
-        + "".join(f" {arg}" for arg in sys.argv[1:]),
-    }
 
 
 def main() -> int:

@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import copy
 import json
-import subprocess
 import sys
 import tempfile
 from datetime import datetime, timezone
@@ -19,25 +18,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from evidence_provenance import provenance as _provenance  # noqa: E402
 
-def _provenance() -> dict:
-    try:
-        commit = subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
-        ).strip()
-        dirty = bool(
-            subprocess.check_output(
-                ["git", "status", "--porcelain"], cwd=ROOT, text=True
-            ).strip()
-        )
-    except (OSError, subprocess.CalledProcessError):
-        commit, dirty = "", None
-    return {
-        "commit": commit,
-        "dirty": dirty,
-        "command": "python scripts/" + Path(__file__).name
-        + "".join(f" {arg}" for arg in sys.argv[1:]),
-    }
+
 
 from bookfriend.app.legacy import (  # noqa: E402
     import_session,
