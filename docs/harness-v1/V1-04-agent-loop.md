@@ -217,7 +217,9 @@ V1-04 默认 `StaticSystemPrompt(text)`：首次 step 写一条 `system/message`
   - `on_start(call) -> None`：prepare 之前（含 unknown/denied/abort skipped）；异常视为致命批次错误，不伪造未配对结果；
   - `before_dispatch()`：dispatch body 之前 flush；
   - `on_settle(result)`：按模型顺序提交后；
-- 并行只允许 `concurrency_safe(args) is True`；exclusive 形成屏障；abort 时未启动调用补 synthetic 结果，保证配对；已预取（已写 tool/call）的屏障调用在 abort 中不重复 `on_start`。
+- 并行只允许 `concurrency_safe(args) is True`；exclusive 形成屏障；abort 时未启动调用补 synthetic 结果，保证配对；已预取（已写 tool/call）的屏障调用在 abort 中不重复 `on_start`；
+- 屏障候选在 start 前用 `execution_mode_for(call)` 重新分类，非 parallel 直接留给下一轮（不写 tool/call、不 prepare），使 tool/call 与结果顺序对齐 DSH `fillPool`；
+- `on_settle`/durable 写失败视为致命步骤错误（上抛），不再转成工具结果；崩溃恢复用 `session.append` 按数据+source seqs 重写，不假设预分配 seq。
 
 ### 6.8 取消与预算
 
@@ -288,6 +290,8 @@ class AgentLoop:
 | resume 首请求 header anchor | agent.ts:657-664 | `test_first_request_after_resume_logs_resume_anchor` |
 | turn-stopping hook 追加 step | agent.ts:377-383 | `test_turn_stopping_hook_can_steer_another_step` |
 | 反例：取消不当作 error；on_start 失败不造未配对结果 | agent.ts:271-283 | `test_user_cancel_is_not_reported_as_driver_error`、`test_batch_start_failure_is_fatal_not_unpaired_result` |
+| 屏障候选在并行结果后启动（DSH 顺序） | batch.ts:186-201 | `test_barrier_candidate_starts_after_parallel_results` |
+| 反例：恢复写在 review 期间插入并发写 | agent.ts:363-368 | `test_recovery_append_survives_an_intervening_write` |
 
 ## 8. 测试计划
 
@@ -311,14 +315,16 @@ class AgentLoop:
 
 ## 11. 风险与回滚
 
-- 线程化 driver 的竞态：phase 锁 + 单 driver 保证；测试覆盖 abort 后 latched wake、重复 claim、dispose 中断。
+- 线程化 driver 的竞态：phase 锁 + 单 driver 不足以保护 session 日志；`Session` append 与 `AgentInbox` 复合读改写分别加边界锁（D-22），并以 4×200 append 与并发 steer 测试覆盖。
 - 事件词汇扩展导致旧日志读取失败：新类型全部加入 `KNOWN_SESSION_EVENT_TYPES`，旧日志不受影响；读取未知 required 事件仍 fail-closed。
-- 工具批次钩子改变 V1-03 行为：默认 None 保持原语义，全量回归。
+- 工具批次钩子改变 V1-03 行为：默认 None 保持原语义，全量回归；`on_start` 异常按致命错误上抛（不再伪造未配对结果）。
 - 回滚：新增模块与事件可独立回退；不触碰生产路径；旧栈仍可运行。
 
 ## 12. Wiki 反哺项
 
 - 05-agent-loop.md §3.3 对 claim/pending 的描述与源码一致，无需改；
+- 05-agent-loop.md 未写“inbox 双队列 id 唯一”与“interrupted settle 也带 replayState”；反哺时补 `inbox.ts:45-57`、`agent.ts:487-501`；
+- 04-persistence.md/13-security-runtime.md 未写 pre-step flush；反哺时补 `session-checkpoint-policy/src/index.ts:63-82`；
 - 06-tools.md 未展开 approval 审计与 `sourceEventSeqs`（已由本 V1 补证），反哺时在 06 增加“durable 审计对在 user-approval 包”的指针；
 - 12-llm-streaming.md 未覆盖 `llm/fallback`（DSH 不存在），保持不写；
 - 13-security-runtime.md 补充“approval 必须 turn-enclosed”的源码锚点（本 V1 已用）。
@@ -328,7 +334,9 @@ class AgentLoop:
 | round | reviewer | findings | verdict |
 |---|---|---|---|
 | 1 | independent-subagent | B1 abort 时预取屏障调用重复写 tool/call；B2 Session/inbox 并发 append 丢 seq；B3 replayState 未写入 durable assistant/message；N1 pre-step checkpoint 缺失；N2 跨队列重复 id；N3 resume header anchor 不可达；N4 turn-stopping 缺失；N5 disposed latch 失效；N6 取消误报 error / on_start 失败造未配对结果 | blocking_open |
-| 1→2 | implementer | B1/B2/B3 修复并新增 counterexample 测试；N1–N6 全部修复（除 N3 `series` 交由 V1-05，见 D-24）；新增 12 个回归测试，全量 676 passed | 待复审 |
+| 1→2 | implementer | B1/B2/B3 修复并新增 counterexample 测试；N1–N6 全部修复（除 N3 `series` 交由 V1-05，见 D-24）；全量 676 passed | 已复审 |
+| 2 | independent-subagent | 9 项全部 fixed_verified；新增 R1 恢复写与并发写竞态、R2 屏障预取顺序偏差（均 non-blocking） | zero_blocking |
+| 2→3 | implementer | R1 改为按数据 append + 反例测试；R2 改为 start 前 `execution_mode_for` 分类；全量 678 passed | 待复审 |
 
 ## 14. S6 自审（2026-12-11）
 
@@ -342,10 +350,12 @@ class AgentLoop:
 | 取消 | cause 映射 user/parent/hook/disposed；流末取消由 `RetryExecutor` 的 StopIteration 分支转 aborted；有可见前缀写 interrupted assistant/message。 |
 | 工具配对 | prepare 前写 `tool/call`；settle 按模型顺序写 `tool/result`；abort/unknown 也配对；`additionalContexts` 进 next-step；`concludesTurn` 结束 turn。 |
 | 审批 | asked/decided 同 id、turn 内成对；审计失败 fail-closed（`APPROVAL_UNAVAILABLE`）；词表 `allowed-once/rejected/cancelled/unavailable`。 |
-| checkpoint | 每个 attempt 在 header 后、dispatch 前 flush；工具 body 前由 batch `before_dispatch` flush；flush 失败不执行 body。 |
+| checkpoint | pre-step 入口、attempt（header 后 dispatch 前）、工具 body 前均 flush；flush 失败不 claim/不请求/不执行 body。 |
+| 并发 | Session append 串行化；inbox 复合读改写持 inbox+session 锁；并发 steer 与 append 测试保 seq/id 不丢。 |
+| replay | success 与 interrupted 的 `message.source.replayState` 均为 `{response, blocks}`；请求侧原样重建，adapter 以 Mapping 读取。 |
 | 重试 | `llm/retry` 在等待前、`llm/retry-started` 在等待后；每次 attempt 重新 `prepare_call`；`assistant/attempt` 逐次落账。 |
 | 身份复查 | dispatch 前 source registry 仍须返回 prepare 捕获的同一对象，否则 `UNKNOWN_TOOL`；step 声明冻结。 |
 | 预算 | 删除 step 硬上限；token 预算在 usage 后检查，时间预算由 Timer 直接取消；reason 为 `hook + turn-*-budget`。 |
-| 测试缺口 | 已覆盖：turn/step、steer 边界、cancel、retry、approval、unknown/abort pairing、maintenance、resume、预算、无 step 上限、非小说 smoke。 |
-| 已知非阻塞 | D-18 无 fallback 专用事件；D-21 legacy wiki 判定；assistant 流不保存 tool-call delta（内容块已保存）；无 approval provider 时不写审计对。 |
+| 测试缺口 | 已覆盖：turn/step、steer 边界、cancel、retry、approval、unknown/abort pairing、maintenance、resume、预算、无 step 上限、非小说 smoke、并发、checkpoint 失败、replay、turn-stopping。 |
+| 已知非阻塞 | D-18 无 fallback 专用事件；D-21 legacy wiki 判定；D-24 `series` 归 V1-05；assistant 流不保存 tool-call delta（内容块已保存）；无 approval provider 时不写审计对。 |
 

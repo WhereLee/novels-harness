@@ -420,3 +420,112 @@ def test_batch_start_failure_is_fatal_not_unpaired_result() -> None:
             on_settle=settled.append,
         )
     assert settled == []
+
+
+def test_barrier_candidate_starts_after_parallel_results() -> None:
+    registry = ToolRegistry()
+    registry.register(make_tool("fast", concurrency_safe=lambda _args: True))
+    registry.register(make_tool("barrier"))
+    adapter = ScriptedAdapter(
+        [
+            _multi_tool_script(
+                [
+                    ("c1", "fast", '{"text":"a"}'),
+                    ("c2", "fast", '{"text":"b"}'),
+                    ("c3", "barrier", '{"text":"c"}'),
+                ]
+            ),
+            text_script("done"),
+        ]
+    )
+    session = make_session("barrier-order")
+    agent = make_loop(adapter, registry=registry).create(
+        session, AgentOptions("p", "m")
+    ).agent
+
+    agent.followup(user_text("hi"))
+    agent.when_idle()
+
+    order = [
+        (event.type, event.data.get("callId") or event.data["message"]["toolCallId"])
+        for event in session.events
+        if event.type in {"tool/call", "tool/result"}
+    ]
+    assert order == [
+        ("tool/call", "c1"),
+        ("tool/call", "c2"),
+        ("tool/result", "c1"),
+        ("tool/result", "c2"),
+        ("tool/call", "c3"),
+        ("tool/result", "c3"),
+    ]
+    assert session.events[-1].data["reason"] == {"kind": "completed"}
+
+
+def test_recovery_append_survives_an_intervening_write() -> None:
+    import bookfriend.harness.agent.loop as loop_module
+    from bookfriend.harness.session.repair import ToolCallRecovery as RealRecovery
+
+    class ToolResultFailSink(_FlakySink):
+        def __init__(self) -> None:
+            super().__init__()
+            self.failed = False
+
+        def append(self, events) -> None:
+            for event in events:
+                if event.type == "tool/result" and not self.failed:
+                    self.failed = True
+                    raise RuntimeError("tool result log down")
+            super().append(events)
+
+    sink = ToolResultFailSink()
+    session = Session(SessionHeader(id="recovery-race", created_at=0), sink=sink)
+    registry = ToolRegistry()
+    registry.register(make_tool("echo"))
+    adapter = ScriptedAdapter([tool_script("c1", "echo", '{"text":"x"}')])
+    errors: list[BaseException] = []
+    agent = make_loop(adapter, registry=registry, error_listener=errors.append).create(
+        session, AgentOptions("p", "m")
+    ).agent
+    raced = {"done": False}
+
+    class RacingRecovery(RealRecovery):
+        def results(self):
+            results = super().results()
+            if results and not raced["done"]:
+                raced["done"] = True
+                session.append(
+                    "user/message",
+                    {
+                        "id": "noise",
+                        "role": "user",
+                        "content": [{"type": "text", "text": "noise"}],
+                    },
+                )
+            return results
+
+    original = loop_module.ToolCallRecovery
+    loop_module.ToolCallRecovery = RacingRecovery
+    try:
+        agent.followup(user_text("hi"))
+        agent.when_idle()
+    finally:
+        loop_module.ToolCallRecovery = original
+
+    assert raced["done"] is True
+    calls = [event for event in session.events if event.type == "tool/call"]
+    assert [event.data["callId"] for event in calls] == ["c1"]
+    results = [event for event in session.events if event.type == "tool/result"]
+    assert len(results) == 1
+    assert results[0].data["message"]["toolCallId"] == "c1"
+    assert results[0].data["error"]["code"] == "TOOL_OUTCOME_UNKNOWN"
+    assert results[0].source_event_seqs == (calls[0].seq,)
+    assert any(
+        event.type == "user/message" and event.data["id"] == "noise"
+        for event in session.events
+    )
+    assert [event.seq for event in session.events] == list(range(session.seq))
+    reason = session.events[-1].data["reason"]
+    assert reason["kind"] == "error"
+    assert reason["error"]["message"] == "tool result log down"
+    assert len(errors) == 1

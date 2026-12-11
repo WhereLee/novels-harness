@@ -300,22 +300,25 @@ class Session:
 
         if start_seq < 0 or end_seq < start_seq:
             raise SessionValidationError("invalid compaction range")
-        surface = self._surface.nodes
-        source = [seq for seq in surface if start_seq <= seq <= end_seq]
-        if not source:
-            raise SessionValidationError("compaction range contains no surface events")
-        start = source[0]
-        end = source[-1]
-        if start != start_seq or end != end_seq:
-            raise SessionValidationError(
-                "compaction range endpoints must be current surface nodes"
+        with self._lock:
+            surface = self._surface.nodes
+            source = [seq for seq in surface if start_seq <= seq <= end_seq]
+            if not source:
+                raise SessionValidationError(
+                    "compaction range contains no surface events"
+                )
+            start = source[0]
+            end = source[-1]
+            if start != start_seq or end != end_seq:
+                raise SessionValidationError(
+                    "compaction range endpoints must be current surface nodes"
+                )
+            return self.append(
+                event_type,
+                message,
+                surface_op=SurfaceOp("replace", start, end),
+                source_event_seqs=source,
             )
-        return self.append(
-            event_type,
-            message,
-            surface_op=SurfaceOp("replace", start, end),
-            source_event_seqs=source,
-        )
 
     def flush(self) -> None:
         with self._lock:

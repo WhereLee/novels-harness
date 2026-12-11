@@ -332,7 +332,12 @@ class Agent:
                     for event in self.session.events[recovery_start:]:
                         recovery.observe(event)
                     for closer in recovery.results():
-                        self.session.append_committed([closer])
+                        self.session.append(
+                            "tool/result",
+                            closer.data,
+                            source_event_seqs=closer.source_event_seqs,
+                            time=closer.time,
+                        )
                     raise
                 finally:
                     self.session.append("step/end", {"turn": turn, "step": step})

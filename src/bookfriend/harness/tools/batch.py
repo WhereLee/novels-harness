@@ -94,9 +94,10 @@ def execute_tool_batch(
                     index += 1
                     continue
             try:
-                settle(pipeline.dispatch(first, cancel))
+                result = pipeline.dispatch(first, cancel)
             except Exception as error:
-                settle(pipeline.internal_failure(first.execution.call, error))
+                result = pipeline.internal_failure(first.execution.call, error)
+            settle(result)
             index += 1
             continue
 
@@ -104,6 +105,10 @@ def execute_tool_batch(
         next_index = index + 1
         while next_index < len(calls) and len(slots) < max_parallel:
             if cancel is not None and cancel.cancelled:
+                break
+            # Reclassify before start so a barrier candidate is not admitted
+            # until the current parallel group's results commit (DSH fillPool).
+            if pipeline.execution_mode_for(calls[next_index]) != "parallel":
                 break
             start(calls[next_index])
             try:

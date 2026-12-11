@@ -16,14 +16,14 @@
   {
     "gate": "G2",
     "command": "python -m pytest -q; python -m ruff check src tests scripts; grep empty-assert audit over tests/test_harness_v1_04_*.py",
-    "output_summary": "664 passed, 4 skipped (skips are live-LLM gated); ruff All checks passed; assertion audit found no 'assert True', 'assert False', or bare-truthy asserts, only concrete equality/membership checks",
+    "output_summary": "676 passed, 4 skipped (skips are live-LLM gated); ruff All checks passed; assertion audit found no 'assert True', 'assert False', or bare-truthy asserts, only concrete equality/membership checks",
     "result": "PASS",
     "date": "2026-12-11"
   },
   {
     "gate": "G3",
-    "command": "python -m pytest tests/test_harness_v1_04_agent.py tests/test_harness_v1_04_nonfiction_smoke.py -q",
-    "output_summary": "18 passed; C05 seed covers turn/step order, steer boundary, cancel, retry pair, approval pair, budget, resume, max-tokens, identity recheck, non-fiction smoke",
+    "command": "python -m pytest tests/test_harness_v1_04_agent.py tests/test_harness_v1_04_nonfiction_smoke.py tests/test_harness_v1_04_review_fixes.py -q",
+    "output_summary": "30 passed; C05 seed covers turn/step order, steer boundary, cancel, retry pair, approval pair, budget, resume, max-tokens, identity recheck, non-fiction smoke, plus round-1 counterexamples (prefetched barrier abort, concurrent append/steer, replay round-trip, checkpoint failures, duplicate ids, resume anchor, turn-stopping, cancel reporting)",
     "result": "PASS",
     "date": "2026-12-11"
   },

@@ -260,6 +260,25 @@ class ToolPipeline:
         except Exception:
             return "exclusive"
 
+    def execution_mode_for(self, call: ToolCallBlock) -> str:
+        """Classify a call before start/prepare; unknown or invalid is exclusive."""
+
+        try:
+            definition = self.registry.get(call.name)
+        except Exception:
+            return "exclusive"
+        if definition is None:
+            return "exclusive"
+        classifier = definition.concurrency_safe
+        if classifier is None:
+            return "exclusive"
+        try:
+            parsed = parse_tool_arguments(call.arguments)
+            arguments = freeze_json(snapshot_json(parsed))
+            return "parallel" if classifier(arguments) is True else "exclusive"
+        except Exception:
+            return "exclusive"
+
     def dispatch(
         self,
         prepared: PreparedToolCall,
