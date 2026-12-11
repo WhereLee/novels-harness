@@ -14,7 +14,7 @@
       "web-next/src",
       "pyproject.toml"
     ],
-    "command": "python scripts/-"
+    "command": "RUN_LIVE_LLM=1 python scripts/v1_10b_browser.py --serve --port 8767 + in-app browser agent gate"
   },
   "command": "RUN_LIVE_LLM=1 python scripts/v1_10b_browser.py --serve --port 8767 + in-app browser agent gate",
   "page": "http://127.0.0.1:8767/books/射雕英雄传-20261207190821/sessions/4a41ebba458f",
