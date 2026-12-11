@@ -3,7 +3,7 @@
   "plan": "docs/开发404.md",
   "dsh_path": "C:\\Users\\lrs\\Desktop\\btxt\\dsh-src",
   "dsh_commit": "da0d9842537f4ce472691d53ad9467eaa5a0b0a8",
-  "current_v1": "V1-10a",
+  "current_v1": "V1-10b",
   "step": "S0",
   "status": "in_progress",
   "scope_rulings": [
@@ -39,7 +39,7 @@
     }
   ],
   "workflow": "S0 范围裁决 -> S1 取证 -> S2 设计 -> S3 确认 -> S4 实现 -> S5 回归 -> S6 自审 -> S7 独立审查 -> S8 修复复审 -> S9 接线 -> S10 文档同步 -> S11 提交 -> S12 下一阶段；Gate G0-G6 见 docs/开发404.md §5",
-  "last_commit": "be4907e",
+  "last_commit": "96cdf9f",
   "updated_at": "2026-12-11",
   "user_authorization": {
     "date": "2026-12-11",
@@ -107,13 +107,14 @@
       "note": "V1-09a（运行时）+ V1-09b（jobCatalog 投影 + unary 控制面 + /harness 面板 + 浏览器证明）均完成"
     },
     "V1-10a": {
-      "module": "not_started",
-      "wired": "none",
-      "note": "S0 拆分裁决已记录（scope_rulings V1-10，404 §2.11）；待 S1 取证"
+      "module": "complete",
+      "wired": "script",
+      "note": "domain pack seam（tools+prompts+policies registry）+ 11 novel 工具迁移（BookTools if/else 删除，registry 派发 + 旧错误契约）+ smoke 非小说 domain；956 passed / 4 skipped，ruff clean，证据 1351 条 0 漂移，demo 18 checks；三轮回审查 zero_blocking；commit 96cdf9f"
     },
     "V1-10b": {
       "module": "not_started",
-      "wired": "none"
+      "wired": "none",
+      "note": "S0 拆分裁决已记录（scope_rulings V1-10，404 §2.11）；待 S1 取证"
     },
     "V1-11": {
       "module": "not_started",

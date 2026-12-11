@@ -12,7 +12,7 @@
 | CUR-03 | 会话持久化是 turn 级 JSONL；`turn_start`/`turn_snapshot` 是恢复锚点，不是 step 级事件日志 | `src/bookfriend/session.py:79-135` |
 | CUR-04 | 同一个会话的状态至少分散在 4 个地方：`SessionMeta` JSON、会话 JSONL、进程内 `TurnRuntime`、React 本地 state | `sessions.py:19-34`, `server.py:173-203`, `BookPage.tsx:243-306` |
 | CUR-05 | Agent 是一个 120KB 的单类，`run_question` 一个方法承担 step loop、重试、质量检查、引文校验和工具分发 | `agent.py:450-466`, `agent.py:951-...` |
-| CUR-06 | 工具分发是 `BookTools.execute` 的 if/else 链，没有注册表、schema 校验、policy、并行调度 | `tools.py:394-...` |
+| CUR-06 | 工具分发已迁到 domain pack registry（V1-10a）：`BookTools.execute` 只做 registry 查询与旧错误契约适配，不再按工具名分支 | `src/bookfriend/tools.py:110-126`, `src/bookfriend/domains/novel/pack.py` |
 | CUR-07 | LLM 是具体客户端类 + 内嵌 retry/circuit breaker，没有 adapter seam | `novel_harness/llm.py:383-434`, `987-1155` |
 | CUR-08 | 前端把服务端 transcript 复制进本地 `messages`，再用 effect/ref 补 active turn、停止、重试、引用 | `BookPage.tsx:243-306`, `useTurnStream.ts:130-381` |
 | CUR-09 | 后台任务只有知识库构建用的临时 dict/thread，不是统一 job registry | `server.py:608-647` |
@@ -167,25 +167,30 @@ def run_question(
 
 【判断】这是 application service，不是可替换的 agent loop。任何新能力（子 Agent、job、inbox、compaction）都只能继续往这个方法里加分支。
 
-### 3.2 工具是函数分支
+### 3.2 工具分发（V1-10a 迁移后）
 
-【实现事实】`BookTools.execute` 用 `if name == "...":` 分发所有工具；没有统一的参数 schema 校验、执行前 policy、执行后结果归一化、并行调度或 timeout 注册。
+【实现事实】V1-10a 把 `BookTools.execute` 的 if/else 链迁到 domain pack 的 `ToolDefinition` registry（定义在 `src/bookfriend/domains/novel/pack.py`）；`execute` 只做 registry 查找、构造 `ToolRunContext` 并还原旧错误文本契约，不再按工具名分支；`BOOK_TOOL_SCHEMAS` 由 pack 规格派生。
 
-**Evidence** `src/bookfriend/tools.py:394-404`
+**Evidence** `src/bookfriend/tools.py:110-126`
 
 ```python
-def execute(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
-    try:
-        if name == "list_chapters":
-            start = int(args.get("start", 1))
-            limit = int(args.get("limit", 80))
-            return self.book.describe(start=start, limit=limit)
-        if name == "search_text":
-            pattern = str(args.get("pattern", "")).strip()
-            ...
+    def execute(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+        tool = self.tool_registry.get(name)
+        if tool is None:
+            return {"error": f"未知工具：{name}"}
+        context = ToolRunContext(
+            call_id="",
+            tool_name=name,
+            arguments=args,
+            cancel=CancelToken(),
+        )
+        try:
+            return tool.execute(args, context)
+        except ToolInputError as exc:
+            return {"error": str(exc)}
 ```
 
-【判断】工具越多，这个函数越像“工具总线的上帝对象”；无法从工具定义派生 schema、权限、超时或 UI 卡片。
+【判断】生产 `agent.py` 仍直接持有 `BookTools`，旧 turn 逻辑未换；但工具定义已是声明式对象并带 schema/policy/presentation 接缝，V1-10b cutover 可直接挂到 harness。
 
 ### 3.3 LLM 客户端
 
@@ -341,7 +346,7 @@ class InternalAuthMiddleware:
 | CUR-P1 | 四个状态源 | meta JSON + JSONL + TurnRuntime + React state | 刷新/重试/多标签行为靠补丁 |
 | CUR-P2 | turn 级日志 | 没有 step/assistant/tool 事件 | 不能真正 replay/fork/投影 |
 | CUR-P3 | 单体 Agent | `run_question` 承担所有策略 | 新能力只能加分支 |
-| CUR-P4 | 工具 if/else | 没有 registry/pipeline | schema/权限/并行/超时不可组合 |
+| CUR-P4 | 生产工具管线未接线 | 有 domain pack registry（V1-10a），但生产 turn 仍直连 `BookTools` | timeout/并行/审批只在 harness 侧，尚未进入生产 |
 | CUR-P5 | LLM 具体类 | 没有 adapter seam | provider/模型选择难扩展 |
 | CUR-P6 | 读模型手拼 | 没有 projection | API 与 UI 强耦合 |
 | CUR-P7 | 进程内状态 | 没有 store/registry 接口 | 不能多进程/SaaS |

@@ -1,0 +1,232 @@
+[
+  {
+    "round": 1,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-11",
+    "implementation_commit": "uncommitted-v1-10a",
+    "fix_commit_under_review": "uncommitted-10a-r1",
+    "verdict": "blocking_open",
+    "findings": [
+      {
+        "id": "F1",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/context/system_prompt.py; src/bookfriend/harness/domain/registry.py; design D-47",
+        "evidence": "D-47 claimed whole-set trimming via AgentOptions.tool_filter, but any pack tool_order then crashed assemble: mount notes pack, assemble schemas minus notes_search -> ValueError toolOrder names unknown tools. DSH tolerates known-but-restricted names (system-prompt/src/index.ts:283-295). Fixed: assemble takes known_names (loop passes all registry names), StaticSystemPrompt/PromptAssembler updated, order names may be known-but-absent; duplicates rejected. Pinned by test_tool_order_tolerates_filtered_known_tools and test_agent_loop_survives_a_tool_filter_with_tool_order; mutant removing tolerance CAUGHT.",
+        "fix_commit": "uncommitted-10a-r1",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "F2",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/domain/registry.py; src/bookfriend/harness/context/system_prompt.py",
+        "evidence": "Two mounts on one prompt silently clobbered tool_order (second dispose restored the wrong list). Fixed: per-prompt mount ownership (id + weakref) with fail-closed second mount; unlock-free check-then-act removed; ownership released on dispose and on rollback. Pinned by test_mount_refuses_a_second_mounted_tool_order and test_concurrent_order_mounts_admit_exactly_one.",
+        "fix_commit": "uncommitted-10a-r1",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "F3",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/domain/registry.py context conflict checks",
+        "evidence": "Context name conflicts (cross-pack and against prompt surface) were untested; deleting either check survived. Added test_mount_rejects_context_name_conflicts; mutants CAUGHT.",
+        "fix_commit": "uncommitted-10a-r1",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "F4",
+        "severity": "non-blocking",
+        "file_line": "tests/test_harness_v1_10a_domain.py unmount order test",
+        "evidence": "Previous order equalled the pack order and the alphabetical fallback, so restoring [] survived. Rewrote with previous ['y','x'] vs pack ['x','y']; restore-to-[] mutant CAUGHT.",
+        "fix_commit": "uncommitted-10a-r1",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "F5",
+        "severity": "non-blocking",
+        "file_line": "tests/test_harness_v1_10a_domain.py shim dispatch",
+        "evidence": "Sentinel proof covered only stats; a hardcoded ask_user branch survived. Added an all-11 sentinel test plus capability branches (ask_user/research/profile/book_memory/wiki_get/web_search). Hardcoded-branch mutant CAUGHT.",
+        "fix_commit": "uncommitted-10a-r1",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "F6",
+        "severity": "non-blocking",
+        "file_line": "tests/test_harness_v1_10a_domain.py purity guard",
+        "evidence": "Relative imports were only checked under a path containing 'domain'; a level-3 import in harness/tools escaped detection. Test now resolves relative imports to absolute module names; level-3 escape in harness/tools CAUGHT.",
+        "fix_commit": "uncommitted-10a-r1",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "F7",
+        "severity": "non-blocking",
+        "file_line": "docs/harness-v1/V1-10a-domain-pack.md; src/bookfriend/domains/smoke/pack.py",
+        "evidence": "Doc drift: smoke section claimed interpolate/{{tools}} while code had none; 14 vs 18 demo checks; wrong toolOrder anchor; errors path; '去重保序' vs duplicate rejection; self._tools. All corrected; smoke section now interpolates {{tools}} and the demo asserts it.",
+        "fix_commit": "uncommitted-10a-r1",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "F8",
+        "severity": "nit",
+        "file_line": "docs/harness-v1/DECISIONS.md",
+        "evidence": "D-47..D-50 were missing from DECISIONS.md. Appended.",
+        "fix_commit": "uncommitted-10a-r1",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "F9",
+        "severity": "nit",
+        "file_line": "scripts/v1_10a_demo.py; V1-10a-demo.json",
+        "evidence": "Artifact captured sections after unmount; check name overclaimed 'no if/else left'; final-answer check tautological. Sections captured before unmount; check renamed to the actual legacy-error-contract claim.",
+        "fix_commit": "uncommitted-10a-r1",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "F10",
+        "severity": "nit",
+        "file_line": "docs/harness-v1/STATE.json",
+        "evidence": "Rewritten with 1-space indent + CRLF produced a 354-line diff. Regenerated with 2-space indent + LF; diff reduced to the 3 semantic lines.",
+        "fix_commit": "uncommitted-10a-r1",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "F11",
+        "severity": "nit",
+        "file_line": "src/bookfriend/harness/domain/registry.py _select",
+        "evidence": "mount(only=[]) silently mounted nothing and mount(only='a') accepted a string. Empty selection -> DomainCompositionError, non-sequence/str -> TypeError; pinned.",
+        "fix_commit": "uncommitted-10a-r1",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "F12",
+        "severity": "nit",
+        "file_line": "src/bookfriend/harness/context/system_prompt.py; src/bookfriend/domains/novel/pack.py",
+        "evidence": "tool_order accepted duplicates and book_tool_schemas shared parameter dicts with the specs. Duplicates now raise; schemas deep-copy; both pinned.",
+        "fix_commit": "uncommitted-10a-r1",
+        "re_review": "fixed_in_round"
+      }
+    ]
+  },
+  {
+    "round": 2,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-11",
+    "implementation_commit": "uncommitted-v1-10a",
+    "fix_commit_under_review": "uncommitted-10a-r1",
+    "verdict": "zero_blocking",
+    "findings": [
+      {
+        "id": "R2-F1",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/domains/novel/pack.py book_tool_schemas; tests",
+        "evidence": "Schema parameter contents were unpinned; parameters:{} survived all tests. Added deep-equality pin against NOVEL_TOOL_SPECS; mutant CAUGHT.",
+        "fix_commit": "uncommitted-10a-r2",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "R2-F2",
+        "severity": "nit",
+        "file_line": "src/bookfriend/harness/domain/registry.py rollback release_order",
+        "evidence": "Failure-path ownership release was unpinned. Added test_failed_mount_releases_order_ownership (mid-mount failure then remount); dropping release_order CAUGHT.",
+        "fix_commit": "uncommitted-10a-r2",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "R2-F3",
+        "severity": "nit",
+        "file_line": "src/bookfriend/harness/domain/registry.py base conflict pre-check",
+        "evidence": "The pre-check against included registries was unpinned. Added test_mount_rejects_conflicts_with_included_registries; removing the pre-check CAUGHT.",
+        "fix_commit": "uncommitted-10a-r2",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "R2-F4",
+        "severity": "nit",
+        "file_line": "src/bookfriend/harness/domain/registry.py _order_guard",
+        "evidence": "The RLock was declared but never acquired (forced interleaving mounted twice). Ownership checks/mutations and the weakref GC callback now run under the lock; added an overlap detector test that fails when the lock is bypassed (verified via a no-lock probe: overlap=True) and an 8-thread admission test.",
+        "fix_commit": "uncommitted-10a-r2",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "R2-F5",
+        "severity": "nit",
+        "file_line": "docs design/wiki/STATE",
+        "evidence": "Residual drift: design error path, guidance naming granularity, STATE 941, wiki 14/15 'if/else 当前'. All corrected.",
+        "fix_commit": "uncommitted-10a-r2",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "R2-F6",
+        "severity": "nit",
+        "file_line": "src/bookfriend/harness/domain/registry.py needs_prompt",
+        "evidence": "Guidance-only packs without a prompt surface were unpinned. Added test_mount_requires_prompt_for_guidance_only_packs; dropping guidance from needs_prompt CAUGHT.",
+        "fix_commit": "uncommitted-10a-r2",
+        "re_review": "fixed_in_round"
+      }
+    ]
+  },
+  {
+    "round": 3,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-11",
+    "implementation_commit": "uncommitted-v1-10a",
+    "fix_commit_under_review": "uncommitted-10a-r3",
+    "verdict": "zero_blocking",
+    "findings": [
+      {
+        "id": "R3-F1",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/domain/registry.py _order_guard; tests",
+        "evidence": "Lock-removal mutant survived the ownership test because the winner disposed before the loser checked. Added an overlap detector (sleep inside _order_owner; overlap must stay false) and kept mounts alive until assertions; without the lock the probe reports overlap=True, and 20/20 runs pass with the lock.",
+        "fix_commit": "uncommitted-10a-r3",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "R3-F2",
+        "severity": "nit",
+        "file_line": "src/bookfriend/harness/domain/registry.py weakref cleanup",
+        "evidence": "GC cleanup was unpinned. Added test_order_ownership_is_released_when_prompt_is_gone (drop mount/prompt, gc.collect, entry gone); replacing the callback with a plain ref now fails.",
+        "fix_commit": "uncommitted-10a-r3",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "R3-F3",
+        "severity": "nit",
+        "file_line": "src/bookfriend/harness/domain/registry.py _drop_owner",
+        "evidence": "GC callback popped by id unconditionally (stale callback could steal a re-used id). Now pops only when the stored ref is the callback's ref; identity guarded.",
+        "fix_commit": "uncommitted-10a-r3",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "R3-F4",
+        "severity": "nit",
+        "file_line": "docs design D-47; DECISIONS D-47",
+        "evidence": "Local tool_order does not mirror DSH's required <unlisted-tools> marker (rest always appended lexicographically, no marker). Divergence recorded in D-47 and design §6.3.",
+        "fix_commit": "uncommitted-10a-r3",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "R3-F5",
+        "severity": "nit",
+        "file_line": "docs/harness-v1/STATE.json",
+        "evidence": "STATE note counted 950 while the tree had 954. Final note now records the closing count.",
+        "fix_commit": "uncommitted-10a-r3",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "R3-F6",
+        "severity": "nit",
+        "file_line": "docs design §6.4; DELETE-LIST.md; wiki 15",
+        "evidence": "Design named execute_<name> while code uses _run_<name>; DELETE-LIST still listed the if/else as open with a stale anchor; wiki attributed guidance to the novel pack (all novel specs have none). Corrected.",
+        "fix_commit": "uncommitted-10a-r3",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "R3-F7",
+        "severity": "nit",
+        "file_line": "src/bookfriend/harness/context/system_prompt.py tool_order_names",
+        "evidence": "Dead accessor with a misleading None annotation (default []). Removed; ownership tracking replaced its only prospective consumer.",
+        "fix_commit": "uncommitted-10a-r3",
+        "re_review": "fixed_in_round"
+      }
+    ]
+  }
+]

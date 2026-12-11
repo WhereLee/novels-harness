@@ -18,7 +18,7 @@
 | V1-07 | `BookPage.tsx` 的 effect 同步 transcript 到本地 messages | `web-next/src/features/chat/BookPage.tsx:243-306` | 消除同一状态的第四份副本 | V1-07 S9 |
 | V1-08 | 同步 `_run_research()`（子 Agent 临时对象） | `src/bookfriend/agent.py:2031-2095` | 换成 child Session + activation + notice | V1-10b S9（D-31） |
 | V1-09 | `_jobs` dict / `_submit_job` / `_prune_jobs_locked` / `knowledge_job` 轮询 | `src/bookfriend/server.py:193-195/624-666/608-621/1810-1817` | 禁止临时 dict + thread 冒充 registry | V1-09 S9 |
-| V1-10a | `BookTools.execute()` if/else 分支 | `src/bookfriend/tools.py:360-404` | 工具必须经 registry 注册 | V1-10a S9 |
+| V1-10a | `BookTools.execute()` if/else 分支 | `src/bookfriend/domains/novel/pack.py`（已迁移） | 工具经 registry 注册 | 完成（V1-10a S9） |
 | V1-10b | 旧 `TurnRuntime` | `src/bookfriend/turns.py:16-50`、`server.py:61/174/2393` | V1-04 退出标准"不依赖旧 TurnRuntime" | V1-10b S9 |
 | V1-10b | 旧 turn 级 `SessionStore` / `SessionMeta` | `src/bookfriend/session.py:47-77`、`sessions.py:19-62` | 事件内核成为唯一事实源 | V1-10b S9 |
 | V1-10b | 旧 `novel_harness.llm` 客户端（含 circuit breaker） | `src/novel_harness/llm.py:324-371/383-1427` | harness runtime 成为唯一 LLM 路径 | V1-10b S9 |

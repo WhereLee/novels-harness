@@ -96,3 +96,9 @@ V1-01~03 的 harness 代码只被自身测试 import；生产路径 `server.py �
 三轮回审查。round 1 判 blocking_open：status 过滤把 live job 的旧 durable 状态复活（seen 集从过滤后的 live 列表构建，stopping 的 job 以 running durable 行重现）、inherited 守卫与 output 未知/foreign 映射均无判别性测试（删守卫/全映射为 JOB_OUTPUT_UNAVAILABLE 两个 mutant 存活），另有 kill 写权限、重复注册判别性、文档漂移与面板 nit。修复：seen 从未过滤 live 集构建、inherited 真折叠（0 基 seq + inherited）、output 404 断言、只读 authorizer pin、重复注册换载荷；round 2 确认 F1-F7 关闭、12 项变异矩阵全 CAUGHT，但发现残余文档漂移、durable-only 行输出提示、kill teardown 竞态 job:null 无钉、durable status 过滤无钉、STATE 注记与重复 data 属性。修复后 round 3 以 M1-M13/N1-N5/R2 pins 累计矩阵复核，除两个等价 mutant 外全部 CAUGHT，仅 3 nit（浏览器相位标注、按钮名/未注册会话错误码措辞、面板判定缺自动化钉），抽取 jobRowObservable/jobRowKillable 并单测后收口。
 
 过程教训：去重集合必须在过滤前的全集上构建，否则「显示过滤」会把旧状态借尸还魂；投影守卫与错误码映射要各有一枚可失败的变异探针；UI 条件分支（可观察/可 kill）应下沉为纯函数单测，否则组件测试缺位时变异无声存活；浏览器产物的相位标签（gen/seq）必须与实际采集顺序一致。
+
+## 16. V1-10a 审查发现（2026-12-11）
+
+三轮回审查。round 1 判 `blocking_open`：`tool_order` 与 `AgentOptions.tool_filter` 相撞时 assemble 直接抛错（DSH 允许已注册但被 restriction 裁掉的工具缺席，`system-prompt/src/index.ts:283-295`；V1-10b 的 depth 过滤会裁掉 `research`），另有第二 mount 覆盖 `tool_order`、context 冲突无测试、unmount 恢复测试非判别、哨兵只覆盖单工具、纯度守卫的相对 import 绕过、文档漂移/STATE 重新格式化等 11 项。修复为 `assemble(known_names=...)`（loop 传全 registry 名称）、`tool_order` 重复名拒绝、每 prompt 的 mount ownership（id+weakref，RLock）与失败回滚释放、context 冲突/GC 清理/全 11 工具哨兵/相对 import 解析等判别测试；round 2 `zero_blocking`，新发现 6 项 nit（schema 参数、回滚释放、included 冲突、锁未真正使用、文档、guidance-only needs_prompt）全部修复；round 3 `zero_blocking`，补 overlap 检测（无锁探针 overlap=True，20/20 有锁稳定）、GC 身份校验，并记录本地不实现 DSH `<unlisted-tools>` rest 标记。
+
+过程教训：`toolOrder` 是"已注册"而不是"本步可见"的排序，装配时必须把 registry 全集作为 knownNames 传入，否则任何 per-agent 工具过滤都会让 prompt 组装崩溃；`tool_order` 这类全局可变量必须带 ownership 与回滚，否则失败 mount 或第二次 mount 会静默丢配置；测试并发原语要么构造可观测的 overlap 信号，要么承认不可判别——"多线程跑一遍"不是变异探针；迁移 parity 可以用"旧实现 exec + 差分输入"在测试期一次性扫 58 个用例，比逐条读代码可靠。全量 956 passed、4 skipped、ruff clean、证据 1351 条 0 漂移、demo 18 checks、web 73 tests + build/lint。

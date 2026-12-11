@@ -9,7 +9,7 @@
 当前项目不是“DSH 的不完整版本”，而是另一种架构：
 
 - **DSH**：session 事件日志 → agent loop → tools/context/compaction → projection → API/UI；能力通过 seam 组合。
-- **当前**：FastAPI handler → 全局 dict + `TurnRuntime` → 单体 `run_question` → if/else 工具 → 手拼 JSON → React 本地 state。
+- **当前**：FastAPI handler → 全局 dict + `TurnRuntime` → 单体 `run_question` → registry 工具（V1-10a 已迁，但生产 turn 未接 harness pipeline）→ 手拼 JSON → React 本地 state。
 
 差距集中在六层：session、loop、tools、context、projection、orchestration。
 
@@ -167,21 +167,28 @@ export interface ToolDefinition extends ToolSchema {
  */
 ```
 
-**当前事实**：`BookTools.execute` 是一个 if/else 链；工具 schema 是静态 `BOOK_TOOL_SCHEMAS`，没有 output schema、timeout、并发分类、presentation 或统一错误。
+**当前事实**：V1-10a 后 `BookTools.execute` 已改为 domain pack registry 派发；工具定义（参数/output schema、执行、presentation 接缝）在 `src/bookfriend/domains/novel/pack.py`；guidance 与 prompts 由 smoke pack 演示。生产 `agent.py` 仍直接持有 `BookTools`，没有走 harness 的 timeout/并行/审批管线。
 
-**Evidence** `src/bookfriend/tools.py:394-404`
+**Evidence** `src/bookfriend/tools.py:110-126`
 
 ```python
-def execute(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
-    try:
-        if name == "list_chapters":
-            start = int(args.get("start", 1))
-            ...
-        if name == "search_text":
-            ...
+    def execute(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+        tool = self.tool_registry.get(name)
+        if tool is None:
+            return {"error": f"未知工具：{name}"}
+        context = ToolRunContext(
+            call_id="",
+            tool_name=name,
+            arguments=args,
+            cancel=CancelToken(),
+        )
+        try:
+            return tool.execute(args, context)
+        except ToolInputError as exc:
+            return {"error": str(exc)}
 ```
 
-**差距**：schema 与执行分离、没有 policy/approval/guard、没有 timeout/并行/展示；新增工具要改大函数和前端分支。
+**差距**：工具已是声明式对象，但生产 turn 仍直连旧 loop；timeout/并行/policy/approval 只在 harness 侧实现，生产未接线（V1-10b cutover）。
 
 **优先级**：P0。
 

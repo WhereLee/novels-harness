@@ -1,0 +1,51 @@
+[
+  {
+    "gate": "G0",
+    "command": "python --version; python -m ruff --version; (cd ../dsh-src && git rev-parse HEAD); node --version",
+    "output_summary": "Python 3.13.7; ruff 0.15.17; DSH HEAD da0d9842537f4ce472691d53ad9467eaa5a0b0a8 matches STATE.json pin with a clean worktree; Node v24.22.3",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G1",
+    "command": "python -X utf8 scripts/audit_evidence.py",
+    "output_summary": "checked=1351 missing_path=0 bad_range=0 snippet_miss=0 page_without_evidence=0; V1-10a-evidence.json 10 records source_verified; wiki pages 14/15 refreshed to the post-migration tool dispatch",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G2",
+    "command": "python -X utf8 -m pytest tests -q; python -X utf8 -m ruff check src tests scripts",
+    "output_summary": "956 passed, 4 skipped (live-LLM gated); 31 tests in test_harness_v1_10a_domain.py; ruff all checks passed",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G3",
+    "command": "cd web-next && npm test && npm run build && npm run lint",
+    "output_summary": "9 files / 73 tests passed; build (tsc+vite) and lint pass; no frontend files changed in this stage",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G4",
+    "command": "cat docs/harness-v1/V1-10a-review-ledger.json",
+    "output_summary": "round1 blocking_open (F1 tool_order crash under tool_filter, F2-F12) -> round2 zero_blocking (R2-F1..F6 fixed; parameter/rollback/include/guidance mutants pinned) -> round3 zero_blocking (R3-F1..F7 fixed; lock overlap detector, GC identity guard, DSH rest-marker divergence recorded); accumulated mutation matrix CAUGHT except one equivalent mutant (novel guidance=None, covered by smoke/synthetic packs); reviewer contexts independent",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G5",
+    "command": "python -X utf8 scripts/v1_10a_demo.py",
+    "output_summary": "verdict pass, 18 checks: pack registration, policy-visible mount order, deny hides notes_private, prompt section/guidance/context rendering with {{tools}} interpolation, scripted AgentLoop 4 tool calls (3 success + denied UNKNOWN_TOOL), final answer, request/header tool names, turn completion, unmount cleanup, unresolved-reference negative, novel pack contracts equal BOOK_TOOL_SCHEMAS, BookTools legacy error contract",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G6",
+    "command": "git status --porcelain; git log --oneline; python -X utf8 -m pytest tests -q",
+    "output_summary": "Phase commit 96cdf9f contains harness/domain, bookfriend/domains, the BookTools shim, tests, demo and demo artifact; docs sync commit follows; final Python 956 passed",
+    "result": "PASS",
+    "date": "2026-12-11"
+  }
+]

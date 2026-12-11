@@ -1,0 +1,92 @@
+[
+  {
+    "wiki_page": "02-composition.md",
+    "claim": "preset 决定会话看到的工具 schema 与 prompt 段；属模型可见事实，因此选择必须写入会话日志（agent-preset/selected 投影），恢复/派生会话据此重建同一组合",
+    "wiki_evidence": "packages/preset/agent-preset-registry/src/session.ts:1-30",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "02-composition.md",
+    "claim": "preset 定义为声明式组合（id/name/order + 插件行），插件行校验 name 必填、group 可嵌套",
+    "wiki_evidence": "packages/preset/agent-preset-registry/src/definition.ts:1-38",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "06-tools.md",
+    "claim": "工具注册 = schema + 执行 + 可选 guidance/presentation；同名工具在作用域内冲突即报错；guidance 在同一 effect 中注册 system prompt 段，工具卸载时段一并回收",
+    "wiki_evidence": "packages/core/tools/src/index.ts:160-199",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "06-tools.md",
+    "claim": "工具限制为 allow/deny 继承掩码：allow 只保留列名，deny 移除；空过滤器视为配置错误并抛错",
+    "wiki_evidence": "packages/core/tools/src/index.ts:269-291",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "06-tools.md",
+    "claim": "system prompt 的 tools 段按作用域从 tools 服务取 schema 与 knownNames（toolStep declarations 优先）",
+    "wiki_evidence": "packages/core/tools/src/index.ts:149-157",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "06-tools.md",
+    "claim": "guidance 段只在查看作用域能解析到这些工具时渲染（按 section 聚合、可设 order/retirement）",
+    "wiki_evidence": "packages/core/tools/src/index.ts:179-199",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "06-tools.md",
+    "claim": "工具调用管线在绑定后依次经过 tools/pre-execute、approval、执行与结果合并；未知工具在任何 hook 前失败",
+    "wiki_evidence": "packages/core/tools/src/index.ts:542-571",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "02-composition.md",
+    "claim": "persona 插件向 systemPrompt 注册 prefix/suffix 段并使用 section order；可选择 suppress 其余段与 runtime context",
+    "wiki_evidence": "packages/preset/persona/src/index.ts:19-66",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "子代理描述符以 toolFilter 等字段限制子会话可见工具（组合选择在创建时决定）",
+    "wiki_evidence": "packages/subagent/subagent/src/child-agent.ts:203-217",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "06-tools.md",
+    "claim": "toolOrder 拒绝重复名；未注册名报错，已注册但被 restriction 裁掉的工具允许缺席，未列出的工具插入 rest 位置",
+    "wiki_evidence": "packages/core/system-prompt/src/index.ts:262-296",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  }
+]
