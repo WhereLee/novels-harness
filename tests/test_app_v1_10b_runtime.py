@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import threading
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -867,6 +869,90 @@ def test_journal_filters_stale_fingerprint_entries(tmp_path: Path) -> None:
     assert harness.journal_entries(session_id)["count"] == 0
 
 
+def test_journal_uses_per_turn_fingerprint_after_corpus_change(
+    tmp_path: Path,
+) -> None:
+    harness, record = make_harness(tmp_path)
+    session_id = "fp-mixed"
+    records = [
+        {
+            "type": "turn",
+            "turn_id": "t1",
+            "question": "旧问",
+            "answer": "旧答",
+            "status": "ok",
+            "corpus_fingerprint": "fp-old",
+        },
+        {
+            "type": "turn",
+            "turn_id": "t2",
+            "question": "新问",
+            "answer": "新答",
+            "status": "ok",
+            "corpus_fingerprint": "fp-2",
+        },
+    ]
+    (record.sessions_dir / f"{session_id}.jsonl").write_text(
+        "".join(
+            json.dumps(item, ensure_ascii=False) + "\n" for item in records
+        ),
+        encoding="utf-8",
+    )
+    (record.sessions_dir / f"{session_id}.json").write_text(
+        json.dumps(
+            {
+                "id": session_id,
+                "title": "换语料",
+                "created_at": "2026-12-11T00:00:00Z",
+                "corpus_fingerprint": "fp-old",
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    record.corpus_fingerprint = "fp-2"
+    harness.bootstrap()
+    journal = harness.journal_entries(session_id)
+    assert journal["count"] == 1
+    assert [entry["turn"] for entry in journal["entries"]] == [2]
+    assert journal["entries"][0]["question"] == "新问"
+
+
+def test_journal_keeps_turn_meta_fingerprint_after_corpus_change(
+    tmp_path: Path,
+) -> None:
+    harness, record = make_harness(tmp_path)
+    session_id = harness.create_session(record.id)["id"]
+    seed_turn(harness, session_id)
+    record.corpus_fingerprint = "fp-2"
+    handle = harness.persistence.open(session_id, access="write")
+    try:
+        handle.session.append(
+            "legacy/turn-meta",
+            {"turn": 2, "corpus_fingerprint": "fp-2"},
+            ignorable=True,
+        )
+        handle.session.append("turn/start", {"turn": 2, "turn_id": "t2"})
+        handle.session.append(
+            "user/message",
+            {
+                "id": "u2",
+                "role": "user",
+                "content": [{"type": "text", "text": "新问题"}],
+            },
+        )
+        handle.session.append(
+            "turn/end", {"turn": 2, "reason": {"kind": "completed"}}
+        )
+        handle.session.flush()
+    finally:
+        handle.close()
+    journal = harness.journal_entries(session_id)
+    assert journal["count"] == 1
+    assert [entry["turn"] for entry in journal["entries"]] == [2]
+    assert journal["entries"][0]["question"] == "新问题"
+
+
 def test_journal_matches_old_cancelled_and_error_fields(
     tmp_path: Path,
 ) -> None:
@@ -933,6 +1019,68 @@ def test_clear_pending_asks_imports_unopened_legacy(tmp_path: Path) -> None:
     finally:
         handle.close()
     assert types[-1] == "ask/resolved"
+
+
+def test_clear_and_journal_import_serialize(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import bookfriend.app.runtime as runtime_module
+
+    harness, record = make_harness(tmp_path)
+    sid = "clear-import"
+    (record.sessions_dir / f"{sid}.jsonl").write_text("", encoding="utf-8")
+    (record.sessions_dir / f"{sid}.json").write_text(
+        json.dumps(
+            {
+                "id": sid,
+                "title": "并发",
+                "created_at": "2026-12-11T00:00:00Z",
+                "corpus_fingerprint": "fp-1",
+                "pending_ask": {"question": "追问", "options": []},
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    original = runtime_module.import_session
+    started = threading.Event()
+    release = threading.Event()
+    calls: list[int] = []
+
+    def slow_import(*args, **kwargs):
+        calls.append(1)
+        started.set()
+        release.wait(2)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(runtime_module, "import_session", slow_import)
+    cleared: dict[str, int] = {}
+    worker = threading.Thread(
+        target=lambda: cleared.update(
+            {"count": harness.clear_pending_asks(record.id)}
+        )
+    )
+    worker.start()
+    assert started.wait(2)
+    journaled: dict = {}
+    reader = threading.Thread(
+        target=lambda: journaled.update(harness.journal_entries(sid))
+    )
+    reader.start()
+    release.set()
+    worker.join(5)
+    reader.join(5)
+    assert cleared["count"] == 1
+    assert journaled["count"] == 0
+    handle = harness.persistence.open(sid, access="read")
+    try:
+        types = [event.type for event in handle.session.events]
+    finally:
+        handle.close()
+    assert types.count("legacy/import") == 1
+    assert types.count("ask/request") == 1
+    assert types.count("ask/resolved") == 1
+    assert len(calls) == 1
 
 
 def test_journal_refuses_import_while_session_deleting(

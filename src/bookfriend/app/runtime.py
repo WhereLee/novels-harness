@@ -20,6 +20,7 @@ from novel_harness.config import get_model, get_provider_config
 from bookfriend.app.citations import TurnCitationsPolicy
 from bookfriend.app.legacy import (
     LegacySession,
+    _read_json,
     import_session,
     read_legacy_sessions,
 )
@@ -569,11 +570,57 @@ class ProductionHarness:
                 handle.close()
 
         citations: dict[int, list[dict[str, Any]]] = {}
+        turn_fingerprints: dict[int, str] = {}
+        legacy_turn_fps: dict[int, str] = {}
         for event in events:
             if event.type == "citation/attached":
                 citations[int(event.data.get("turn", 0))] = [
                     dict(item) for item in event.data.get("citations") or []
                 ]
+            elif event.type == "legacy/turn-meta":
+                turn = int(event.data.get("turn") or 0)
+                if turn:
+                    turn_fingerprints[turn] = str(
+                        event.data.get("corpus_fingerprint") or ""
+                    )
+            elif (
+                event.type == "legacy/turn"
+                and "corpus_fingerprint" in event.data
+            ):
+                turn = int(event.data.get("turn") or 0)
+                if turn:
+                    legacy_turn_fps[turn] = str(
+                        event.data.get("corpus_fingerprint") or ""
+                    )
+
+        # The old journal filtered per entry against the session meta
+        # fingerprint. Mirror the exporter: original legacy meta value when
+        # present, recovery from the legacy file for pre-D-71 logs, else the
+        # frozen header fingerprint (native sessions).
+        legacy_info = header.metadata.get("legacy")
+        legacy_fingerprint: str | None = None
+        if isinstance(legacy_info, dict):
+            if "corpusFingerprint" in legacy_info:
+                legacy_fingerprint = str(
+                    legacy_info.get("corpusFingerprint") or ""
+                )
+            else:
+                original_meta = _read_json(
+                    record.sessions_dir / f"{session_id}.json"
+                )
+                if "corpus_fingerprint" in original_meta:
+                    legacy_fingerprint = str(
+                        original_meta.get("corpus_fingerprint") or ""
+                    )
+        default_fingerprint = (
+            legacy_fingerprint
+            if legacy_fingerprint is not None
+            else str(
+                header.metadata.get("corpusFingerprint")
+                or record.corpus_fingerprint
+                or ""
+            )
+        )
 
         entries: list[JournalEntry] = []
         current: dict[str, Any] | None = None
@@ -668,24 +715,23 @@ class ProductionHarness:
                         tool_names=list(current["tools"]),
                         citations=citations.get(turn, []),
                         created_at=_iso(event.time),
-                        corpus_fingerprint=str(
-                            header.metadata.get("corpusFingerprint")
-                            or record.corpus_fingerprint
-                            or ""
+                        corpus_fingerprint=(
+                            legacy_turn_fps[turn]
+                            if turn in legacy_turn_fps
+                            else turn_fingerprints.get(
+                                turn, default_fingerprint
+                            )
                         ),
                     )
                 )
                 current = None
 
         current_fingerprint = record.corpus_fingerprint
-        fallback_fingerprint = str(
-            header.metadata.get("corpusFingerprint") or ""
-        )
         if current_fingerprint:
             entries = [
                 entry
                 for entry in entries
-                if (entry.corpus_fingerprint or fallback_fingerprint or "")
+                if (entry.corpus_fingerprint or default_fingerprint or "")
                 == current_fingerprint
             ]
         anchors: list[str] = []

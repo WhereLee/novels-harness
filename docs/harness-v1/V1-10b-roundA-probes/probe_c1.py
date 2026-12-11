@@ -126,7 +126,7 @@ for leg in legacies:
     answered = sum(1 for t in turns if t.get("status") not in ("cancelled", "error"))
     etypes = [e.type for e in evs]
     new_answered = etypes.count("turn/end") - sum(
-        1 for e in evs if e.type == "turn/end" and (e.data or {}).get("kind") in ("aborted", "error"))
+        1 for e in evs if e.type == "turn/end" and (e.data or {}).get("reason", {}).get("kind") in ("aborted", "error"))
     new_turns = etypes.count("turn/start")
     pa = snap.get("pendingAsk")
     print(json.dumps({

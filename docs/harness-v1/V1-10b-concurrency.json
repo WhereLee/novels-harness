@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-12-11T21:35:42.561662+00:00",
+  "generatedAt": "2026-12-11T22:11:20.627918+00:00",
   "provenance": {
-    "commit": "6c857d17e24f251046a02a72c69e7f098fba35c6",
-    "codeCommit": "a945ff13552a937723824cb156af36cae946cd53",
-    "dirty": false,
-    "dirtyCode": false,
+    "commit": "4dcda3770d0fc9194c1250f343c394075ca9dae0",
+    "codeCommit": "4dcda3770d0fc9194c1250f343c394075ca9dae0",
+    "dirty": true,
+    "dirtyCode": true,
     "codePaths": [
       "src",
       "scripts",
@@ -77,58 +77,78 @@
         "final:exists=False,tombstone=True"
       ],
       "status": "passed"
+    },
+    {
+      "name": "clear_pending_asks_vs_import",
+      "schedule": "clear imports under _import_lock (blocked); journal read contends; single import+resolution",
+      "observations": [
+        "clear:import.enter",
+        "journal:read.start",
+        "clear:import.exit",
+        "events.import=1",
+        "events.request=1",
+        "events.resolved=1",
+        "import.calls=1",
+        "journal.count=0"
+      ],
+      "status": "passed"
     }
   ],
   "pytest": {
-    "collected": 12,
-    "executed": 12,
-    "passed": 12,
+    "collected": 13,
+    "executed": 13,
+    "passed": 13,
     "failed": 0,
     "cases": [
       {
         "case": "test_submit_rejected_while_delete_closes_runtime",
         "status": "passed",
-        "detail": "1 passed in 0.41s"
+        "detail": "1 passed in 0.91s"
       },
       {
         "case": "test_deleting_gate_blocks_writers_and_clear",
         "status": "passed",
-        "detail": "1 passed in 0.49s"
+        "detail": "1 passed in 0.45s"
       },
       {
         "case": "test_clear_pending_asks_appends_resolution",
         "status": "passed",
-        "detail": "1 passed in 1.04s"
+        "detail": "1 passed in 0.47s"
+      },
+      {
+        "case": "test_clear_and_journal_import_serialize",
+        "status": "passed",
+        "detail": "1 passed in 0.42s"
       },
       {
         "case": "test_end_replace_keeps_guard_until_close",
         "status": "passed",
-        "detail": "1 passed in 0.46s"
+        "detail": "1 passed in 0.40s"
       },
       {
         "case": "test_submit_rejected_while_replace_guard_held",
         "status": "passed",
-        "detail": "1 passed in 0.45s"
+        "detail": "1 passed in 0.41s"
       },
       {
         "case": "test_concurrent_journal_import_of_legacy",
         "status": "passed",
-        "detail": "1 passed in 0.45s"
+        "detail": "1 passed in 0.42s"
       },
       {
         "case": "test_delete_refuses_running_turn",
         "status": "passed",
-        "detail": "1 passed in 0.47s"
+        "detail": "1 passed in 0.41s"
       },
       {
         "case": "test_delete_is_tombstoned_and_survives_bootstrap",
         "status": "passed",
-        "detail": "1 passed in 0.44s"
+        "detail": "1 passed in 0.41s"
       },
       {
         "case": "test_tombstone_hides_unlinked_session_row",
         "status": "passed",
-        "detail": "1 passed in 0.42s"
+        "detail": "1 passed in 0.41s"
       },
       {
         "case": "test_book_sessions_skips_session_removed_during_read",
@@ -138,12 +158,12 @@
       {
         "case": "test_journal_missing_after_delete_race_raises_keyerror",
         "status": "passed",
-        "detail": "1 passed in 0.42s"
+        "detail": "1 passed in 0.40s"
       },
       {
         "case": "test_journal_refuses_import_while_session_deleting",
         "status": "passed",
-        "detail": "1 passed in 0.42s"
+        "detail": "1 passed in 0.41s"
       }
     ]
   }

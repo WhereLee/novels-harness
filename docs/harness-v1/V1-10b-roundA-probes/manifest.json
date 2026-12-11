@@ -1,12 +1,16 @@
 {
   "author": "Round A independent verifier (subagent)",
   "frozenAt": "2026-12-12",
-  "note": "Black-box probes authored before reading the implementation; copied verbatim from the Round A workspace.",
+  "revision": 2,
+  "note": "v2: probe_c1 answered metric corrected to data.reason.kind (probe defect; Round A and Round B both flagged it; the implementation parity was already clean). Adds the verifier's v2 probes for 98-session parity, pending/ask scan and runtime C6/C7/C8, copied from the Round A workspace with nonzero exit codes added and the C5 session-status assertion aligned to the old meta read face. v2 hashes supersede v1.",
   "command": "python docs/harness-v1/V1-10b-roundA-probes/probe_sweep.py",
   "sha256": {
-    "probe_c1.py": "66be51f3b587e88848de356f45c3cc3d353b6589160fd9a71dddccac87f310c4",
+    "probe_c1.py": "155ba2f81709b82fac5f7366eeedb7c0898588a67efc3a87084cb68ddb88c77f",
+    "probe_c1_98.py": "08417e9aa5c7c8994c5f632fb15ca17046b550874521a3bdc41fd26ec3ebad27",
     "probe_c234.py": "66f4085e82c41b846df4799468af80c501e052853b69b9f163d24604a8101f10",
     "probe_c5.py": "16b5d1c371898db0beecd53ea3c0290b69d864e4b5042ad464e25bbc52aa23a9",
+    "probe_c5_pending.py": "0d2e4a3404454f14d2530f8aa177e1b5d914c4dffce4e39842b38e9233698245",
+    "probe_c678_runtime.py": "e0915c53e8775ad027c400ad9087e672da025b66567307823878cde865ee1298",
     "probe_sweep.py": "65c0a9c84bb531c54e3c5811252b3c8df53d9b21469a6193d1f2e0228a957e1a"
   }
 }

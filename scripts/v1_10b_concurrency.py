@@ -35,6 +35,7 @@ CASES = [
     "test_submit_rejected_while_delete_closes_runtime",
     "test_deleting_gate_blocks_writers_and_clear",
     "test_clear_pending_asks_appends_resolution",
+    "test_clear_and_journal_import_serialize",
     "test_end_replace_keeps_guard_until_close",
     "test_submit_rejected_while_replace_guard_held",
     "test_concurrent_journal_import_of_legacy",
@@ -327,6 +328,95 @@ def _probe_journal_import_vs_delete(root: Path) -> dict:
     }
 
 
+def _probe_clear_vs_import(root: Path) -> dict:
+    import bookfriend.app.runtime as runtime_module
+
+    harness, record = _new_harness(root)
+    session_id = "legacy-pending"
+    (record.sessions_dir / f"{session_id}.jsonl").write_text(
+        "", encoding="utf-8"
+    )
+    (record.sessions_dir / f"{session_id}.json").write_text(
+        json.dumps(
+            {
+                "id": session_id,
+                "title": "晚到追问",
+                "created_at": "2026-12-11T00:00:00Z",
+                "corpus_fingerprint": "fp-1",
+                "pending_ask": {"question": "追问", "options": []},
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    observations: list[str] = []
+    started = threading.Event()
+    release = threading.Event()
+    calls: list[int] = []
+    original = runtime_module.import_session
+
+    def slow_import(*args, **kwargs):
+        calls.append(1)
+        observations.append("clear:import.enter")
+        started.set()
+        release.wait(2)
+        result = original(*args, **kwargs)
+        observations.append("clear:import.exit")
+        return result
+
+    runtime_module.import_session = slow_import
+    cleared: dict[str, int] = {}
+    journal: dict = {}
+    try:
+        worker = threading.Thread(
+            target=lambda: cleared.update(
+                {"count": harness.clear_pending_asks(record.id)}
+            )
+        )
+        worker.start()
+        assert started.wait(2)
+        observations.append("journal:read.start")
+        reader = threading.Thread(
+            target=lambda: journal.update(
+                harness.journal_entries(session_id)
+            )
+        )
+        reader.start()
+        release.set()
+        worker.join(5)
+        reader.join(5)
+    finally:
+        runtime_module.import_session = original
+    handle = harness.persistence.open(session_id, access="read")
+    try:
+        types = [event.type for event in handle.session.events]
+    finally:
+        handle.close()
+    observations.extend(
+        [
+            "events.import=" + str(types.count("legacy/import")),
+            "events.request=" + str(types.count("ask/request")),
+            "events.resolved=" + str(types.count("ask/resolved")),
+            "import.calls=" + str(len(calls)),
+            "journal.count=" + str(journal.get("count")),
+        ]
+    )
+    passed = (
+        cleared.get("count") == 1
+        and journal.get("count") == 0
+        and types.count("legacy/import") == 1
+        and types.count("ask/request") == 1
+        and types.count("ask/resolved") == 1
+        and len(calls) == 1
+    )
+    return {
+        "name": "clear_pending_asks_vs_import",
+        "schedule": "clear imports under _import_lock (blocked); journal read contends; single import+resolution",
+        "observations": observations,
+        "status": "passed" if passed else "failed",
+    }
+
+
 def _run_pytest_cases() -> dict:
     available = Path(TEST_FILE).read_text(encoding="utf-8")
     results = []
@@ -379,6 +469,7 @@ def main() -> int:
                 _probe_clear_vs_delete,
                 _probe_tombstone_restart,
                 _probe_journal_import_vs_delete,
+                _probe_clear_vs_import,
             )
         ):
             probes.append(probe(root / f"p{index}"))
