@@ -1,0 +1,197 @@
+"""Server-side mux connection over HarnessSessionService."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from .controller import HarnessSessionService, ServiceError
+from .protocol import (
+    ProtocolError,
+    decode_client_frame,
+    end_frame,
+    error_frame,
+    item_frame,
+    open_frame,
+)
+
+
+@dataclass
+class StreamHandle:
+    stream_id: str
+    session_id: str
+    generation: int
+    keys: tuple[str, ...] | None = None
+    last_entries: dict[str, dict[str, Any]] = field(default_factory=dict)
+    accepted: bool = False
+
+
+class MuxConnection:
+    """One logical WebSocket connection; every stream shares its generation."""
+
+    def __init__(
+        self,
+        service: HarnessSessionService,
+        principal: str = "owner",
+    ) -> None:
+        self.service = service
+        self.principal = principal
+        self.generation = service.next_generation()
+        self._streams: dict[str, StreamHandle] = {}
+
+    @property
+    def streams(self) -> tuple[StreamHandle, ...]:
+        return tuple(self._streams.values())
+
+    def _fail(
+        self, stream_id: str, code: str, message: str
+    ) -> dict[str, Any]:
+        return error_frame(
+            stream_id, self.generation, code, message
+        )
+
+    def handle(self, raw: Any) -> list[dict[str, Any]]:
+        try:
+            frame = decode_client_frame(raw)
+        except ProtocolError as error:
+            return [
+                self._fail("", error.code, error.message)
+            ]
+        kind = frame["type"]
+        if kind == "open":
+            return self._open(frame)
+        if kind == "cancel":
+            return self._cancel(frame)
+        return self._accept(frame)
+
+    def _open(self, frame: dict[str, Any]) -> list[dict[str, Any]]:
+        stream_id = frame["streamId"]
+        session_id = frame["sessionId"]
+        if not self.service.authorize(self.principal, session_id, "stream"):
+            return [
+                self._fail(stream_id, "ACCESS_DENIED", "stream access denied")
+            ]
+        if stream_id in self._streams:
+            return [
+                self._fail(
+                    stream_id, "PROTOCOL_ERROR", "stream already open"
+                )
+            ]
+        try:
+            snapshot = self.service.snapshot(session_id)
+        except ServiceError as error:
+            return [self._fail(stream_id, error.code, error.message)]
+        after_seq = frame.get("afterSeq")
+        if after_seq is not None and after_seq > snapshot["seq"]:
+            return [
+                self._fail(
+                    stream_id,
+                    "STALE_CURSOR",
+                    "afterSeq is ahead of the session",
+                )
+            ]
+        handle = StreamHandle(
+            stream_id=stream_id,
+            session_id=session_id,
+            generation=self.generation,
+            last_entries={
+                key: entry
+                for key, entry in snapshot["projections"].items()
+            },
+        )
+        self._streams[stream_id] = handle
+        return [
+            open_frame(
+                stream_id, self.generation, snapshot["seq"], snapshot
+            )
+        ]
+
+    def _cancel(self, frame: dict[str, Any]) -> list[dict[str, Any]]:
+        stream_id = frame["streamId"]
+        handle = self._streams.pop(stream_id, None)
+        if handle is None:
+            return [
+                self._fail(stream_id, "NOT_FOUND", "unknown stream")
+            ]
+        return [end_frame(stream_id, self.generation, "cancelled")]
+
+    def _accept(self, frame: dict[str, Any]) -> list[dict[str, Any]]:
+        stream_id = frame["streamId"]
+        handle = self._streams.get(stream_id)
+        if handle is None:
+            return [self._fail(stream_id, "NOT_FOUND", "unknown stream")]
+        if int(frame["generation"]) != self.generation:
+            return [
+                self._fail(
+                    stream_id,
+                    "STALE_GENERATION",
+                    "accept generation is not current",
+                )
+            ]
+        handle.accepted = True
+        return []
+
+    def emit(self, session_id: str) -> list[dict[str, Any]]:
+        frames: list[dict[str, Any]] = []
+        for handle in list(self._streams.values()):
+            if handle.session_id != session_id or not handle.accepted:
+                continue
+            try:
+                seq, patches = self.service.patches(
+                    session_id, handle.last_entries, keys=handle.keys
+                )
+            except ServiceError as error:
+                frames.append(
+                    self._fail(handle.stream_id, error.code, error.message)
+                )
+                continue
+            if not patches:
+                continue
+            for patch in patches:
+                handle.last_entries[patch["key"]] = patch
+            frames.append(
+                item_frame(
+                    handle.stream_id, self.generation, seq, patches
+                )
+            )
+        return frames
+
+    def emit_all(self) -> list[dict[str, Any]]:
+        frames: list[dict[str, Any]] = []
+        for session_id in self.service.session_ids():
+            frames.extend(self.emit(session_id))
+        return frames
+
+    def read_page(
+        self, stream_id: str, after_seq: int
+    ) -> list[dict[str, Any]]:
+        handle = self._streams.get(stream_id)
+        if handle is None:
+            return [
+                self._fail(stream_id, "NOT_FOUND", "unknown stream")
+            ]
+        try:
+            page = self.service.read_page(
+                handle.session_id, after_seq, keys=handle.keys
+            )
+        except ServiceError as error:
+            return [self._fail(stream_id, error.code, error.message)]
+        return [
+            item_frame(
+                stream_id,
+                self.generation,
+                page["seq"],
+                page["patches"],
+            )
+        ]
+
+    def close(self, reason: str = "carrier-lost") -> list[dict[str, Any]]:
+        frames = [
+            end_frame(handle.stream_id, self.generation, reason)
+            for handle in self._streams.values()
+        ]
+        self._streams.clear()
+        return frames
+
+
+__all__ = ["MuxConnection", "StreamHandle"]

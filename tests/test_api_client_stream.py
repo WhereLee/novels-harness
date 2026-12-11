@@ -1,0 +1,135 @@
+from __future__ import annotations
+
+import pytest
+
+from bookfriend.harness.api import (
+    ProjectionStream,
+    StreamProtocolError,
+    item_frame,
+    open_frame,
+)
+
+from v1_06_helpers import client_snapshot
+
+
+def _open(stream: ProjectionStream, generation: int, seq: int) -> None:
+    stream.open(
+        open_frame(
+            "st1",
+            generation,
+            seq,
+            client_snapshot(seq, transcript=[seq]),
+        )
+    )
+
+
+def _accept(stream: ProjectionStream, generation: int, seq: int) -> None:
+    stream.accept(
+        {
+            "type": "accept",
+            "streamId": "st1",
+            "generation": generation,
+            "seq": seq,
+        }
+    )
+
+
+def test_baseline_is_pending_until_accept() -> None:
+    stream = ProjectionStream("st1")
+    _open(stream, 1, 4)
+    assert stream.state == "awaiting_accept"
+    assert stream.applied == {}
+    with pytest.raises(StreamProtocolError) as error:
+        stream.item(item_frame("st1", 1, 5, []))
+    assert error.value.code == "PROTOCOL_ERROR"
+    _accept(stream, 1, 4)
+    assert stream.state == "live"
+    assert stream.last_seq == 4
+    assert stream.applied["transcript"] == [4]
+
+
+def test_new_generation_keeps_old_values_until_accept() -> None:
+    stream = ProjectionStream("st1")
+    _open(stream, 1, 4)
+    _accept(stream, 1, 4)
+    assert stream.applied["transcript"] == [4]
+    _open(stream, 2, 9)
+    assert stream.state == "awaiting_accept"
+    assert stream.applied["transcript"] == [4]  # no blanking before accept
+    _accept(stream, 2, 9)
+    assert stream.applied["transcript"] == [9]
+    assert stream.generation == 2
+
+
+def test_stale_generation_items_are_ignored() -> None:
+    stream = ProjectionStream("st1")
+    _open(stream, 2, 4)
+    _accept(stream, 2, 4)
+    result = stream.item(
+        item_frame("st1", 1, 5, [{"key": "transcript", "value": ["old"]}])
+    )
+    assert result == "stale_generation"
+    assert stream.applied["transcript"] == [4]
+    with pytest.raises(StreamProtocolError) as error:
+        stream.open(open_frame("st1", 1, 1, client_snapshot(1)))
+    assert error.value.code == "STALE_GENERATION"
+
+
+def test_seq_gap_requires_repair_before_more_items() -> None:
+    stream = ProjectionStream("st1")
+    _open(stream, 1, 4)
+    _accept(stream, 1, 4)
+    result = stream.item(item_frame("st1", 1, 6, []))
+    assert result == "repair:4"
+    assert stream.state == "gap"
+    with pytest.raises(StreamProtocolError) as error:
+        stream.item(item_frame("st1", 1, 7, []))
+    assert error.value.code == "SEQ_GAP"
+    stream.repair(
+        {
+            "type": "item",
+            "streamId": "st1",
+            "generation": 1,
+            "seq": 6,
+            "patches": [{"key": "transcript", "value": ["repair"]}],
+        }
+    )
+    assert stream.state == "live"
+    assert stream.last_seq == 6
+    assert stream.applied["transcript"] == ["repair"]
+
+
+def test_higher_seq_wins_over_late_items() -> None:
+    stream = ProjectionStream("st1")
+    _open(stream, 1, 4)
+    _accept(stream, 1, 4)
+    assert (
+        stream.item(
+            item_frame("st1", 1, 5, [{"key": "transcript", "value": ["new"]}])
+        )
+        == "applied"
+    )
+    assert (
+        stream.item(
+            item_frame("st1", 1, 4, [{"key": "transcript", "value": ["late"]}])
+        )
+        == "stale"
+    )
+    assert stream.applied["transcript"] == ["new"]
+
+
+def test_error_frame_sets_error_state() -> None:
+    stream = ProjectionStream("st1")
+    _open(stream, 1, 4)
+    _accept(stream, 1, 4)
+    with pytest.raises(StreamProtocolError) as error:
+        stream.error(
+            {
+                "type": "error",
+                "streamId": "st1",
+                "generation": 1,
+                "error": {"code": "ACCESS_DENIED", "message": "denied"},
+            }
+        )
+    assert error.value.code == "ACCESS_DENIED"
+    assert stream.state == "error"

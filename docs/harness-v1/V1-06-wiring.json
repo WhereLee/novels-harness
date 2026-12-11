@@ -1,0 +1,22 @@
+{
+  "session": "v1-06-wiring",
+  "seq": 5,
+  "first_generation": 1,
+  "reconnect_generation": 2,
+  "applied_results": [
+    "applied"
+  ],
+  "patch_keys": [
+    "activeTurn",
+    "latestTurn",
+    "sessionList",
+    "transcript"
+  ],
+  "gap_result": "repair:3",
+  "repair_seq": 5,
+  "after_repair": "no-second",
+  "pending_kept_old_seq": true,
+  "generation_advanced": true,
+  "final_seq": 5,
+  "verdict": "pass"
+}

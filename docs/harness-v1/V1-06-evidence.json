@@ -1,0 +1,182 @@
+[
+  {
+    "wiki_page": "11-api-client.md",
+    "claim": "Host API 的 unary RPC 与所有逻辑 stream 分属两条物理通道；stream 复用单个 WebSocket mux",
+    "wiki_evidence": "packages/api/gateway/src/index.ts:255-261",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "11-api-client.md",
+    "claim": "mux 路由固定为 /api/remote.mux 且要求认证；每个 stream 由 Client 生成 streamId",
+    "wiki_evidence": "packages/api/gateway/src/stream-protocol.ts:7-17",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "11-api-client.md",
+    "claim": "mux frame 词汇为 open/item/end/cancel 与错误/结束 frame",
+    "wiki_evidence": "packages/api/gateway/src/stream-protocol.ts:235-258",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "11-api-client.md",
+    "claim": "ProjectionValueStore 以 seq 做 higher-seq-wins，cached 行让位 sequenced 行",
+    "wiki_evidence": "packages/api/session-controller/src/client/sessions/projection-store.ts:153-166",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "11-api-client.md",
+    "claim": "客户端投影 store 的 higher-seq-wins 规则来自 59-70 行实现",
+    "wiki_evidence": "packages/api/session-controller/src/client/sessions/projection-store.ts:59-70",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "11-api-client.md",
+    "claim": "RemoteStream 只在 carrier-lost 时重开，并以 generation 为单位",
+    "wiki_evidence": "packages/api/gateway/src/client/remote-stream.ts:136-147",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "11-api-client.md",
+    "claim": "RemoteJournalStream 用 seq 连续性与 repair page 修复缺口",
+    "wiki_evidence": "packages/api/gateway/src/client/journal-stream.ts:313-330",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "11-api-client.md",
+    "claim": "RemoteSnapshotStream 在新 baseline 被 accept 前保留旧值",
+    "wiki_evidence": "packages/api/gateway/src/client/snapshot-stream.ts:67-84",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "11-api-client.md",
+    "claim": "新 Host generation 到达时客户端清空 projection store 再重载",
+    "wiki_evidence": "packages/api/session-controller/src/client/sessions/manager.ts:739-753",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "11-api-client.md",
+    "claim": "客户端 transport 在新 generation 时重置 control stream",
+    "wiki_evidence": "packages/api/session-controller/src/client/transport.ts:241-249",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "11-api-client.md",
+    "claim": "客户端 index 在 generation 变化时重建 store 与 list mutation",
+    "wiki_evidence": "packages/api/session-controller/src/client/index.ts:137-149",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "11-api-client.md",
+    "claim": "follow 是 snapshot + 连续 durable events，不是 lastSeq 增量追事件",
+    "wiki_evidence": "packages/api/session-controller/src/types.ts:488-500",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "11-api-client.md",
+    "claim": "control 是 baseline + 每事件 projection delta",
+    "wiki_evidence": "packages/api/session-controller/src/types.ts:524-527",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "11-api-client.md",
+    "claim": "observeEvent/observeProjections/observeState 是不带 baseline 的纯订阅",
+    "wiki_evidence": "packages/api/session-controller/src/types.ts:594-605",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "11-api-client.md",
+    "claim": "Host 只在 owner principal 下服务；非 owner policy 是实验性 seam",
+    "wiki_evidence": "packages/typert/protocol/src/types.ts:450-461",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "11-api-client.md",
+    "claim": "Session 单 writer：持久化 write open 取得 single-writer ownership",
+    "wiki_evidence": "packages/session/session-persistence/src/index.ts:182-197",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "03-session.md",
+    "claim": "SessionController 按 SessionId 单飞地创建或恢复 Agent",
+    "wiki_evidence": "packages/api/session-controller/src/agent.ts:165-186",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "03-session.md",
+    "claim": "SessionController 是 session namespace 的唯一 Remote owner",
+    "wiki_evidence": "packages/api/session-controller/src/index.ts:82-96",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "12-llm-streaming.md",
+    "claim": "assistant stream 的 revision 必须逐个连续，断档即协议错误",
+    "wiki_evidence": "packages/api/session-controller/src/client/sessions/projection-store.ts:59-70",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "16-target-architecture.md",
+    "claim": "目标架构要求 Host 投影与单 mux 传输作为唯一读模型出口",
+    "wiki_evidence": "packages/api/gateway/src/stream-protocol.ts:7-17",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  }
+]

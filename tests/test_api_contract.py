@@ -1,0 +1,68 @@
+from __future__ import annotations
+
+import json
+
+from bookfriend.harness.api import (
+    CONTRACT_VERSION,
+    EXTENSIONS,
+    HarnessSessionService,
+    decode_client_frame,
+    decode_server_frame,
+)
+
+from v1_06_helpers import contract_session
+
+
+def _fixture() -> dict:
+    return json.loads(
+        open("docs/harness-v1/V1-06-contract.json", encoding="utf-8").read()
+    )
+
+
+def test_fixture_matches_generated_snapshot() -> None:
+    service = HarnessSessionService()
+    service.register(contract_session())
+    snapshot = service.snapshot("contract-session")
+    fixture = _fixture()
+    assert fixture["contractVersion"] == CONTRACT_VERSION
+    assert fixture["snapshot"] == snapshot
+    assert fixture["snapshot"]["seq"] == 4
+
+
+def test_projection_metadata_and_extensions() -> None:
+    fixture = _fixture()
+    assert set(fixture["projections"]) == {
+        "transcript",
+        "sessionList",
+        "activeTurn",
+        "latestTurn",
+        "pendingAsk",
+    }
+    for key, entry in fixture["projections"].items():
+        assert entry["stateVersion"] == 1
+        assert entry["viewSchema"] == f"{key}.v1"
+    assert fixture["extensions"] == EXTENSIONS
+    assert fixture["extensions"]["jobs"]["owner"] == "V1-09"
+    assert fixture["extensions"]["activations"]["owner"] == "V1-08"
+
+
+def test_fixture_frames_are_decodable() -> None:
+    fixture = _fixture()
+    for frame in fixture["frames"]["client"]:
+        assert decode_client_frame(frame)["type"] == frame["type"]
+        assert decode_client_frame(frame)["streamId"] == "st1"
+    for frame in fixture["frames"]["server"]:
+        decoded = decode_server_frame(frame)
+        assert decoded["type"] == frame["type"]
+    assert fixture["patchShape"]["type"] == "item"
+    assert "SEQ_GAP" in fixture["errors"]
+
+
+def test_snapshot_values_are_projection_views() -> None:
+    fixture = _fixture()
+    snapshot = fixture["snapshot"]
+    assert snapshot["projections"]["transcript"]["value"]["messages"][0][
+        "message"
+    ]["role"] == "user"
+    assert snapshot["projections"]["activeTurn"]["value"]["status"] == "running"
+    assert snapshot["projections"]["pendingAsk"]["value"]["question"] == "Continue?"

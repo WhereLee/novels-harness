@@ -1,0 +1,167 @@
+"""Machine-readable projection/stream contract metadata."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from ..projection.registry import ProjectionRegistry, default_registry
+
+CONTRACT_VERSION = 1
+EXTENSIONS = {
+    "jobs": {"owner": "V1-09", "stateVersion": 0},
+    "activations": {"owner": "V1-08", "stateVersion": 0},
+}
+
+
+def view_schema(key: str, state_version: int) -> str:
+    return f"{key}.v{state_version}"
+
+
+def projection_entries(
+    registry: ProjectionRegistry,
+    views: dict[str, Any],
+) -> dict[str, dict[str, Any]]:
+    entries: dict[str, dict[str, Any]] = {}
+    for projection in registry.projections:
+        key = projection.key
+        entries[key] = {
+            "key": key,
+            "stateVersion": projection.state_version,
+            "viewSchema": view_schema(key, projection.state_version),
+            "value": views.get(key),
+        }
+    return entries
+
+
+def snapshot_contract(
+    *,
+    session_id: str,
+    seq: int,
+    header: dict[str, Any],
+    registry: ProjectionRegistry,
+    views: dict[str, Any],
+) -> dict[str, Any]:
+    return {
+        "contractVersion": CONTRACT_VERSION,
+        "sessionId": session_id,
+        "seq": seq,
+        "header": header,
+        "projections": projection_entries(registry, views),
+    }
+
+
+def patch_entries(
+    registry: ProjectionRegistry,
+    views: dict[str, Any],
+    previous: dict[str, dict[str, Any]],
+    keys: tuple[str, ...] | None = None,
+) -> list[dict[str, Any]]:
+    entries: list[dict[str, Any]] = []
+    for projection in registry.projections:
+        key = projection.key
+        if keys is not None and key not in keys:
+            continue
+        value = views.get(key)
+        old = previous.get(key)
+        if old is not None and old.get("value") == value:
+            continue
+        entries.append(
+            {
+                "key": key,
+                "stateVersion": projection.state_version,
+                "viewSchema": view_schema(key, projection.state_version),
+                "value": value,
+            }
+        )
+    return entries
+
+
+def fixture_frames() -> dict[str, Any]:
+    return {
+        "client": [
+            {
+                "type": "open",
+                "streamId": "st1",
+                "sessionId": "contract-session",
+                "afterSeq": 0,
+            },
+            {"type": "accept", "streamId": "st1", "generation": 1, "seq": 4},
+            {"type": "cancel", "streamId": "st1"},
+        ],
+        "server": [
+            {"type": "open", "streamId": "st1", "generation": 1, "seq": 4,
+             "snapshot": {}},
+            {"type": "item", "streamId": "st1", "generation": 1, "seq": 5,
+             "patches": ["<patch>"]},
+            {"type": "end", "streamId": "st1", "generation": 1,
+             "reason": "completed"},
+            {"type": "error", "streamId": "st1", "generation": 1,
+             "error": {"code": "ACCESS_DENIED", "message": "denied"}},
+        ],
+    }
+
+
+def build_contract_fixture(snapshot: dict[str, Any]) -> dict[str, Any]:
+    registry = default_registry()
+    return {
+        "contractVersion": CONTRACT_VERSION,
+        "generatedFrom": "docs/dsh-wiki/11-api-client.md",
+        "projections": {
+            projection.key: {
+                "stateVersion": projection.state_version,
+                "viewSchema": view_schema(
+                    projection.key, projection.state_version
+                ),
+            }
+            for projection in registry.projections
+        },
+        "extensions": EXTENSIONS,
+        "frames": fixture_frames(),
+        "snapshot": snapshot,
+        "patchShape": {
+            "type": "item",
+            "streamId": "st1",
+            "generation": 1,
+            "seq": "<session seq>",
+            "patches": [
+                {
+                    "key": "<projection key>",
+                    "stateVersion": "<int>",
+                    "viewSchema": "<key>.v<int>",
+                    "value": "<projection view>",
+                }
+            ],
+        },
+        "errors": [
+            "PROTOCOL_ERROR",
+            "STALE_GENERATION",
+            "STALE_CURSOR",
+            "ACCESS_DENIED",
+            "SEQ_GAP",
+        ],
+    }
+
+
+def write_contract_fixture(path: str, snapshot: dict[str, Any]) -> None:
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(
+            build_contract_fixture(snapshot),
+            handle,
+            ensure_ascii=False,
+            indent=2,
+        )
+        handle.write("\n")
+
+
+__all__ = [
+    "CONTRACT_VERSION",
+    "EXTENSIONS",
+    "build_contract_fixture",
+    "fixture_frames",
+    "patch_entries",
+    "projection_entries",
+    "snapshot_contract",
+    "view_schema",
+    "write_contract_fixture",
+]
