@@ -3,11 +3,11 @@
   "plan": "docs/开发404.md",
   "dsh_path": "C:\\Users\\lrs\\Desktop\\btxt\\dsh-src",
   "dsh_commit": "da0d9842537f4ce472691d53ad9467eaa5a0b0a8",
-  "current_v1": "V1-06",
-  "step": "S10",
+  "current_v1": "V1-07",
+  "step": "S0",
   "status": "in_progress",
   "workflow": "S0 范围裁决 -> S1 取证 -> S2 设计 -> S3 确认 -> S4 实现 -> S5 回归 -> S6 自审 -> S7 独立审查 -> S8 修复复审 -> S9 接线 -> S10 文档同步 -> S11 提交 -> S12 下一阶段；Gate G0-G6 见 docs/开发404.md §5",
-  "last_commit": "1c0c9c3",
+  "last_commit": "3f59a8f",
   "updated_at": "2026-12-11",
   "user_authorization": {
     "date": "2026-12-11",
@@ -52,11 +52,12 @@
     "V1-06": {
       "module": "complete",
       "wired": "script+browser",
-      "note": "五轮独立审查 zero_blocking（round1-4 阻塞修复，round5 收敛；R5 非阻塞项已修复/文档化）；804 passed/4 skipped；C07 50 passed；脚本 wiring + 真实浏览器 trace 均落盘；S11 待提交"
+      "note": "五轮独立审查 zero_blocking；804 passed/4 skipped；C07 50 passed；脚本 + 真实浏览器 trace 落盘；S11 commit 3f59a8f（含 push）；进入 V1-07"
     },
     "V1-07": {
       "module": "not_started",
-      "wired": "none"
+      "wired": "none",
+      "note": "S0 范围裁决：frontend projection runtime；依赖 V1-06 fixture"
     },
     "V1-08": {
       "module": "not_started",
