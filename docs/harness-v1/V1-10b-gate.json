@@ -1,0 +1,51 @@
+[
+  {
+    "gate": "G0",
+    "command": "python --version; python -m ruff --version; (cd ../dsh-src && git rev-parse HEAD && git status --porcelain)",
+    "output_summary": "Python 3.13.7; ruff 0.15.17; DSH HEAD da0d9842537f4ce472691d53ad9467eaa5a0b0a8 matches the STATE pin; DSH tree clean (0).",
+    "result": "PASS",
+    "date": "2026-12-12"
+  },
+  {
+    "gate": "G1",
+    "command": "python -X utf8 scripts/audit_evidence.py",
+    "output_summary": "checked=1366 missing_path=0 bad_range=0 snippet_miss=0 page_without_evidence=0; V1-10b-evidence.json 11 records refreshed on the final docs tree (commit 74dfdd9, codeCommit dc63ba3, dirty/dirtyCode=false).",
+    "result": "PASS",
+    "date": "2026-12-12"
+  },
+  {
+    "gate": "G2",
+    "command": "python -m pytest -q --no-header -p no:cacheprovider; python -m ruff check src scripts tests",
+    "output_summary": "945 passed, 4 skipped (live-LLM gated) in 24.48s; ruff clean; new tests carry substantive asserts (journal per-turn fingerprint x2, clear/journal import barrier).",
+    "result": "PASS",
+    "date": "2026-12-12"
+  },
+  {
+    "gate": "G3",
+    "command": "python scripts/v1_10b_conformance.py; python scripts/v1_10b_parity.py; python scripts/v1_10b_mutations.py",
+    "output_summary": "C12 seed: 98/98 retained sessions parity (96 unique, 2 duplicate rows, 5 metadata-only); conformance C2-C5 4/4 (hidden classes, history anchor, compaction roundtrip, pending snapshot); counterexamples covered (cancelled/error/stale/ask, snapshot-only pending, delete/replace/import barriers); non-novel minimal fixtures used by conformance/concurrency suites; M1-M8 8/8 killed.",
+    "result": "PASS",
+    "date": "2026-12-12"
+  },
+  {
+    "gate": "G4",
+    "command": "Round A/B/C + Round C2 independent subagents; V1-10b-review-ledger.json",
+    "output_summary": "Round A spec-first (frozen probes v2 7/7 exit 0); Round B adversarial (M1-M8 killed, journal fingerprint counterexample reproduced then fixed); Round C evidence audit C1-C9 PASS with C10 pending only on trace/evidence binding; Round C2 re-audit C10 PASS and zero_blocking=YES. Last ledger round verdict=zero_blocking; every blocker has a fix_commit.",
+    "result": "PASS",
+    "date": "2026-12-12"
+  },
+  {
+    "gate": "G5",
+    "command": "RUN_LIVE_LLM=1 python scripts/v1_10b_browser.py --port 8767; RUN_LIVE_LLM=1 python scripts/v1_10b_browser.py --serve --port 8767 + in-app browser gate",
+    "output_summary": "browser-ws passed: 26 mux frames, journal ok, citations; in-app browser gate 10/10 checks: submit/stream/citations 2/reload restore/second-tab parity/stop->journal cancelled with （已停止）/row aborted/answered 1; V1-10b-trace.jsonl bound by sha256 sidecar.",
+    "result": "PASS",
+    "date": "2026-12-12"
+  },
+  {
+    "gate": "G6",
+    "command": "git status --porcelain; git push origin feat/reader-mode",
+    "output_summary": "STATE.json / docs/开发404.md / DECISIONS.md / DELETE-LIST.md / CONFORMANCE-SEEDS.md synced; working tree clean; S11 commit and push recorded in STATE.last_commit.",
+    "result": "PASS",
+    "date": "2026-12-12"
+  }
+]

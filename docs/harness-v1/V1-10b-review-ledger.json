@@ -1,0 +1,199 @@
+[
+  {
+    "round": 1,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-12",
+    "implementation_commit": "see docs/harness-v1/V1-10b-migration-cutover.md §13",
+    "verdict": "fixed_in_later_rounds",
+    "findings": [
+      {
+        "id": "R1-3-history",
+        "severity": "blocking",
+        "file_line": "docs/harness-v1/V1-10b-migration-cutover.md §13",
+        "evidence": "Round 1-3 blocking items and fixes are recorded in §13 and 404 §2.11; round 4 S8 gate re-audit later judged zero_blocking (docs freshness nit only).",
+        "fix_commit": "a945ff1",
+        "re_review": "fixed_before_round_4"
+      }
+    ]
+  },
+  {
+    "round": 4,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-12",
+    "implementation_commit": "a945ff1",
+    "verdict": "zero_blocking",
+    "findings": [],
+    "note": "S8 gate re-audit: freshness/artifacts/commands PASS; only stale round-4 wording was flagged."
+  },
+  {
+    "round": 5,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-12",
+    "implementation_commit": "9b3aaa6",
+    "verdict": "blocking_open",
+    "findings": [
+      {
+        "id": "R5-F1",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/app/legacy.py _new_status",
+        "evidence": "ask/failed final turn read legacyStatus while the old _legacy_status mapped them to completed; parity mismatch. Fixed by D-74.",
+        "fix_commit": "a945ff1",
+        "re_review": "fixed"
+      },
+      {
+        "id": "R5-F2",
+        "severity": "medium",
+        "file_line": "src/bookfriend/harness/projection/definitions.py SessionListProjection._status",
+        "evidence": "refused sessionList status was reported as completed. Fixed with D-74.",
+        "fix_commit": "a945ff1",
+        "re_review": "fixed"
+      },
+      {
+        "id": "R5-F3",
+        "severity": "medium",
+        "file_line": "src/bookfriend/app/legacy.py export citations",
+        "evidence": "visible turn with observed_spans>0 but no citations exported 0. Fixed by D-75.",
+        "fix_commit": "a945ff1",
+        "re_review": "fixed"
+      },
+      {
+        "id": "R5-F4",
+        "severity": "residual",
+        "file_line": "src/bookfriend/harness/session/jsonl.py list; runtime book_sessions/clear_pending_asks",
+        "evidence": "delete vs list/read race could 500 or interrupt clear; CorruptSessionError mapped to 409. Fixed: skip vanished files, delete-gate checks, 500 mapping.",
+        "fix_commit": "a945ff1",
+        "re_review": "fixed"
+      }
+    ]
+  },
+  {
+    "round": 6,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-12",
+    "implementation_commit": "a945ff1",
+    "verdict": "blocking_open",
+    "findings": [
+      {
+        "id": "R6-F1",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/app/legacy.py pending snapshot import/export",
+        "evidence": "C5 export kept only text/reasoning. Fixed by D-76 full snapshot roundtrip.",
+        "fix_commit": "a945ff1",
+        "re_review": "fixed"
+      },
+      {
+        "id": "R6-F2",
+        "severity": "blocking",
+        "file_line": "docs/harness-v1/V1-10b-*.json; STATE.json",
+        "evidence": "C10 evidence lacked commit/command and STATE.last_commit lagged. Fixed by provenance, regeneration, STATE sync.",
+        "fix_commit": "a945ff1",
+        "re_review": "fixed_then_regressed_on_browser_artifact"
+      },
+      {
+        "id": "R6-F3",
+        "severity": "medium",
+        "file_line": "src/bookfriend/server.py journal route",
+        "evidence": "SessionNotFoundError from journal mapped to 500. Fixed with 404/500 route mapping tests.",
+        "fix_commit": "a945ff1",
+        "re_review": "fixed"
+      },
+      {
+        "id": "R6-F4",
+        "severity": "medium",
+        "file_line": "src/bookfriend/app/legacy.py import tail",
+        "evidence": "pending_ask was inferred from turn.ask when meta lacked it. Fixed by D-78 event/meta reconciliation.",
+        "fix_commit": "a945ff1",
+        "re_review": "fixed"
+      },
+      {
+        "id": "R6-F5",
+        "severity": "medium",
+        "file_line": "src/bookfriend/app/runtime.py journal_entries",
+        "evidence": "legacy failed status was rewritten to error. Fixed by D-79.",
+        "fix_commit": "a945ff1",
+        "re_review": "fixed"
+      },
+      {
+        "id": "R6-F6",
+        "severity": "low",
+        "file_line": "src/bookfriend/app/legacy.py history tool role",
+        "evidence": "tool role in history: export-only via legacy/history. Fixed by D-77.",
+        "fix_commit": "a945ff1",
+        "re_review": "fixed"
+      },
+      {
+        "id": "R6-F7",
+        "severity": "low",
+        "file_line": "scripts/v1_10b_evidence_scan.py",
+        "evidence": "C9 prompt_tokens false positive; automated scan added. Fixed by D-80.",
+        "fix_commit": "a945ff1",
+        "re_review": "fixed"
+      },
+      {
+        "id": "R6-F8",
+        "severity": "low",
+        "file_line": "scripts/v1_10b_parity.py",
+        "evidence": "parity rows inflated 98 vs 96 unique. Fixed by D-82 row annotations.",
+        "fix_commit": "a945ff1",
+        "re_review": "fixed"
+      }
+    ]
+  },
+  {
+    "round": 7,
+    "reviewer": "independent-subagent (Round A/B/C + C2)",
+    "date": "2026-12-12",
+    "implementation_commit": "dc63ba3",
+    "verdict": "zero_blocking",
+    "findings": [
+      {
+        "id": "R7-F1",
+        "severity": "blocking",
+        "file_line": "docs/harness-v1/V1-10b-roundA-probes/probe_c1.py:128-129",
+        "evidence": "Frozen probe read data.kind while turn/end carries data.reason.kind, producing a false answered mismatch. Fixed by D-88 and manifest revision 2; 7/7 probes exit 0.",
+        "fix_commit": "dc63ba3",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "R7-F2",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/app/runtime.py journal_entries",
+        "evidence": "Journal filtered entries by frozen header fingerprint; after a corpus change new turns disappeared and stale turns surfaced. Fixed by D-86 per-turn fingerprint with original meta fallback; 3 regression tests.",
+        "fix_commit": "dc63ba3",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "R7-F3",
+        "severity": "blocking",
+        "file_line": "docs/harness-v1/V1-10b-browser.json",
+        "evidence": "Browser artifact was dirty/stale and a code path changed after generation. All execution artifacts regenerated on clean code commit dc63ba3.",
+        "fix_commit": "444da77",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "R7-F4",
+        "severity": "residual",
+        "file_line": "src/bookfriend/app/legacy.py export turn fingerprint",
+        "evidence": "Non-submit AgentHandle turns without legacy/turn-meta would export with the header fingerprint; not reproduced in the 98 sessions or browser gates. Owned by V1-11 with D-87.",
+        "fix_commit": "deferred:V1-11",
+        "re_review": "residual_risk_owned"
+      },
+      {
+        "id": "R7-F5",
+        "severity": "blocking",
+        "file_line": "docs/harness-v1/V1-10b-trace.jsonl; V1-10b-evidence.json",
+        "evidence": "C10 pending: trace had no embedded provenance and evidence.json was stale. Fixed by trace sidecar (sha256/frames/bytes/command/commit) and evidence refresh on the final docs tree; Round C2 re-audit C10 PASS.",
+        "fix_commit": "8299607",
+        "re_review": "C2_pass"
+      },
+      {
+        "id": "R7-F6",
+        "severity": "low",
+        "file_line": "docs/harness-v1/STATE.json",
+        "evidence": "STATE.last_commit lagged 9b3aaa6. Updated in the S11 commit.",
+        "fix_commit": "S11",
+        "re_review": "fixed_in_s11"
+      }
+    ]
+  }
+]
