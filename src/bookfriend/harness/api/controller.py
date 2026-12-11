@@ -158,6 +158,9 @@ class HarnessSessionService:
             raise ServiceError(
                 "PROTOCOL_ERROR", "after_seq must be non-negative"
             )
+        with self._cache_lock:
+            cached = self._fold_cache.get(session_id)
+            epoch = self._cache_epochs.get(session_id, 0)
         session = self.session(session_id)
         with session.lock:
             events = tuple(session.events)
@@ -170,8 +173,8 @@ class HarnessSessionService:
         projections = self.registry.projections
         current_keys = {projection.key for projection in projections}
         with self._cache_lock:
-            cached = self._fold_cache.get(session_id)
-            epoch = self._cache_epochs.get(session_id, 0)
+            if self._cache_epochs.get(session_id, 0) != epoch:
+                cached = None
         states: dict[str, Any]
         start = 0
         if (

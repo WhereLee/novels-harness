@@ -68,6 +68,7 @@ docs/harness-v1/V1-06-contract.json
 - client→server：`open{streamId,sessionId,afterSeq?,keys?}`、`cancel{streamId}`、`accept{streamId,generation,seq}`。
 - server→client：`open{streamId,generation,seq,snapshot}`、`item{streamId,generation,seq,patches}`、`end{streamId,generation,reason}`、`error{streamId,generation,error:{code,message,details?}}`。
 - 校验：streamId 非空、generation/seq 非负 int、patch 必须是对象且 key 在五类内并携带 `value`、`open.keys` 必须是五类 key 列表、未知 frame type 返回 `PROTOCOL_ERROR`，不崩溃连接。
+- 连接级错误（decode 失败、无具体 stream）使用空 `streamId`；流级状态机不把它路由到某个 stream，由传输/前端层按连接错误处理（V1-07）。item 的可选 `repair` 布尔会被 decoder 保留，`repair()` 以 key 覆盖而非该标志判定完整性。
 - `accept.seq` 必须等于 open baseline（`STALE_CURSOR`）；同一 stream 重复 accept 返回 `PROTOCOL_ERROR`。
 - repair page：`GET /api/harness/sessions/{id}/pages?streamId=&generation=&afterSeq=&keys=` 返回与 item 同形状的帧（附 `repair:true`），可直接喂给 `ProjectionStream.repair`；**repair 页必须覆盖客户端已应用的全部 projection key**，keys 过滤页若造成缺 key 会被客户端以 `PROTOCOL_ERROR` 拒绝（MuxConnection.read_page 同样带 `repair:true`）；负/非法参数 400/422，afterSeq 超前 409，未知会话 404。
 
@@ -99,7 +100,8 @@ docs/harness-v1/V1-06-contract.json
 - `accept`：把 pending_snapshot 提升为 applied；缺 baseline、代次不符或 seq 不等于 baseline 均报协议错误。
 - `item`：generation 与 `max(当前代次, pending 代次)` 比较（awaiting_accept 期间旧代次 item 返回 `stale_generation`，更高代次报协议错误）；`idle`/`ended`/`error` 状态拒绝；`seq == last+1` 应用（含空 patches）；`seq <= last` 忽略（higher-seq-wins）；`seq > last+1` 进入 `gap` 并返回 repair 请求（`GET /pages?afterSeq=last`），在 repair 返回前不得应用后续 item。
 - `repair`：只在 `gap` 状态接受当前代次、seq ≥ last 且覆盖 `applied` 全部 key 的完整 page；page 由 unary endpoint 或 `MuxConnection.read_page` 产出（带 streamId/generation/`repair:true`）；patch 契约与 item 相同。
-- `end`/`error`：与 `max(当前代次, pending 代次)` 比较，旧代次帧被忽略，不得在新 baseline 待接受期间把流冻结或清空 pending。
+- `end`/`error`：与 `max(当前代次, pending 代次)` 比较，旧代次帧被忽略，更高代次帧视为协议错误；`error` 必须携带非空 `code`。
+- patch 应用是两阶段的：先验证整页词汇与 `value`，再写入 `applied`，协议错误不得造成半页生效。
 - `end`/`cancel`：冻结 stream；重新 open 必须使用新 generation。
 - API 只暴露 `applied`、`pending_snapshot`、`last_seq`、`generation`、`state`；不向调用方抛网络细节，协议错误以 `StreamProtocolError(code)` 暴露。
 

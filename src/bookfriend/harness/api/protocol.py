@@ -131,6 +131,8 @@ def decode_server_frame(frame: Any) -> dict[str, Any]:
                         "PROTOCOL_ERROR", "patch is missing its value"
                     )
             base["patches"] = list(patches)
+            if "repair" in data:
+                base["repair"] = bool(data["repair"])
         else:
             base["reason"] = str(data.get("reason") or "ended")
         return base

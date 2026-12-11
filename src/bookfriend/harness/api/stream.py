@@ -198,21 +198,41 @@ class ProjectionStream:
     def end(self, frame: dict[str, Any]) -> None:
         self._check_stream(frame)
         generation = self._frame_int(frame, "generation")
-        if generation < max(self.generation, self.pending_generation):
+        known = max(self.generation, self.pending_generation)
+        if generation < known:
             return
+        if generation > known:
+            raise StreamProtocolError(
+                "PROTOCOL_ERROR", "end arrived before its baseline"
+            )
         self.state = "ended"
 
     def error(self, frame: dict[str, Any]) -> None:
         self._check_stream(frame)
         generation = self._frame_int(frame, "generation")
-        if generation < max(self.generation, self.pending_generation):
+        known = max(self.generation, self.pending_generation)
+        if generation < known:
             return
+        if generation > known:
+            raise StreamProtocolError(
+                "PROTOCOL_ERROR", "error arrived before its baseline"
+            )
+        payload = frame.get("error")
+        if (
+            not isinstance(payload, dict)
+            or not isinstance(payload.get("code"), str)
+            or not payload.get("code")
+        ):
+            raise StreamProtocolError(
+                "PROTOCOL_ERROR", "error frame must carry a code"
+            )
         self.state = "error"
         raise StreamProtocolError(
-            frame["error"]["code"], frame["error"]["message"]
+            payload["code"], str(payload.get("message") or "")
         )
 
     def _apply(self, patches: list[dict[str, Any]]) -> None:
+        validated: list[tuple[str, Any]] = []
         for patch in patches:
             key = patch.get("key")
             if not isinstance(key, str) or key not in PROJECTION_KEYS:
@@ -223,7 +243,9 @@ class ProjectionStream:
                 raise StreamProtocolError(
                     "PROTOCOL_ERROR", "patch is missing its value"
                 )
-            self.applied[key] = patch["value"]
+            validated.append((key, patch["value"]))
+        for key, value in validated:
+            self.applied[key] = value
 
 
 __all__ = ["ProjectionStream", "StreamProtocolError"]

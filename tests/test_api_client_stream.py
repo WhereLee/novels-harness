@@ -105,14 +105,62 @@ def test_patch_contract_is_enforced_on_items_and_repairs() -> None:
         assert error.value.code == "PROTOCOL_ERROR"
     assert stream.last_seq == 4
     assert stream.item(item_frame("st1", 1, 6, [])) == "repair:4"
-    for patches in (
-        [{"key": "bogus", "value": 1}],
-        [{"key": "transcript"}],
-    ):
+    full_page = [
+        {"key": "transcript", "value": ["ok"]},
+        {"key": "sessionList", "value": {}},
+        {"key": "activeTurn", "value": None},
+        {"key": "latestTurn", "value": None},
+        {"key": "pendingAsk", "value": None},
+    ]
+    malformed_pages = (
+        full_page + [{"key": "bogus", "value": 1}],
+        [
+            full_page[0],
+            full_page[1],
+            full_page[2],
+            full_page[3],
+            {"key": "pendingAsk"},
+        ],
+    )
+    for patches in malformed_pages:
         with pytest.raises(StreamProtocolError) as error:
             stream.repair(item_frame("st1", 1, 6, patches))
         assert error.value.code == "PROTOCOL_ERROR"
     assert stream.state == "gap"
+    assert stream.last_seq == 4
+    assert stream.applied["transcript"] == [4]
+
+
+def test_future_generation_control_frames_are_protocol_errors() -> None:
+    stream = ProjectionStream("st1")
+    _open(stream, 1, 4)
+    _accept(stream, 1, 4)
+    with pytest.raises(StreamProtocolError) as error:
+        stream.end(
+            {"type": "end", "streamId": "st1", "generation": 7, "reason": "x"}
+        )
+    assert error.value.code == "PROTOCOL_ERROR"
+    with pytest.raises(StreamProtocolError) as error:
+        stream.error(
+            {
+                "type": "error",
+                "streamId": "st1",
+                "generation": 7,
+                "error": {"code": "ACCESS_DENIED", "message": "x"},
+            }
+        )
+    assert error.value.code == "PROTOCOL_ERROR"
+    assert stream.state == "live"
+    with pytest.raises(StreamProtocolError) as error:
+        stream.error(
+            {
+                "type": "error",
+                "streamId": "st1",
+                "generation": 1,
+                "error": {"message": "no code"},
+            }
+        )
+    assert error.value.code == "PROTOCOL_ERROR"
 
 
 def test_open_rejects_malformed_snapshots() -> None:

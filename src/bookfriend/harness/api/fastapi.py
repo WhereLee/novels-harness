@@ -141,7 +141,13 @@ def create_router(
                 outbox.put_nowait(item)
             outbox.put_nowait(None)
             try:
-                await sender_task
+                await asyncio.wait_for(sender_task, timeout=5)
+            except asyncio.TimeoutError:
+                sender_task.cancel()
+                try:
+                    await sender_task
+                except (asyncio.CancelledError, Exception):
+                    pass
             except Exception:
                 pass
 
