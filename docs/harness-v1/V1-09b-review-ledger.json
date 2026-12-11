@@ -1,0 +1,160 @@
+[
+  {
+    "round": 1,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-11",
+    "implementation_commit": "uncommitted-v1-09b",
+    "fix_commit_under_review": "uncommitted-09b-r1",
+    "verdict": "blocking_open",
+    "findings": [
+      {
+        "id": "F1",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/api/jobs.py list_view",
+        "evidence": "seen id set was built from the status-filtered live list, so a live job whose current status did not match ?status= could be filled back by its stale durable fold row (probe: stopping live + running fold -> phantom running durable row). Fixed: seen comes from the unfiltered registry.list(session_id); pin test_status_filter_never_resurrects_a_live_job_from_the_fold; both mutant forms CAUGHT.",
+        "fix_commit": "uncommitted-09b-r1",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "F2",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/jobs/projection.py inherited guard; tests/test_harness_v1_09b_projection.py",
+        "evidence": "The inherited-prefix pin never applied an inherited event, so deleting the seq < inherited guard survived the full suite. Test now folds the seq-0 registration with inherited=1 and asserts no row; guard-removal mutant CAUGHT.",
+        "fix_commit": "uncommitted-09b-r1",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "F3",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/api/jobs.py output; tests/test_harness_v1_09b_api.py",
+        "evidence": "Unknown/foreign output lookups were never asserted, so mapping every failed live lookup to JOB_OUTPUT_UNAVAILABLE survived. Added 404 JOB_NOT_FOUND assertions for unknown and foreign output; the mutant is now CAUGHT.",
+        "fix_commit": "uncommitted-09b-r1",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "F4",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/api/jobs.py job_kill route",
+        "evidence": "The write action was unpinned (mutant read-action survived). Added test_kill_requires_write_authority with a read-only authorizer (list 200, kill 403); mutant CAUGHT.",
+        "fix_commit": "uncommitted-09b-r1",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "F5",
+        "severity": "non-blocking",
+        "file_line": "tests/test_harness_v1_09b_projection.py duplicate registration",
+        "evidence": "Duplicate registration pin used byte-identical events, so last-wins survived. Now the duplicate carries a different label/startedAt; first-wins mutant CAUGHT.",
+        "fix_commit": "uncommitted-09b-r1",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "F6",
+        "severity": "non-blocking",
+        "file_line": "docs/harness-v1/V1-09b-job-control-plane.md §5/§6/§7/§8; DECISIONS.md",
+        "evidence": "Doc drift: 19+ checks vs 16, demo claimed lossy assertion, error table listed non-existent JOB_FOREIGN_SESSION/JOB_UNKNOWN mappings, unknown-session semantics overstated, D-46 overstated durable row fields, disposed-409 test claim, D-43..D-46 missing from DECISIONS. All corrected; D-43..D-46 appended.",
+        "fix_commit": "uncommitted-09b-r1",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "F7",
+        "severity": "nit",
+        "file_line": "web-next/src/features/harness/JobsPanel.tsx; web-next/src/harness/jobsApi.ts; api/jobs.py kill",
+        "evidence": "Kill button showed on durable running rows (registry absent -> 404); output pane ignored chunk.gapBefore; kill response could 404 when teardown removed the record between admission and read. Kill is now live-source only, gapBefore renders a loss marker, kill returns job:null in that race.",
+        "fix_commit": "uncommitted-09b-r1",
+        "re_review": "fixed_in_round"
+      }
+    ]
+  },
+  {
+    "round": 2,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-11",
+    "implementation_commit": "uncommitted-v1-09b",
+    "fix_commit_under_review": "uncommitted-09b-r2",
+    "verdict": "zero_blocking",
+    "findings": [
+      {
+        "id": "R2-F1",
+        "severity": "non-blocking",
+        "file_line": "docs/harness-v1/V1-09b-job-control-plane.md §6.1/§6.3/§8",
+        "evidence": "Residual doc drift: spec still described registry.list(status=...), detail NOT_FOUND, output always JOB_OUTPUT_UNAVAILABLE, kill job non-null, job_registry() name, demo from-offset claim. All aligned with jobs.py and the demo.",
+        "fix_commit": "uncommitted-09b-r2",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "R2-F2",
+        "severity": "non-blocking",
+        "file_line": "web-next/src/features/harness/JobsPanel.tsx observable",
+        "evidence": "A durable-only running row (pre-recovery orphan) offered an output read and showed a 404 banner instead of the documented not-persisted message. observable now requires source live.",
+        "fix_commit": "uncommitted-09b-r2",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "R2-F3",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/api/jobs.py kill; tests/test_harness_v1_09b_api.py",
+        "evidence": "Kill teardown-race job:null had no pin (mutant survived). test_kill_tolerates_record_removal_after_admission monkeypatches kill to dispose the owner before the response read; mutant CAUGHT.",
+        "fix_commit": "uncommitted-09b-r2",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "R2-F4",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/api/jobs.py durable status filter; tests",
+        "evidence": "The durable-row status filter was masked by id dedupe (mutant survived). Restart test now asserts a durable completed row is excluded from ?status=running and included for ?status=completed; mutant CAUGHT.",
+        "fix_commit": "uncommitted-09b-r2",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "R2-F5",
+        "severity": "nit",
+        "file_line": "docs/harness-v1/STATE.json V1-09b",
+        "evidence": "STATE note still claimed S0-S3 with wired not_wired. Updated to S8 with the two review rounds and browser-proof status.",
+        "fix_commit": "uncommitted-09b-r2",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "R2-F6",
+        "severity": "nit",
+        "file_line": "HarnessChatPage.tsx data-job-count; views.ts jobCatalogSignature",
+        "evidence": "Duplicate data-job-count attribute with different values; jobCatalogSignature was test-only. Removed the page attribute; signature helper now takes entries and is used by JobsPanel.",
+        "fix_commit": "uncommitted-09b-r2",
+        "re_review": "fixed_in_round"
+      }
+    ]
+  },
+  {
+    "round": 3,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-11",
+    "implementation_commit": "uncommitted-v1-09b",
+    "fix_commit_under_review": "uncommitted-09b-r3",
+    "verdict": "zero_blocking",
+    "findings": [
+      {
+        "id": "R3-F1",
+        "severity": "nit",
+        "file_line": "docs/harness-v1/V1-09b-browser.json phases",
+        "evidence": "Both captures were on the reloaded page (gen 5); the ordering label implied a pre-reload capture. Added phase_order_note and a per-phase note; substantive claims unchanged.",
+        "fix_commit": "uncommitted-09b-r3",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "R3-F2",
+        "severity": "nit",
+        "file_line": "docs/harness-v1/V1-09b-job-control-plane.md §6.3/§6.4",
+        "evidence": "Doc said 「刷新输出」 (panel renders 「读取新输出」) and omitted that unregistered caller sessions surface NOT_FOUND from detail/output while kill still reports JOB_NOT_FOUND. Both corrected.",
+        "fix_commit": "uncommitted-09b-r3",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "R3-F3",
+        "severity": "nit",
+        "file_line": "web-next/src/harness/views.ts; views.test.ts; JobsPanel.tsx",
+        "evidence": "Panel-only behavior (observable/kill gating) had no automated pin. Extracted jobRowObservable/jobRowKillable into views.ts with unit tests; JobsPanel consumes them.",
+        "fix_commit": "uncommitted-09b-r3",
+        "re_review": "fixed_in_round"
+      }
+    ]
+  }
+]

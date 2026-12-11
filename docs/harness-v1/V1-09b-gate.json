@@ -1,0 +1,51 @@
+[
+  {
+    "gate": "G0",
+    "command": "python --version; python -m ruff --version; (cd ../dsh-src && git rev-parse HEAD); node --version",
+    "output_summary": "Python 3.13.7; ruff 0.15.17; DSH HEAD da0d9842537f4ce472691d53ad9467eaa5a0b0a8 matches STATE.json pin; Node v24.22.3",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G1",
+    "command": "python -X utf8 scripts/audit_evidence.py",
+    "output_summary": "checked=1341 missing_path=0 bad_range=0 snippet_miss=0 page_without_evidence=0; V1-09b-evidence.json 14 records source_verified",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G2",
+    "command": "python -X utf8 -m pytest tests -q; python -X utf8 -m ruff check src tests scripts",
+    "output_summary": "925 passed, 4 skipped (live-LLM gated) in seven consecutive full runs; one transient failure appeared once in an intermediate run and did not reproduce across seven reruns; ruff all checks passed",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G3",
+    "command": "cd web-next && npm test && npm run build && npm run lint",
+    "output_summary": "9 files / 73 tests passed; build (tsc+vite) and lint pass; job panel in HarnessChatPage",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G4",
+    "command": "cat docs/harness-v1/V1-09b-review-ledger.json",
+    "output_summary": "round1 blocking_open (F1 status-filter resurrection, F2 inherited unpinned, F3 output mapping unpinned, plus F4-F7) -> round2 zero_blocking (R2-F1..F6 fixed) -> round3 zero_blocking (R3-F1..F3 nit fixed; accumulated mutation matrix CAUGHT except two equivalent mutants); reviewer contexts independent",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G5",
+    "command": "python -X utf8 scripts/v1_09b_demo.py",
+    "output_summary": "verdict pass, 16 checks: contract v1, snapshot registration, live progress/output, detail, non-consuming output, human kill+reason+owner notice, projection patch, already-finished, foreign fence, unowned visibility, status filter, restart durable rows, orphan recovery, 403, NOT_CONFIGURED; browser proof 9 checks (roster, output, reload persistence, two-press kill, kill reason notice, filters, no polling) with V1-09b-browser.json/-snapshot.txt/-trace.jsonl",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G6",
+    "command": "git status --porcelain; git log --oneline; python -X utf8 -m pytest tests -q",
+    "output_summary": "Phase commit be4907e contains projection/API/seams/tests/demo and browser artifacts; docs sync commit follows; Python 925 passed",
+    "result": "PASS",
+    "date": "2026-12-11"
+  }
+]

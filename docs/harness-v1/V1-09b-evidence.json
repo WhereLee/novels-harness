@@ -1,0 +1,128 @@
+[
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "Session panel 的 background-jobs section 以 order 300 注册在子代理（200）之后；行、观测与人工 kill 全部走 jobs 客户端服务，插件本身不持传输状态",
+    "wiki_evidence": "packages/client/ui-jobs/src/client/index.ts:93-114",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "job 名册帧是本会话可见的完整集合（自己的 job + 全部 unowned job），生命周期变化后整集替换，重连首帧即真相",
+    "wiki_evidence": "packages/api/job-controller/src/types.ts:22-31",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "名册在 registration/progress/stopping/settlement/removal 后刷新，output 追加不刷新（结算投影已带最终字节数），flushMs 聚合突发提交",
+    "wiki_evidence": "packages/api/job-controller/src/rows.ts:26-49",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "job.follow 帧序列：opened 锚点（带 output.earliest/total 与起始 offset）→ 聚合并发 output 批次 → 结算且 ring drain 后 terminal status，随后流正常关闭",
+    "wiki_evidence": "packages/api/job-controller/src/types.ts:58-90",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "输出观察是对注册表的 readAt 非消费读取：模型的消费 cursor 与完成通知状态不受观察者影响；removal 先于读取时以被移除投影作为最后状态",
+    "wiki_evidence": "packages/api/job-controller/src/observe.ts:55-87",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "11-api-client.md",
+    "claim": "job.kill 为 unary 调用：先前 fenced 查找，不可见或未知 job 统一 job/not-found；返回 requested / already-finished；producer cancel 抛错按注册表契约传播",
+    "wiki_evidence": "packages/api/job-controller/src/index.ts:102-129",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "11-api-client.md",
+    "claim": "人工 kill 以固定 reason `cancelled by the user` 记录，不是模型自己请求的 kill，因此 owner 的完成通知仍会送达",
+    "wiki_evidence": "packages/api/job-controller/src/index.ts:106-110",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "UI kill 为两击确认（armed 状态 3 秒后自动解除）；行仅在 live 或仍有保留输出时提供输出面板；settled 行超过 5 条折叠",
+    "wiki_evidence": "packages/client/ui-jobs/src/client/JobsSection.tsx:53-72",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "JobsSection 注入面：watchRows(session) 保持名册、observe(session,id) 观察单个 job 输出、killJob(session,id) 代人工停止，均为引用计数",
+    "wiki_evidence": "packages/client/ui-jobs/src/client/JobsSection.tsx:20-40",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "JobView 投影字段：status/progress/detail/exitCode/startedAt/finishedAt 与 output{total,earliest,spillPaths}；progress 在结算时清空，killed 合并 killReason",
+    "wiki_evidence": "packages/jobs/jobs/src/view.ts:79-100",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "注册表 list(caller) 返回 caller 自己的 job 加全部 unowned job；跨 owner 的 get/read/kill 抛 JOB_FOREIGN_SESSION",
+    "wiki_evidence": "packages/jobs/jobs-local/src/index.ts:325-327",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "跨 owner 访问的 owner fence 错误为 JOB_FOREIGN_SESSION",
+    "wiki_evidence": "packages/jobs/jobs-local/src/index.ts:427",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "job 状态映射为 Session activity：running→running、stopping→stopping、completed/killed→done、failed→failed；panel activity icon 使用同一映射",
+    "wiki_evidence": "packages/client/ui-jobs/src/client/index.ts:39-45",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "11-api-client.md",
+    "claim": "unary RPC 统一为 POST <channel>/<endpoint>；流式通道统一走单一 mux WS",
+    "wiki_evidence": "packages/client/connection/src/client/rpc.ts:39-46",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  }
+]

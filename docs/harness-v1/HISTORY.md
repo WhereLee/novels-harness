@@ -90,3 +90,9 @@ V1-01~03 的 harness 代码只被自身测试 import；生产路径 `server.py �
 三轮回审查。round 1：2 项阻塞——通知 fitter 拿到的是 `public_job` 快照，`outputLimitBytes` 被剥掉，DSH 的字节上限从不生效（探针 limit=40 仍发出 172 字节，摘要四档降级成为死代码）；first-wins 测试在 gate 打开前就快照了事件列表，晚到 producer 的第二条 `job/settled` 从未被观察，变异存活。8 项非阻塞/nit：teardown 不发 `stopping`、`spec.run` 在 registry 锁内执行（starter join 追加输出的 producer 会死锁）、settle-trim/pump 最终 drain/released∧awaited 未固定、`timeout_ms` 接受 inf/nan、文档与 evidence 锚点漂移、claimed notice 的 `_pending` 残留。round 2 验证 F1-F10 关闭、变异矩阵 a-g 全 CAUGHT，`zero_blocking`；但新发现四个并发缺陷：起步预约在提交前释放（limit=2 探针出现 3 个活跃）、start 与 dispose_owner 竞争可让退役 owner 的 job 提交成功、失败提交在锁内调用 producer cancel、kill/teardown 的 `stopping` 可能在 `settled` 之后才发出。修复为预约跨提交+提交复核 live owner+锁外 cancel+状态锁内发布 stopping；两枚新 pin 经变异验证。round 3 复跑 903 passed、kill/settle 200 次锤击 0 次序违规、start-vs-dispose ×25 全部拒绝；R3-F1（N1 测试判别性不足）与 R3-F2（dispose_all 先快照后置位）修复后变异 CAUGHT，R3-F3（force-fail 无 stopping）接受为 nit。
 
 过程教训：通知文本是"原始视图 + producer 上限"的函数，任何为了模型安全剥字段的快照都不能反向喂给通知 fitter；并发原语（预约、退役 owner、锁外 cancel、事件次序）必须各有可失败的探针，锤击与窗口探针比静态断言更能暴露次序问题；测试里"快照过的列表"是变异检查的天敌。全量 905 passed、4 skipped、ruff clean、证据 1327 条 0 漂移、demo 19 checks。
+
+## 15. V1-09b 审查发现（2026-12-11）
+
+三轮回审查。round 1 判 blocking_open：status 过滤把 live job 的旧 durable 状态复活（seen 集从过滤后的 live 列表构建，stopping 的 job 以 running durable 行重现）、inherited 守卫与 output 未知/foreign 映射均无判别性测试（删守卫/全映射为 JOB_OUTPUT_UNAVAILABLE 两个 mutant 存活），另有 kill 写权限、重复注册判别性、文档漂移与面板 nit。修复：seen 从未过滤 live 集构建、inherited 真折叠（0 基 seq + inherited）、output 404 断言、只读 authorizer pin、重复注册换载荷；round 2 确认 F1-F7 关闭、12 项变异矩阵全 CAUGHT，但发现残余文档漂移、durable-only 行输出提示、kill teardown 竞态 job:null 无钉、durable status 过滤无钉、STATE 注记与重复 data 属性。修复后 round 3 以 M1-M13/N1-N5/R2 pins 累计矩阵复核，除两个等价 mutant 外全部 CAUGHT，仅 3 nit（浏览器相位标注、按钮名/未注册会话错误码措辞、面板判定缺自动化钉），抽取 jobRowObservable/jobRowKillable 并单测后收口。
+
+过程教训：去重集合必须在过滤前的全集上构建，否则「显示过滤」会把旧状态借尸还魂；投影守卫与错误码映射要各有一枚可失败的变异探针；UI 条件分支（可观察/可 kill）应下沉为纯函数单测，否则组件测试缺位时变异无声存活；浏览器产物的相位标签（gen/seq）必须与实际采集顺序一致。

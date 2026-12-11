@@ -3,7 +3,7 @@
   "plan": "docs/开发404.md",
   "dsh_path": "C:\\Users\\lrs\\Desktop\\btxt\\dsh-src",
   "dsh_commit": "da0d9842537f4ce472691d53ad9467eaa5a0b0a8",
-  "current_v1": "V1-09b",
+  "current_v1": "V1-10a",
   "step": "S0",
   "status": "in_progress",
   "scope_rulings": [
@@ -26,10 +26,20 @@
         "V1-09b": "控制面：EXTENSIONS.jobs 落为 jobCatalog 投影 + unary 读端点（list/detail/output）+ /harness jobs 面板 + 真实浏览器证明"
       },
       "note": "全部原定范围保留；同 V1-08a/08b、V1-02a/02b 先例"
+    },
+    {
+      "v1": "V1-10",
+      "date": "2026-12-11",
+      "ruling": "split",
+      "parts": {
+        "V1-10a": "Domain pack seam（tools+prompts+policies 的 registry 注册接口，替代插件树，core 不 import novel 类型）+ 逐工具迁移注册并删除旧 if/else 分支 + 引用校验 + 非小说 smoke domain",
+        "V1-10b": "旧数据迁移 + cutover/删除：新旧日志影子写与 shadow-diff、全部保留会话 transcript parity 快照、分阶段删除清单（旧 endpoint/BookPage/useTurnStream/TurnRuntime/SessionMeta/novel_harness.llm）、生产 cutover gate（浏览器真实问题穿透新 harness）"
+      },
+      "note": "拆分依据 404 §2.11；全部原范围保留，同 V1-02a/02b、V1-08a/08b、V1-09a/09b 先例"
     }
   ],
   "workflow": "S0 范围裁决 -> S1 取证 -> S2 设计 -> S3 确认 -> S4 实现 -> S5 回归 -> S6 自审 -> S7 独立审查 -> S8 修复复审 -> S9 接线 -> S10 文档同步 -> S11 提交 -> S12 下一阶段；Gate G0-G6 见 docs/开发404.md §5",
-  "last_commit": "a1ddada",
+  "last_commit": "be4907e",
   "updated_at": "2026-12-11",
   "user_authorization": {
     "date": "2026-12-11",
@@ -92,13 +102,14 @@
       "note": "三轮回审查 zero_blocking（round 1 阻塞：interrupt 缺树成员校验）；857 passed/4 skipped；web 64 tests+build/lint；demo 15 checks；真实浏览器 6 项检查（trace 62.7KB）；D-35..D-38；生产 _run_research 替换仍延期 V1-10b（D-31）"
     },
     "V1-09": {
-      "module": "not_started",
-      "wired": "none",
-      "note": "JobRegistry 拆分：V1-09a 完成；V1-09b（jobCatalog 投影 + unary 读 + /harness 面板 + 浏览器证明）未开始"
+      "module": "complete",
+      "wired": "browser",
+      "note": "V1-09a（运行时）+ V1-09b（jobCatalog 投影 + unary 控制面 + /harness 面板 + 浏览器证明）均完成"
     },
     "V1-10a": {
       "module": "not_started",
-      "wired": "none"
+      "wired": "none",
+      "note": "S0 拆分裁决已记录（scope_rulings V1-10，404 §2.11）；待 S1 取证"
     },
     "V1-10b": {
       "module": "not_started",
@@ -112,6 +123,11 @@
       "module": "complete",
       "wired": "script",
       "note": "三轮回审查 zero_blocking；905 passed/4 skipped；demo 19 checks；commit a1ddada；控制面/浏览器证明归 V1-09b"
+    },
+    "V1-09b": {
+      "module": "complete",
+      "wired": "browser",
+      "note": "三轮回审查 zero_blocking（round1 blocking_open F1-F7 → round2 修复+新钉 → round3 收口仅 nit）；925 passed/4 skipped；前端 73 tests；demo 16 checks；浏览器 9 checks；commit be4907e"
     }
   },
   "artifacts": {
@@ -119,11 +135,13 @@
     "delete_list": "docs/harness-v1/DELETE-LIST.md",
     "conformance_seeds": "docs/harness-v1/CONFORMANCE-SEEDS.md",
     "history": "docs/harness-v1/HISTORY.md",
-    "gate": "docs/harness-v1/V1-09a-gate.json",
-    "wiring": "docs/harness-v1/V1-09a-demo.json",
-    "browser": "docs/harness-v1/V1-08b-browser.json",
-    "review_ledger": "docs/harness-v1/V1-09a-review-ledger.json",
-    "evidence": "docs/harness-v1/V1-09a-evidence.json"
+    "gate": "docs/harness-v1/V1-09b-gate.json",
+    "wiring": "docs/harness-v1/V1-09b-demo.json",
+    "browser": "docs/harness-v1/V1-09b-browser.json",
+    "review_ledger": "docs/harness-v1/V1-09b-review-ledger.json",
+    "evidence": "docs/harness-v1/V1-09b-evidence.json",
+    "design_v1_09b": "docs/harness-v1/V1-09b-job-control-plane.md",
+    "evidence_v1_09b": "docs/harness-v1/V1-09b-evidence.json"
   },
   "blockers": [],
   "prerequisites": [
