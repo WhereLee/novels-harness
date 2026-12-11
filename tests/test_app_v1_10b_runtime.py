@@ -171,7 +171,7 @@ def test_journal_digest_drops_stale_fingerprint(tmp_path: Path) -> None:
 
     record.corpus_fingerprint = "fp-2"
     journal = harness.journal_entries(session_id)
-    assert journal["count"] == 1
+    assert journal["count"] == 0
     assert journal["digest"] == []
 
 
@@ -292,7 +292,7 @@ def test_journal_keeps_hidden_turns_and_legacy_tools(tmp_path: Path) -> None:
     assert journal["count"] == 2
     cancelled, normal = journal["entries"]
     assert cancelled["question"] == "取消问"
-    assert cancelled["answer_excerpt"] == "取消答"
+    assert cancelled["answer_excerpt"] == "（已停止）"
     assert cancelled["status"] == "cancelled"
     assert cancelled["tool_names"] == ["search_text"]
     assert normal["question"] == "正常问"
@@ -857,3 +857,134 @@ def test_routes_distinguish_not_found_corrupt_and_busy() -> None:
         ).status_code
         == 409
     )
+
+
+def test_journal_filters_stale_fingerprint_entries(tmp_path: Path) -> None:
+    harness, record = make_harness(tmp_path)
+    session_id = harness.create_session(record.id)["id"]
+    seed_turn(harness, session_id)
+    record.corpus_fingerprint = "fp-2"
+    assert harness.journal_entries(session_id)["count"] == 0
+
+
+def test_journal_matches_old_cancelled_and_error_fields(
+    tmp_path: Path,
+) -> None:
+    harness, record = make_harness(tmp_path)
+    session_id = harness.create_session(record.id)["id"]
+    handle = harness.persistence.open(session_id, access="write")
+    try:
+        handle.session.append("turn/start", {"turn": 1, "turn_id": "t1"})
+        handle.session.append(
+            "user/message",
+            {
+                "id": "u1",
+                "role": "user",
+                "content": [{"type": "text", "text": "问1"}],
+            },
+        )
+        handle.session.append(
+            "legacy/turn",
+            {
+                "turn": 1,
+                "status": "cancelled",
+                "question": "问1",
+                "answer": "取消答",
+                "error": "boom",
+            },
+            ignorable=True,
+        )
+        handle.session.append(
+            "turn/end",
+            {"turn": 1, "reason": {"kind": "aborted", "reason": {"kind": "user"}}},
+        )
+        handle.session.flush()
+    finally:
+        handle.close()
+    entry = harness.journal_entries(session_id)["entries"][0]
+    assert entry["status"] == "cancelled"
+    assert entry["answer_excerpt"] == "（已停止）"
+    assert entry["error"] == "boom"
+
+
+def test_clear_pending_asks_imports_unopened_legacy(tmp_path: Path) -> None:
+    import json as jsonlib
+
+    harness, record = make_harness(tmp_path)
+    sid = "late-pending"
+    (record.sessions_dir / f"{sid}.jsonl").write_text("", encoding="utf-8")
+    (record.sessions_dir / f"{sid}.json").write_text(
+        jsonlib.dumps(
+            {
+                "id": sid,
+                "title": "晚到",
+                "created_at": "2026-12-11T00:00:00Z",
+                "corpus_fingerprint": "fp-1",
+                "pending_ask": {"question": "追问", "options": []},
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    assert harness.clear_pending_asks(record.id) == 1
+    handle = harness.persistence.open(sid, access="read")
+    try:
+        types = [event.type for event in handle.session.events]
+    finally:
+        handle.close()
+    assert types[-1] == "ask/resolved"
+
+
+def test_journal_refuses_import_while_session_deleting(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import json as jsonlib
+    import threading
+
+    import bookfriend.app.runtime as runtime_module
+
+    harness, record = make_harness(tmp_path)
+    sid = "late-delete"
+    (record.sessions_dir / f"{sid}.jsonl").write_text("", encoding="utf-8")
+    (record.sessions_dir / f"{sid}.json").write_text(
+        jsonlib.dumps(
+            {
+                "id": sid,
+                "title": "晚到",
+                "created_at": "2026-12-11T00:00:00Z",
+                "corpus_fingerprint": "fp-1",
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    started = threading.Event()
+    release = threading.Event()
+    original = runtime_module.import_session
+
+    def slow_import(*args, **kwargs):
+        started.set()
+        release.wait(2)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(runtime_module, "import_session", slow_import)
+    errors: list[BaseException] = []
+
+    def read_journal() -> None:
+        try:
+            harness.journal_entries(sid)
+        except BaseException as error:  # noqa: BLE001 - captured for assertion
+            errors.append(error)
+
+    worker = threading.Thread(target=read_journal)
+    worker.start()
+    assert started.wait(2)
+    deleter = threading.Thread(target=harness.delete_session, args=(sid,))
+    deleter.start()
+    release.set()
+    worker.join(5)
+    deleter.join(5)
+    assert not harness.persistence.path(sid).is_file()
+    assert harness.persistence.path(sid).with_suffix(".deleted").is_file()
+    assert not errors or isinstance(errors[0], KeyError)

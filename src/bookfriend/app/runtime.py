@@ -346,13 +346,19 @@ class ProductionHarness:
         if legacy is None or self.persistence.path(session_id).is_file():
             return
         with self._import_lock:
-            if not self.persistence.path(session_id).is_file():
-                import_session(
-                    self.persistence,
-                    legacy,
-                    record,
-                    backup_root=self.backup_root,
-                )
+            # B2: check the delete gate and tombstone under the same lock the
+            # deleter uses, and import while holding it, so a journal read
+            # cannot recreate a log after delete unlinked it.
+            with self._lock:
+                if session_id in self._deleting or self._is_deleted(session_id):
+                    raise KeyError(f"unknown session: {session_id}")
+                if not self.persistence.path(session_id).is_file():
+                    import_session(
+                        self.persistence,
+                        legacy,
+                        record,
+                        backup_root=self.backup_root,
+                    )
 
     def book_sessions(self, book_id: str) -> list[dict[str, Any]]:
         from bookfriend.harness.projection.definitions import SessionListProjection
@@ -642,6 +648,11 @@ class ProductionHarness:
                     "aborted": "cancelled",
                 }.get(kind, kind)
                 turn = int(current["turn"])
+                answer_excerpt = current["answer"]
+                if status == "cancelled":
+                    answer_excerpt = "（已停止）"
+                elif status == "error":
+                    answer_excerpt = ""
                 entries.append(
                     JournalEntry(
                         id=f"{session_id}:{turn}",
@@ -650,8 +661,10 @@ class ProductionHarness:
                         turn=turn,
                         status=status,
                         question=current["question"],
-                        answer_excerpt=current["answer"],
-                        error=str(reason.get("message") or ""),
+                        answer_excerpt=answer_excerpt,
+                        error=str(
+                            current["error"] or reason.get("message") or ""
+                        ),
                         tool_names=list(current["tools"]),
                         citations=citations.get(turn, []),
                         created_at=_iso(event.time),
@@ -668,17 +681,18 @@ class ProductionHarness:
         fallback_fingerprint = str(
             header.metadata.get("corpusFingerprint") or ""
         )
+        if current_fingerprint:
+            entries = [
+                entry
+                for entry in entries
+                if (entry.corpus_fingerprint or fallback_fingerprint or "")
+                == current_fingerprint
+            ]
         anchors: list[str] = []
         seen: set[tuple[int, int]] = set()
         for entry in reversed(entries):
             if entry.status in ("cancelled", "error"):
                 continue
-            if current_fingerprint:
-                fingerprint = (
-                    entry.corpus_fingerprint or fallback_fingerprint or ""
-                )
-                if not fingerprint or fingerprint != current_fingerprint:
-                    continue
             for citation in entry.citations:
                 key = (int(citation["chapter"]), int(citation["line"]))
                 if key in seen:
@@ -855,6 +869,47 @@ class ProductionHarness:
                     handle.close()
                 if cleared and stat.id in self.service.session_ids():
                     self._register_read(stat.id)
+        # M-2: old replace cleared meta.pending_ask for every session of the
+        # book, including legacy sessions not yet imported. Import them now
+        # and resolve, so a later on-demand import cannot surface a live ask.
+        record = self.record(book_id)
+        if record is not None:
+            for legacy in read_legacy_sessions(record):
+                session_id = legacy.session_id
+                if self.persistence.path(session_id).is_file():
+                    continue
+                pending = legacy.meta.get("pending_ask")
+                if not (
+                    isinstance(pending, dict) and pending.get("question")
+                ):
+                    continue
+                with self._import_lock:
+                    with self._lock:
+                        if (
+                            session_id in self._deleting
+                            or self._is_deleted(session_id)
+                        ):
+                            continue
+                        if not self.persistence.path(session_id).is_file():
+                            import_session(
+                                self.persistence,
+                                legacy,
+                                record,
+                                backup_root=self.backup_root,
+                            )
+                        handle = self.persistence.open(
+                            session_id, access="write"
+                        )
+                        try:
+                            if self._has_pending_ask(handle.session.events):
+                                handle.session.append(
+                                    "ask/resolved",
+                                    {"reason": "corpus-replaced"},
+                                )
+                                handle.session.flush()
+                                cleared += 1
+                        finally:
+                            handle.close()
         return cleared
 
     def close(self) -> None:
@@ -1250,6 +1305,22 @@ class BookSessionRuntime:
                 self.session.append("ask/resolved", {"reason": "answered"})
             self._update_prompt()
             self._turn_state = self._fresh_state(clean)
+            turn_number = (
+                sum(
+                    1
+                    for event in self.session.events
+                    if event.type == "turn/start"
+                )
+                + 1
+            )
+            self.session.append(
+                "legacy/turn-meta",
+                {
+                    "turn": turn_number,
+                    "corpus_fingerprint": self.record.corpus_fingerprint,
+                },
+                ignorable=True,
+            )
             self._agent.followup(
                 new_user_message(clean, message_id=client_message_id)
             )

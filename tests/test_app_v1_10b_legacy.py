@@ -1308,3 +1308,114 @@ def test_transcript_turn_status_for_imported_reasons(tmp_path: Path) -> None:
         if entry.get("turn") is not None
     }
     assert statuses == {1: "ask", 2: "failed", 3: "refused"}
+
+
+def test_export_stamps_post_import_turns_with_current_fingerprint(
+    tmp_path: Path,
+) -> None:
+    from bookfriend.app.legacy import _legacy_messages
+
+    record = make_record(tmp_path)
+    record.corpus_fingerprint = "fp-new"
+    records = [
+        {
+            "type": "turn",
+            "turn_id": "t1",
+            "question": "旧问",
+            "answer": "旧答",
+            "status": "ok",
+        }
+    ]
+    legacy = write_legacy(
+        record,
+        "stale-then-native",
+        records,
+        meta_extra={"corpus_fingerprint": ""},
+    )
+    persistence = JsonlSessionPersistence(tmp_path / "harness" / "sessions")
+    import_session(persistence, legacy, record)
+    handle = persistence.open("stale-then-native", access="write")
+    try:
+        handle.session.append("turn/start", {"turn": 2, "turn_id": "t2"})
+        handle.session.append(
+            "legacy/turn-meta",
+            {"turn": 2, "corpus_fingerprint": "fp-new"},
+            ignorable=True,
+        )
+        handle.session.append(
+            "user/message",
+            {
+                "id": "u2",
+                "role": "user",
+                "content": [{"type": "text", "text": "新问"}],
+            },
+        )
+        handle.session.append(
+            "assistant/message",
+            {
+                "turn": 2,
+                "step": 1,
+                "message": {
+                    "role": "assistant",
+                    "content": [{"type": "text", "text": "新答"}],
+                },
+                "stream": [{"kind": "text", "text": "新答", "time": 1}],
+            },
+        )
+        handle.session.append(
+            "turn/end", {"turn": 2, "reason": {"kind": "completed"}}
+        )
+        handle.session.flush()
+    finally:
+        handle.close()
+
+    out_root = tmp_path / "export"
+    export_session(
+        persistence,
+        "stale-then-native",
+        record,
+        out_root / record.id / "sessions",
+    )
+    exported_record = copy.copy(record)
+    exported_record.bind(out_root / record.id)
+    exported = read_legacy_sessions(exported_record)[0]
+    assert _legacy_messages(exported_record, exported) == [
+        {"role": "user", "content": "新问"},
+        {"role": "assistant", "content": "新答"},
+    ]
+
+
+def test_export_preserves_legacy_answered_count_baseline(
+    tmp_path: Path,
+) -> None:
+    record = make_record(tmp_path)
+    records = [
+        {
+            "type": "turn",
+            "turn_id": "t1",
+            "question": "取消问",
+            "answer": "取消答",
+            "status": "cancelled",
+        }
+    ]
+    legacy = write_legacy(
+        record,
+        "answered-baseline",
+        records,
+        meta_extra={"answered_count": 1},
+    )
+    persistence = JsonlSessionPersistence(tmp_path / "harness" / "sessions")
+    import_session(persistence, legacy, record)
+    out_root = tmp_path / "export"
+    export_session(
+        persistence,
+        "answered-baseline",
+        record,
+        out_root / record.id / "sessions",
+    )
+    meta = json.loads(
+        (
+            out_root / record.id / "sessions" / "answered-baseline.json"
+        ).read_text(encoding="utf-8")
+    )
+    assert meta["answered_count"] == 1

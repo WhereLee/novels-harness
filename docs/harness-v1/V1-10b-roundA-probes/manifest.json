@@ -1,0 +1,12 @@
+{
+  "author": "Round A independent verifier (subagent)",
+  "frozenAt": "2026-12-12",
+  "note": "Black-box probes authored before reading the implementation; copied verbatim from the Round A workspace.",
+  "command": "python docs/harness-v1/V1-10b-roundA-probes/probe_sweep.py",
+  "sha256": {
+    "probe_c1.py": "66be51f3b587e88848de356f45c3cc3d353b6589160fd9a71dddccac87f310c4",
+    "probe_c234.py": "66f4085e82c41b846df4799468af80c501e052853b69b9f163d24604a8101f10",
+    "probe_c5.py": "16b5d1c371898db0beecd53ea3c0290b69d864e4b5042ad464e25bbc52aa23a9",
+    "probe_sweep.py": "65c0a9c84bb531c54e3c5811252b3c8df53d9b21469a6193d1f2e0228a957e1a"
+  }
+}

@@ -944,6 +944,12 @@ def _legacy_status_values(legacy: LegacySession) -> tuple[int, int, int]:
     return len(turns), answered, len(pending)
 
 
+def _value_digest(value: Any) -> str:
+    return hashlib.sha256(
+        json.dumps(value, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    ).hexdigest()[:16]
+
+
 def parity_session(
     record: BookRecord,
     legacy: LegacySession,
@@ -1019,7 +1025,11 @@ def parity_session(
         "pass": not diffs,
         "title": _legacy_title(legacy),
         "messages": len(new_messages),
+        "messageDigest": _value_digest(new_messages),
         "citationTurns": sum(1 for item in new_citations if item),
+        "citationDigests": [
+            _value_digest(item) for item in new_citations if item
+        ],
         "turns": new_turns,
         "answered": new_answered,
         "status": new_status,
@@ -1135,6 +1145,15 @@ def export_session(
             or ""
         )
     )
+    # Imported turns carry legacy/turn-meta. Turns appended after cutover have
+    # no legacy fingerprint and must be stamped with the current corpus so the
+    # old reader does not hide them as stale (Round 6 B1).
+    imported_session = any(event.type == "legacy/import" for event in events)
+    default_fingerprint = (
+        header_fingerprint
+        if imported_session
+        else str(record.corpus_fingerprint or "")
+    )
     turns: list[dict[str, Any]] = []
     log_records: list[dict[str, Any]] = []
     current: dict[str, Any] | None = None
@@ -1238,7 +1257,7 @@ def export_session(
                         current["legacy_fp"]
                         if "legacy_fp" in current
                         else turn_fingerprints.get(
-                            turn, header_fingerprint
+                            turn, default_fingerprint
                         )
                     ),
                     "tool_trace": tools_by_turn.get(turn, []),
@@ -1292,6 +1311,30 @@ def export_session(
     log_path.write_text("".join(log_lines), encoding="utf-8")
     last_time = events[-1].time if events else header.created_at
     last_pending = pending_turns[-1] if pending_turns else {}
+    legacy_info = header.metadata.get("legacy")
+    baseline_answered: int | None = None
+    if isinstance(legacy_info, dict) and "answeredCount" in legacy_info:
+        try:
+            baseline_answered = int(legacy_info.get("answeredCount") or 0)
+        except (TypeError, ValueError):
+            baseline_answered = None
+    imported_turns = 0
+    for event in events:
+        if event.type == "legacy/import":
+            imported_turns = int(event.data.get("turnCount") or 0)
+    if baseline_answered is None:
+        answered_count = sum(
+            1 for turn in turns if turn["status"] not in ("cancelled", "error")
+        )
+    else:
+        # M-3: the old sidebar read meta.answered_count verbatim, including a
+        # stale baseline; keep it and count only post-import turns.
+        answered_count = baseline_answered + sum(
+            1
+            for index, turn in enumerate(turns, start=1)
+            if index > imported_turns
+            and turn["status"] not in ("cancelled", "error")
+        )
     meta = {
         "id": session_id,
         "book_id": record.id,
@@ -1300,9 +1343,7 @@ def export_session(
         "updated_at": _export_iso(last_time),
         "pending_ask": pending_ask,
         "message_count": len(turns),
-        "answered_count": sum(
-            1 for turn in turns if turn["status"] not in ("cancelled", "error")
-        ),
+        "answered_count": answered_count,
         "prior_id": "",
         "corpus_fingerprint": header_fingerprint,
         "active_turn_id": str(last_pending.get("turn_id") or ""),
