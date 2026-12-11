@@ -44,7 +44,7 @@
   {
     "gate": "G6",
     "command": "git status --porcelain; git log --oneline; python -X utf8 -m pytest tests -q",
-    "output_summary": "Phase commit contains V1-05 modules, tests, evidence, review-ledger, gate, wiring, HISTORY/404/STATE/DECISIONS sync; S11 SHA written back to STATE after commit",
+    "output_summary": "Phase commit 1c0c9c3 contains V1-05 modules, tests, evidence, review-ledger, gate, wiring, HISTORY/404/STATE/DECISIONS sync; STATE last_commit written back",
     "result": "PASS",
     "date": "2026-12-11"
   }

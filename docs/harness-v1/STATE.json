@@ -4,10 +4,10 @@
   "dsh_path": "C:\\Users\\lrs\\Desktop\\btxt\\dsh-src",
   "dsh_commit": "da0d9842537f4ce472691d53ad9467eaa5a0b0a8",
   "current_v1": "V1-05",
-  "step": "S10",
+  "step": "S12",
   "status": "in_progress",
   "workflow": "S0 范围裁决 -> S1 取证 -> S2 设计 -> S3 确认 -> S4 实现 -> S5 回归 -> S6 自审 -> S7 独立审查 -> S8 修复复审 -> S9 接线 -> S10 文档同步 -> S11 提交 -> S12 下一阶段；Gate G0-G6 见 docs/开发404.md §5",
-  "last_commit": "b2084a5",
+  "last_commit": "1c0c9c3",
   "updated_at": "2026-12-11",
   "user_authorization": {
     "date": "2026-12-11",
@@ -47,7 +47,7 @@
     "V1-05": {
       "module": "complete",
       "wired": "script",
-      "note": "四轮独立审查 zero_blocking；C06 75 passed；wiring scripts/v1_05_smoke.py；D-24 关闭，D-28 位置 span"
+      "note": "complete；S11 commit 1c0c9c3；进入 V1-06"
     },
     "V1-06": {
       "module": "not_started",
