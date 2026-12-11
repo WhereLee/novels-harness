@@ -298,8 +298,23 @@ def test_parent_turn_cancel_does_not_kill_child(tmp_path):
         == 2
     )
     wait_until(
-        lambda: runtime.live_agent(activation.child_id) is None
+        lambda: event_types(
+            child_events(persistence, activation.child_id)
+        ).count("subagent/end")
+        == 2
     )
     events = child_events(persistence, activation.child_id)
-    assert event_types(events).count("subagent/end") == 2
     assert "second epoch" in str(events)
+    wait_until(
+        lambda: len(
+            [
+                event
+                for event in parent.session.events
+                if event.type == "user/message"
+                and event.data.get("source", {}).get("kind")
+                == "subagent-settled"
+            ]
+        )
+        == 2,
+        label="notice for the resumed epoch",
+    )

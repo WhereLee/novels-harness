@@ -12,6 +12,7 @@ from typing import Any, Callable, Mapping, Sequence
 from ..agent.loop import Agent, AgentLoop
 from ..agent.types import AgentCancelCause, AgentOptions
 from ..llm.types import TextBlock
+from ..session.types import SessionAlreadyOwnedError
 from ..session import (
     Session,
     SessionEvent,
@@ -41,6 +42,19 @@ from .types import (
 
 CATALOG_VERSION = 3
 DESCRIPTOR_VERSION = 3
+_DESCRIPTOR_KEYS = frozenset(
+    {
+        "version",
+        "mode",
+        "provider",
+        "label",
+        "agentProvider",
+        "agentModel",
+        "agentReasoningEffort",
+        "persona",
+        "toolFilter",
+    }
+)
 STRUCTURED_OUTPUT_TOOL = "structured_output"
 STRUCTURED_OUTPUT_INSTRUCTION = (
     "When you have your final answer, you MUST report it by calling the "
@@ -57,6 +71,7 @@ _TASK_GUIDANCE = (
     "that message."
 )
 _MAX_DIAGNOSTIC_BYTES = 4096
+SETTLE_WAIT_SECONDS = 5.0
 
 
 def _text_blocks(blocks: Sequence[Any]) -> list[dict[str, Any]]:
@@ -83,13 +98,16 @@ def _completed_turn_prefix(session: Session) -> list[SessionEvent]:
 
 
 def _last_assistant_output(events: Sequence[SessionEvent]) -> tuple[dict[str, Any], ...]:
+    candidate: tuple[dict[str, Any], ...] | None = None
     partial: list[str] = []
     for event in events:
         if event.type == "assistant/message":
             message = event.data.get("message")
             content = message.get("content") if isinstance(message, dict) else None
             if isinstance(content, list) and content:
-                return tuple(dict(block) for block in content if isinstance(block, dict))
+                candidate = tuple(
+                    dict(block) for block in content if isinstance(block, dict)
+                )
         if event.type in {"assistant/message", "assistant/attempt"}:
             for record in event.data.get("stream") or []:
                 if (
@@ -98,6 +116,8 @@ def _last_assistant_output(events: Sequence[SessionEvent]) -> tuple[dict[str, An
                     and isinstance(record.get("text"), str)
                 ):
                     partial.append(record["text"])
+    if candidate is not None:
+        return candidate
     text = "".join(partial)
     return ({"type": "text", "text": text},) if text else ()
 
@@ -311,6 +331,7 @@ class SubagentRuntime:
         self._names = NameReservations()
         self._closed = False
         self._wait_seen: dict[str, set[str]] = {}
+        self._settling: dict[str, threading.Event] = {}
         self._wait_cond = threading.Condition(self._lock)
 
     # ------------------------------------------------------------------ tree
@@ -468,14 +489,25 @@ class SubagentRuntime:
             return
         if self._lineage(root.id, target_id) is None:
             raise SubagentError(
-                f'agent "{target_id}" is not a member of this subagent tree',
-                "UNAUTHORIZED",
+                f'agent "{target_id}" was not found in this subagent tree; '
+                "use list_agents to see the names",
+                "AGENT_NAME_NOT_FOUND",
             )
 
     def _agent_name(self, agent: Agent) -> str:
         with self._lock:
             activation = self._resident.get(agent.id)
         return activation.name if activation is not None else ROOT_AGENT_NAME
+
+    def _path_of(self, agent: Agent) -> str | None:
+        root = self.root_of(agent)
+        if agent.id == root.id:
+            return None
+        members, _diagnostics = self.list_descendants(root.id)
+        for entry in members:
+            if entry["id"] == agent.id:
+                return entry["path"] or entry["id"]
+        return self._agent_name(agent)
 
     def resolve_name(self, caller: Agent, name: str) -> str:
         if not isinstance(name, str) or not name:
@@ -698,6 +730,7 @@ class SubagentRuntime:
                 f'parent "{parent.id}" is not a member of its own subagent tree',
                 "UNAUTHORIZED",
             )
+        full_name = join_agent_path(self._path_of(parent), name) or name
         seed = _completed_turn_prefix(parent.session) if spec.provider == "fork" else []
         header = SessionHeader(
             id=child_id,
@@ -742,7 +775,7 @@ class SubagentRuntime:
                 run_id=run_id,
                 provider=spec.provider,
                 label=spec.label,
-                name=name,
+                name=full_name,
                 root=root,
                 parent=parent,
                 ancestors=ancestors,
@@ -826,6 +859,10 @@ class SubagentRuntime:
                 with act.lock:
                     if act.closing or act.closed:
                         return
+                    if act.agent.status == "running":
+                        # A delivery admitted under this lock started a new
+                        # turn after when_idle returned; wait for it.
+                        continue
                     if not act.agent.inbox.has_pending:
                         self._settle(act)
                         return
@@ -847,8 +884,14 @@ class SubagentRuntime:
         if act.structured is not None:
             captured = act.structured.captured()
             call_id = act.structured.call_id
-            if captured is not None and not _tool_call_succeeded(events, call_id):
-                captured = None
+            if captured is not None:
+                outcome = _tool_call_outcome(events, call_id)
+                if outcome != "success":
+                    captured = None
+                    if outcome == "error":
+                        act.structured.call_id = None
+                        act.structured.value = None
+                        act.structured.closed = False
             if captured is not None:
                 structured = captured["value"]
             elif stop == "completed":
@@ -864,14 +907,19 @@ class SubagentRuntime:
     def _settle(
         self, act: _Activation, failure: BaseException | None = None
     ) -> None:
+        settling_event = threading.Event()
         with act.lock:
             if act.closed:
                 return
             act.closed = True
+            with self._lock:
+                self._settling[act.child_id] = settling_event
             try:
                 events = tuple(act.session_handle.session.events)[
                     act.epoch_start_seq:
                 ]
+                if act.omit_closing_text and not _closing_omission_stands(events):
+                    act.omit_closing_text = False
                 terminal = self._capture(act, events, failure)
             except Exception as error:
                 terminal = SubagentResult(
@@ -911,6 +959,10 @@ class SubagentRuntime:
             except Exception:
                 pass
         finally:
+            with self._lock:
+                if self._settling.get(act.child_id) is settling_event:
+                    del self._settling[act.child_id]
+            settling_event.set()
             act.event.set()
 
     def _notify(self, act: _Activation, terminal: SubagentResult) -> None:
@@ -954,7 +1006,7 @@ class SubagentRuntime:
                 already = True
             else:
                 act.closing = True
-                act.cleared_input = True
+                act.cleared_input = act.agent.inbox.has_pending
         if not already:
             try:
                 act.agent.cancel(AgentCancelCause("parent"))
@@ -998,6 +1050,16 @@ class SubagentRuntime:
         lock = self._child_lock(target_id)
         with lock:
             act = self._resident.get(target_id)
+            if act is None:
+                with self._lock:
+                    settling = self._settling.get(target_id)
+                if settling is not None and not settling.wait(SETTLE_WAIT_SECONDS):
+                    raise SubagentError(
+                        "subagent activation is closing; retry after it settles, "
+                        "the message was not accepted",
+                        "ACTIVATION_CLOSING",
+                    )
+                act = self._resident.get(target_id)
             if act is not None:
                 self._deliver(act, message, delivery, sender)
             else:
@@ -1015,12 +1077,10 @@ class SubagentRuntime:
                     self._deliver(act, message, delivery, sender)
             with self._lock:
                 sender_act = self._resident.get(sender.id)
-            if (
-                sender_act is not None
-                and sender_act.ancestors
-                and sender_act.ancestors[-1] == target_id
-            ):
-                sender_act.omit_closing_text = True
+            if sender_act is not None:
+                sender_act.omit_closing_text = bool(
+                    sender_act.ancestors and sender_act.ancestors[-1] == target_id
+                )
         return message["id"]
 
     def _deliver_agent(
@@ -1051,13 +1111,40 @@ class SubagentRuntime:
                     "INPUT_CLOSED",
                 )
             self._deliver_agent(act.agent, message, delivery)
+            act.accepted = True
 
     def _descriptor_of(self, session: Session) -> dict[str, Any] | None:
-        for event in reversed(session.events):
+        for event in session.events:
             if event.seq < session.inherited_event_count:
                 continue
-            if event.type == "subagent/descriptor":
-                return dict(event.data)
+            if event.type != "subagent/descriptor":
+                continue
+            data = dict(event.data)
+            if data.get("version") != DESCRIPTOR_VERSION:
+                raise SubagentError(
+                    "subagent descriptor version is not supported",
+                    "NOT_RESUMABLE",
+                )
+            unknown = set(data) - _DESCRIPTOR_KEYS
+            if unknown:
+                raise SubagentError(
+                    "subagent descriptor has unknown fields: "
+                    + ", ".join(sorted(unknown)),
+                    "NOT_RESUMABLE",
+                )
+            if data.get("mode") != "continuable":
+                raise SubagentError(
+                    "subagent descriptor is not continuable", "NOT_RESUMABLE"
+                )
+            if not isinstance(data.get("provider"), str) or not data["provider"]:
+                raise SubagentError(
+                    "subagent descriptor provider is invalid", "NOT_RESUMABLE"
+                )
+            if not isinstance(data.get("label"), str):
+                raise SubagentError(
+                    "subagent descriptor label is invalid", "NOT_RESUMABLE"
+                )
+            return data
         return None
 
     def _restore(self, root: Agent, child_id: str) -> _Activation:
@@ -1088,7 +1175,14 @@ class SubagentRuntime:
         release_slot = self._reserve_slot(root.id)
         handle: SessionHandle | None = None
         try:
-            handle = self.persistence.open(child_id, access="write")
+            try:
+                handle = self.persistence.open(child_id, access="write")
+            except SessionAlreadyOwnedError as error:
+                raise SubagentError(
+                    "subagent activation is still settling; the message was "
+                    "not accepted",
+                    "ACTIVATION_CLOSING",
+                ) from error
             session = handle.session
             run_id = uuid.uuid4().hex
             parent_id = lineage[-2]
@@ -1129,18 +1223,36 @@ class SubagentRuntime:
                     reasoning_effort=str(descriptor["agentReasoningEffort"]),
                 )
             tool_filter = descriptor.get("toolFilter")
-            if isinstance(tool_filter, Mapping) and tool_filter.get("allow"):
-                options = replace(
-                    options, tool_filter=tuple(str(name) for name in tool_filter["allow"])
-                )
+            if isinstance(tool_filter, Mapping):
+                if "allow" in tool_filter:
+                    options = replace(
+                        options,
+                        tool_filter=tuple(str(name) for name in tool_filter["allow"]),
+                    )
+                elif tool_filter.get("deny"):
+                    denied = {str(name) for name in tool_filter["deny"]}
+                    options = replace(
+                        options,
+                        tool_filter=tuple(
+                            tool.name
+                            for tool in self.loop.tool_registry.get_all()
+                            if tool.name not in denied
+                        ),
+                    )
             agent = self.loop.resume(session, options).agent
             self.register(agent)
+            restored_name = lineage[-1]
+            restored_members, _diagnostics = self.list_descendants(root.id)
+            for member in restored_members:
+                if member["id"] == child_id:
+                    restored_name = member["path"] or child_id
+                    break
             act = _Activation(
                 child_id=child_id,
                 run_id=run_id,
                 provider=provider,
                 label=str(descriptor.get("label") or ""),
-                name=lineage[-1],
+                name=restored_name,
                 root=root,
                 parent=parent,
                 ancestors=lineage[:-1],
@@ -1209,7 +1321,7 @@ class SubagentRuntime:
                     "UNAUTHORIZED",
                 )
         with act.lock:
-            if act.closing:
+            if act.closing or act.closed:
                 return
         cause = AgentCancelCause(
             "user" if authority.get("kind") == "user" else "parent"
@@ -1389,11 +1501,29 @@ class SubagentRuntime:
                 watcher.join(timeout=5)
 
 
-def _tool_call_succeeded(
+def _closing_omission_stands(events: Sequence[SessionEvent]) -> bool:
+    last_call: str | None = None
+    claimed_after = False
+    for event in events:
+        if event.type == "tool/call":
+            last_call = str(event.data.get("name") or "")
+            claimed_after = False
+        elif event.type == "user/message":
+            source = event.data.get("source")
+            if not (
+                isinstance(source, Mapping)
+                and source.get("kind") == "runtime-context"
+            ):
+                claimed_after = True
+    return last_call == "send_message" and not claimed_after
+
+
+def _tool_call_outcome(
     events: Sequence[SessionEvent], call_id: str | None
-) -> bool:
+) -> str | None:
     if call_id is None:
-        return False
+        return None
+    outcome: str | None = None
     for event in events:
         if event.type != "tool/result":
             continue
@@ -1402,10 +1532,9 @@ def _tool_call_succeeded(
             continue
         if message.get("toolCallId") != call_id:
             continue
-        if event.data.get("error") is not None or message.get("isError") is True:
-            return False
-        return True
-    return False
+        failed = event.data.get("error") is not None or message.get("isError") is True
+        outcome = "error" if failed else "success"
+    return outcome
 
 
 __all__ = [

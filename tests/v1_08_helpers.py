@@ -125,13 +125,17 @@ def make_root(
     return agent, handle
 
 
-def wait_until(predicate: Callable[[], bool], timeout: float = 5.0) -> None:
+def wait_until(
+    predicate: Callable[[], bool],
+    timeout: float = 5.0,
+    label: str = "condition",
+) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if predicate():
             return
         time.sleep(0.01)
-    raise AssertionError("condition was not reached in time")
+    raise AssertionError(f"{label} was not reached in time")
 
 
 def child_events(persistence: JsonlSessionPersistence, child_id: str):

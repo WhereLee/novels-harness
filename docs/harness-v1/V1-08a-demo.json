@@ -1,0 +1,202 @@
+{
+  "stage": "V1-08a",
+  "generated_at": "2026-12-11T10:38:37Z",
+  "dsh_commit": "da0d9842537f4ce472691d53ad9467eaa5a0b0a8",
+  "session_id": "demo-root",
+  "delegation_turn_ms": 69.1,
+  "children": [
+    {
+      "childId": "f67a90c3d5b5483599ed3d3f6fa6848c",
+      "name": "researcher-a",
+      "start": 1,
+      "end": 1,
+      "stopReasons": [
+        "completed"
+      ]
+    },
+    {
+      "childId": "f33c3de097e948a98c721e984d56bff6",
+      "name": "researcher-b",
+      "start": 1,
+      "end": 1,
+      "stopReasons": [
+        "aborted"
+      ]
+    },
+    {
+      "childId": "bec1145f424a4a29a379cc3bc9e4debe",
+      "name": "researcher-fail",
+      "start": 1,
+      "end": 1,
+      "stopReasons": [
+        "error"
+      ]
+    },
+    {
+      "childId": "0a3b2959955a400584140991d7951113",
+      "name": "researcher-d",
+      "start": 1,
+      "end": 1,
+      "stopReasons": [
+        "completed"
+      ]
+    },
+    {
+      "childId": "78045285211d49b8a16162c888b476b1",
+      "name": "forked-child",
+      "start": 1,
+      "end": 1,
+      "stopReasons": [
+        "completed"
+      ]
+    },
+    {
+      "childId": "f38b7344bd8447d590fcde9bd4ed2678",
+      "name": "agent-1",
+      "start": 1,
+      "end": 1,
+      "stopReasons": [
+        "completed"
+      ]
+    },
+    {
+      "childId": "orphan-demo",
+      "name": "orphan-demo",
+      "start": 1,
+      "end": 1,
+      "stopReasons": [
+        "aborted"
+      ]
+    }
+  ],
+  "notices": [
+    {
+      "stopReason": "aborted",
+      "summary": "Background subagent researcher-b was stopped before it finished.",
+      "childId": "f33c3de097e948a98c721e984d56bff6"
+    },
+    {
+      "stopReason": "completed",
+      "summary": "Background subagent researcher-a finished and will do no further work unless you send it more.",
+      "childId": "f67a90c3d5b5483599ed3d3f6fa6848c"
+    },
+    {
+      "stopReason": "error",
+      "summary": "Background subagent researcher-fail failed before it finished.",
+      "childId": "bec1145f424a4a29a379cc3bc9e4debe"
+    },
+    {
+      "stopReason": "completed",
+      "summary": "Background subagent researcher-d finished and will do no further work unless you send it more.",
+      "childId": "0a3b2959955a400584140991d7951113"
+    },
+    {
+      "stopReason": "completed",
+      "summary": "Background subagent forked-child finished and will do no further work unless you send it more.",
+      "childId": "78045285211d49b8a16162c888b476b1"
+    },
+    {
+      "stopReason": "completed",
+      "summary": "Background subagent agent-1 finished and will do no further work unless you send it more.",
+      "childId": "f38b7344bd8447d590fcde9bd4ed2678"
+    }
+  ],
+  "parentTurns": [
+    {
+      "turn": 1,
+      "kind": "completed"
+    },
+    {
+      "turn": 2,
+      "kind": "completed"
+    },
+    {
+      "turn": 3,
+      "kind": "completed"
+    },
+    {
+      "turn": 4,
+      "kind": "aborted"
+    },
+    {
+      "turn": 5,
+      "kind": "completed"
+    },
+    {
+      "turn": 6,
+      "kind": "completed"
+    },
+    {
+      "turn": 7,
+      "kind": "completed"
+    }
+  ],
+  "checks": [
+    {
+      "name": "parallel delegation created two children",
+      "pass": true,
+      "detail": "2"
+    },
+    {
+      "name": "delegation returned before children finished",
+      "pass": true,
+      "detail": "delegation turn finished in 69.1 ms"
+    },
+    {
+      "name": "children named by model",
+      "pass": true,
+      "detail": "['researcher-a', 'researcher-b']"
+    },
+    {
+      "name": "interrupt settles as aborted",
+      "pass": true,
+      "detail": "aborted"
+    },
+    {
+      "name": "steered child completed with one run pair",
+      "pass": true,
+      "detail": "['completed']"
+    },
+    {
+      "name": "parent notified of completed and aborted children",
+      "pass": true,
+      "detail": "{\"aborted\": \"Background subagent researcher-b was stopped before it finished.\", \"completed\": \"Background subagent researcher-a finished and will do no further work unless you send it more.\"}"
+    },
+    {
+      "name": "child failure stays out of the parent turn",
+      "pass": true,
+      "detail": "error"
+    },
+    {
+      "name": "parent turn cancel leaves the child live",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "child completes after parent cancel",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "fork seeds the completed parent prefix",
+      "pass": true,
+      "detail": "seed=51 events"
+    },
+    {
+      "name": "structured output captured",
+      "pass": true,
+      "detail": "{\"answer\": \"42\"}"
+    },
+    {
+      "name": "restart marks orphaned running child",
+      "pass": true,
+      "detail": "orphaned: no live activation after restart"
+    },
+    {
+      "name": "subagentRun projection reports the orphan epoch",
+      "pass": true,
+      "detail": ""
+    }
+  ],
+  "verdict": "pass"
+}

@@ -1,0 +1,168 @@
+[
+  {
+    "round": 1,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-11",
+    "implementation_commit": "2c4297d",
+    "fix_commit_under_review": "2c4297d",
+    "verdict": "blocking_open",
+    "findings": [
+      {
+        "id": "B1",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/subagent/runtime.py _last_assistant_output",
+        "evidence": "Output capture returned the FIRST non-empty assistant message; DSH AssistantOutputFold keeps the last (assistant-output.ts:31-45/60-64). Fixed to fold the last non-empty message, falling back to the accumulated text stream only when no message exists.",
+        "fix_commit": "pending-s8",
+        "re_review": "pass_after_round_2"
+      },
+      {
+        "id": "B2",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/subagent/runtime.py _deliver",
+        "evidence": "Cold-resumed activations never set accepted=True, so settlement notices were dropped. Fixed by setting accepted after successful delivery, including restored epochs.",
+        "fix_commit": "pending-s8",
+        "re_review": "pass_after_round_2"
+      },
+      {
+        "id": "B3",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/subagent/runtime.py _watch",
+        "evidence": "Watcher could settle a child that had just claimed a late steer and started a new turn. Fixed with a status==\"running\" re-check under the child lock, which is atomic with respect to _deliver.",
+        "fix_commit": "pending-s8",
+        "re_review": "pass_after_round_2"
+      },
+      {
+        "id": "B4",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/subagent/runtime.py _dispose",
+        "evidence": "cleared_input was set unconditionally on dispose, downgrading completed epochs to aborted. Fixed to set it only when the inbox has pending input.",
+        "fix_commit": "pending-s8",
+        "re_review": "pass_after_round_2"
+      },
+      {
+        "id": "N1",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/subagent/runtime.py _descriptor_of",
+        "evidence": "First descriptor must be authoritative and strict: version mismatch and unknown keys raise NOT_RESUMABLE.",
+        "fix_commit": "pending-s8",
+        "re_review": "pass"
+      },
+      {
+        "id": "N2",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/subagent/runtime.py _restore tool filter",
+        "evidence": "Restored toolFilter must keep an explicit empty allow list; deny is honoured as the allow complement.",
+        "fix_commit": "pending-s8",
+        "re_review": "pass"
+      },
+      {
+        "id": "N3",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/subagent/runtime.py send_message/_settle",
+        "evidence": "send_message racing natural settlement surfaced a session lease error. Fixed with a per-child settling Event and mapping the lease error to ACTIVATION_CLOSING.",
+        "fix_commit": "pending-s8",
+        "re_review": "pass"
+      },
+      {
+        "id": "N4",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/subagent/runtime.py _closing_omission_stands",
+        "evidence": "omitClosingText must not survive later tool calls. Implemented as a settle-time recheck of the last tool/call name.",
+        "fix_commit": "pending-s8",
+        "re_review": "reopened_as_round2_B1"
+      },
+      {
+        "id": "N5",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/subagent/runtime.py _capture",
+        "evidence": "Structured capture must use the last matching tool/result and reopen input when that result errored.",
+        "fix_commit": "pending-s8",
+        "re_review": "pass"
+      },
+      {
+        "id": "N6",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/subagent/runtime.py interrupt",
+        "evidence": "Interrupt must be a no-op for closed as well as closing activations.",
+        "fix_commit": "pending-s8",
+        "re_review": "pass"
+      },
+      {
+        "id": "N7",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/subagent/runtime.py _diagnostic_of",
+        "evidence": "Diagnostic text is derived from the local failure record, not verbatim DSH diagnostic content; documented as a deviation.",
+        "fix_commit": null,
+        "re_review": "documented"
+      },
+      {
+        "id": "N8",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/subagent/runtime.py resolve/notify",
+        "evidence": "Minor drifts: non-members raise AGENT_NAME_NOT_FOUND, nested names appear as full slash paths in notices, restored names come from the catalog path.",
+        "fix_commit": "pending-s8",
+        "re_review": "pass"
+      }
+    ],
+    "round_summary": "4 blocking findings (output fold, restored notices, watcher/steer race, cleared_input downgrade) plus 8 non-blocking; all addressed in S8."
+  },
+  {
+    "round": 2,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-11",
+    "implementation_commit": "2c4297d",
+    "fix_commit_under_review": "worktree-after-s8",
+    "verdict": "blocking_open",
+    "findings": [
+      {
+        "id": "B1",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/subagent/runtime.py send_message/_closing_omission_stands",
+        "evidence": "Round-1 N4 was only half fixed: the omission flag was never cleared and the settle recheck ignored the send target and later claimed input. Verified reproductions: a child sending to a sibling then answering had its answer stripped; a child claiming a parent reply then answering also lost its answer. Fixed by re-deriving the flag on every send (true only for the direct parent target) and by treating a user/message after the last tool/call as claimed input.",
+        "fix_commit": "pending-s8b",
+        "re_review": "pending_round_3"
+      },
+      {
+        "id": "N1",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/subagent/runtime.py send_message settle wait",
+        "evidence": "A 5 s settle-wait timeout fell through to _agents.get and could inject into an epoch whose activation was already closed. Fixed by raising ACTIVATION_CLOSING on timeout.",
+        "fix_commit": "pending-s8b",
+        "re_review": "pending_round_3"
+      },
+      {
+        "id": "N2",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/subagent/runtime.py _settling",
+        "evidence": "Leak is practically impossible: registration and the finally delete are both under the runtime lock, and waiters observe the event after deletion. No change.",
+        "fix_commit": null,
+        "re_review": "documented"
+      },
+      {
+        "id": "N3",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/subagent/runtime.py _capture",
+        "evidence": "The capture reopen happens at settle after act.closed, while DSH reopens at the failed result; in this repo a staged capture cannot receive an error result (pipeline cannot turn success into error), so the branch is defensive only. _tool_call_outcome itself is correct and covered.",
+        "fix_commit": null,
+        "re_review": "documented"
+      },
+      {
+        "id": "N4",
+        "severity": "non-blocking",
+        "file_line": "docs/harness-v1/V1-08a-subagent-runtime.md §8; tests",
+        "evidence": "Doc overstated omitClosingText coverage; descriptor NOT_RESUMABLE, AGENT_NAME_NOT_FOUND and the deny filter lacked tests. Added the four cases to test_harness_v1_08a_review_fixes.py and listed the file in §8.",
+        "fix_commit": "pending-s8b",
+        "re_review": "pending_round_3"
+      },
+      {
+        "id": "N5",
+        "severity": "non-blocking",
+        "file_line": "git worktree",
+        "evidence": "S8 fixes and demo artifacts were uncommitted; committed with the phase after the review converged.",
+        "fix_commit": "pending-s8b",
+        "re_review": "pending_round_3"
+      }
+    ],
+    "round_summary": "B1-B4 verified fixed with probes; one remaining blocker in closing-text omission; three non-blocking notes; fixes applied and mutation-checked."
+  }
+]

@@ -43,40 +43,40 @@
 
 | path | line | 片段/说明 |
 |---|---|---|
-| packages/subagent/subagent/src/types.ts | 16-22 | `SubagentCapacity{running,limit}`；running 可超 limit |
-| packages/subagent/subagent/src/types.ts | 40-53 | spec：label/name 规则/childId/signal/delivery |
-| packages/subagent/subagent/src/types.ts | 56-74 | activation 收据：childId/name/messageId/result/dispose |
-| packages/subagent/subagent/src/types.ts | 103-132 | `subagent/start|end` 载荷：runId/provider/parentSessionId/id/local(+stopReason/lastAssistantMessage) |
-| packages/subagent/subagent/src/types.ts | 269-291 | `SubagentResult{output,structured?,stopReason,diagnostic?}` |
-| packages/subagent/subagent/src/activation.ts | 24-40 | `reserve()` 满则抛 `ACTIVATION_LIMIT_REACHED`，release 幂等 |
-| packages/subagent/subagent/src/activation.ts | 47-77 | ActivationBase：runId/root/ancestors/path/delivery/result/accepted/closing |
-| packages/subagent/subagent/src/activation.ts | 209-223 | `captureLocalResult`：empty/失败/结构化降级规则 |
-| packages/subagent/subagent/src/manager.ts | 388-400 | per-child lock、重复 child id → `DUPLICATE_CHILD` |
-| packages/subagent/subagent/src/manager.ts | 424-438 | 初始 prompt 投递成功后 `establishCatalogChild` |
-| packages/subagent/subagent/src/manager.ts | 894-900 | materialize 唯一 reserve 位置 |
-| packages/subagent/subagent/src/manager.ts | 1047-1064 | agents.create/resume 传 seed、parentSource、inheritedEventCount |
-| packages/subagent/subagent/src/manager.ts | 1253-1270 | dispose：local 先 cancel(parent)、whenIdle、flush，再 capture |
-| packages/subagent/subagent/src/manager.ts | 1305-1319 | 结算可见顺序 |
-| packages/subagent/subagent/src/manager.ts | 1324-1339 | notifySettlement：accepted/parent-delivery/live/teardown/inject/queue/steer |
-| packages/subagent/subagent/src/manager.ts | 1388-1392 | send_message 对冷 child 先 restoreTarget |
-| packages/subagent/subagent/src/manager.ts | 1431-1449 | restore 必须 fold 到 continuable descriptor |
-| packages/subagent/subagent/src/manager.ts | 220-254 | interrupt：ancestor authority、exact live caller、同 root、in ancestors、keepInbox |
-| packages/subagent/subagent/src/manager.ts | 588-604 | sendMessage：steer 投递；直发父时 omitClosingText |
-| packages/subagent/subagent/src/manager.ts | 824-837 | deliver：closing/结构化关闭时拒收 |
-| packages/subagent/subagent/src/lifecycle.ts | 80-106 | epochStopReason 映射；未知变体按 error |
-| packages/subagent/subagent/src/names.ts | 12-25, 82-101 | `lead` 保留、名字正则、`agent-N` 自动命名 |
-| packages/subagent/subagent/src/catalog.ts | 149-163 | 父 session `subagent/catalog` version 3 |
-| packages/subagent/subagent/src/descriptor.ts | 50-90 | `subagent/descriptor` version 3 字段集 |
-| packages/subagent/subagent/src/depth.ts | 29-37 | header 深度是单调下限 |
-| packages/subagent/subagent/src/child-agent.ts | 49-58 | `resolveChildDepth` → `SubagentDepthError` |
-| packages/subagent/subagent/src/continuation-messages.ts | 60-96 | agent-message source、结果投递指引 |
-| packages/subagent/subagent/src/continuation-messages.ts | 106-162 | 结算通知措辞与 subagent-settled source |
-| packages/subagent/subagent/src/assistant-output.ts | 60-64 | 最后非空 assistant / 累积流 / [] |
-| packages/subagent/subagent/src/structured.ts | 19-110 | 工具名/指令/两阶段提交/input 关闭 |
-| packages/subagent/tool-subagent/src/index.ts | 227-234, 350-358 | 委派工具立即返回 name；delivery parent |
-| packages/subagent/tool-subagent-control/src/index.ts | 75-84, 148-159 | send_message / interrupt_agent 薄封装 |
-| packages/subagent/tool-subagent-control/src/list-agents.ts | 22-37, 91-108 | status running/inactive；project 过滤非 continuable |
-| packages/subagent/tool-subagent-control/src/wait-agent.ts | 50-56, 90-99 | 未见过 next-step 输入唤醒；10s-1h 默认 30s |
+| `packages/subagent/subagent/src/types.ts` | 16-22 | `SubagentCapacity{running,limit}`；running 可超 limit |
+| `packages/subagent/subagent/src/types.ts` | 40-53 | spec：label/name 规则/childId/signal/delivery |
+| `packages/subagent/subagent/src/types.ts` | 56-74 | activation 收据：childId/name/messageId/result/dispose |
+| `packages/subagent/subagent/src/types.ts` | 103-132 | `subagent/start|end` 载荷：runId/provider/parentSessionId/id/local(+stopReason/lastAssistantMessage) |
+| `packages/subagent/subagent/src/types.ts` | 269-291 | `SubagentResult{output,structured?,stopReason,diagnostic?}` |
+| `packages/subagent/subagent/src/activation.ts` | 24-40 | `reserve()` 满则抛 `ACTIVATION_LIMIT_REACHED`，release 幂等 |
+| `packages/subagent/subagent/src/activation.ts` | 47-77 | ActivationBase：runId/root/ancestors/path/delivery/result/accepted/closing |
+| `packages/subagent/subagent/src/activation.ts` | 209-223 | `captureLocalResult`：empty/失败/结构化降级规则 |
+| `packages/subagent/subagent/src/manager.ts` | 388-400 | per-child lock、重复 child id → `DUPLICATE_CHILD` |
+| `packages/subagent/subagent/src/manager.ts` | 424-438 | 初始 prompt 投递成功后 `establishCatalogChild` |
+| `packages/subagent/subagent/src/manager.ts` | 894-900 | materialize 唯一 reserve 位置 |
+| `packages/subagent/subagent/src/manager.ts` | 1047-1064 | agents.create/resume 传 seed、parentSource、inheritedEventCount |
+| `packages/subagent/subagent/src/manager.ts` | 1253-1270 | dispose：local 先 cancel(parent)、whenIdle、flush，再 capture |
+| `packages/subagent/subagent/src/manager.ts` | 1305-1319 | 结算可见顺序 |
+| `packages/subagent/subagent/src/manager.ts` | 1324-1339 | notifySettlement：accepted/parent-delivery/live/teardown/inject/queue/steer |
+| `packages/subagent/subagent/src/manager.ts` | 1388-1392 | send_message 对冷 child 先 restoreTarget |
+| `packages/subagent/subagent/src/manager.ts` | 1431-1449 | restore 必须 fold 到 continuable descriptor |
+| `packages/subagent/subagent/src/manager.ts` | 220-254 | interrupt：ancestor authority、exact live caller、同 root、in ancestors、keepInbox |
+| `packages/subagent/subagent/src/manager.ts` | 588-604 | sendMessage：steer 投递；直发父时 omitClosingText |
+| `packages/subagent/subagent/src/manager.ts` | 824-837 | deliver：closing/结构化关闭时拒收 |
+| `packages/subagent/subagent/src/lifecycle.ts` | 80-106 | epochStopReason 映射；未知变体按 error |
+| `packages/subagent/subagent/src/names.ts` | 12-25, 82-101 | `lead` 保留、名字正则、`agent-N` 自动命名 |
+| `packages/subagent/subagent/src/catalog.ts` | 149-163 | 父 session `subagent/catalog` version 3 |
+| `packages/subagent/subagent/src/descriptor.ts` | 50-90 | `subagent/descriptor` version 3 字段集 |
+| `packages/subagent/subagent/src/depth.ts` | 29-37 | header 深度是单调下限 |
+| `packages/subagent/subagent/src/child-agent.ts` | 49-58 | `resolveChildDepth` → `SubagentDepthError` |
+| `packages/subagent/subagent/src/continuation-messages.ts` | 60-96 | agent-message source、结果投递指引 |
+| `packages/subagent/subagent/src/continuation-messages.ts` | 106-162 | 结算通知措辞与 subagent-settled source |
+| `packages/subagent/subagent/src/assistant-output.ts` | 60-64 | 最后非空 assistant / 累积流 / [] |
+| `packages/subagent/subagent/src/structured.ts` | 19-110 | 工具名/指令/两阶段提交/input 关闭 |
+| `packages/subagent/tool-subagent/src/index.ts` | 227-234, 350-358 | 委派工具立即返回 name；delivery parent |
+| `packages/subagent/tool-subagent-control/src/index.ts` | 75-84, 148-159 | send_message / interrupt_agent 薄封装 |
+| `packages/subagent/tool-subagent-control/src/list-agents.ts` | 22-37, 91-108 | status running/inactive；project 过滤非 continuable |
+| `packages/subagent/tool-subagent-control/src/wait-agent.ts` | 50-56, 90-99 | 未见过 next-step 输入唤醒；10s-1h 默认 30s |
 
 > 复核方式：逐条 `sed -n` 打开 pin 源码比对；本轮复核范围内 **0 行号漂移**。wiki 未覆盖的取舍（外部后端、维护恢复、UI）登记为差异或非目标。
 
@@ -145,12 +145,12 @@ settle ──> remove resident ──> release slot ──> notify parent ──
 - 通知（仅 accepted && delivery=parent && 父 live && 同 root）：
   - 父 teardown → `parent.inject`；
   - 父 running → `parent.steer`；父 idle → `parent.followup`；
-  - 消息 `source={kind:"subagent-settled",form:"notice",summary,stopReason,senderSessionId}`；正文 = 摘要行 + 关闭文本（仅 text block，空则"no closing message"）+ structured/diagnostic；子最后动作是直发父消息时省略关闭文本（`omitClosingText`）。
+  - 消息 `source={kind:"subagent-settled",form:"notice",summary,stopReason,senderSessionId}`；正文 = 摘要行 + 关闭文本（仅 text block，空则"no closing message"）+ structured/diagnostic；省略关闭文本仅当本纪元最后一次工具调用是直发父的 `send_message` 且其后无新输入被 claim（`user/message` 出现在该调用之后即视为已 claim；对齐 manager.ts:1107-1115）。
 - 委派初始 prompt 在 parent delivery 下追加"结果自动送达"指引（continuation-messages.ts:83-96 同义）。
 
 ### 6.5 send / interrupt / list / wait
 
-- `send_message(sender, target, content)`：解析名字 → 非自身 → 同树 → 有 resident 则 steer（closing/structured closed 拒收），无 resident 冷恢复后投递；消息带 `source={kind:"agent-message",form:"relay",senderSessionId}` 前缀 "Agent <name> sent a message:"。子直发父成功时置发送方 activation 的 `omitClosingText`。
+- `send_message(sender, target, content)`：解析名字 → 非自身 → 同树 → 有 resident 则 steer（closing/structured closed 拒收），无 resident 冷恢复后投递；消息带 `source={kind:"agent-message",form:"relay",senderSessionId}` 前缀 "Agent <name> sent a message:"。每次成功 send 重设发送方 activation 的 `omitClosingText = (target 是发送方的直接父)`（发 sibling/其它目标即清除；manager.ts:588-604 同义）。
 - `interrupt(target, authority)`：authority = `{"kind":"user"}` 或 caller 是 exact live ancestor（同 root、在 ancestors、非自身）；closing 直接返回；local child `cancel(keep_inbox=True)`，activation 保留，空闲后自然 settle（aborted）。
 - `list_agents`：递归父 catalog（continuable 才可操作，external 不在本实现）；状态 running/inactive；catalog 损坏输出 diagnostic 行并停止该分支。
 - `wait_agent`：等待父 inbox next-step 出现"该 rootCallId 未见过"的新输入；不消费；10_000–3_600_000ms，默认 30_000；取消感知。
@@ -197,6 +197,7 @@ settle ──> remove resident ──> release slot ──> notify parent ──
 - `tests/test_harness_v1_08a_recovery.py`：孤儿标记、恢复后新 runId、fork seed 与 inherited 边界。
 - `tests/test_harness_v1_08a_projection.py`：两个投影 fold，默认注册表不变。
 - `tests/test_harness_v1_08a_conformance.py`：C09 全场景。
+- `tests/test_harness_v1_08a_review_fixes.py`：S7/S8 回归——最后非空消息输出、运行中 steer 存活、dispose completed、恢复空 allow list、最后 `tool/result` outcome、结算后 interrupt no-op、sibling send 清除 omitClosing、claim 后保留关闭文本、未知名字 typed、descriptor 严格 fold。
 - 断言审计：禁止 try/except-pass；每个失败路径断言 code；线程用 `when_idle`/Event 有界等待。
 
 ## 9. Integration seams
@@ -225,4 +226,20 @@ settle ──> remove resident ──> release slot ──> notify parent ──
 
 ## 13. 审查记录
 
-（S7/S8 后回填；review-ledger 见 `V1-08a-review-ledger.json`）
+- **Round 1（S7，commit `2c4297d`）**：`blocking_open`。阻塞 4 项——输出折叠取首条 assistant 消息（应取最后非空）、冷恢复纪元不置 `accepted` 导致通知丢失、watcher 与晚到 steer claim 竞争、dispose 无条件置 `cleared_input` 把 completed 降级为 aborted。非阻塞 N1–N8：descriptor 严格 fold、恢复 toolFilter（空 allow/deny）、send 与结算竞争的 lease 错误、omitClosing 残留、structured 取最后 result、interrupt closed、diagnostic 内容、名字路径。全部修复并补 `tests/test_harness_v1_08a_review_fixes.py`。
+- **Round 2（S8 复审，工作区）**：`blocking_open`。round-1 N4 仅修一半：`omitClosingText` 只置不清、结算复核未检查发送目标与后续输入 claim（子发 sibling 后回答、或收到父回复后回答，关闭文本会被错误省略并附带虚假"已发送"说明）。修复：每次成功 send 按目标重设标志（仅直接父为真）；`user/message` 出现在最后一次 `tool/call` 之后即视为已 claim（`runtime-context` 除外）。非阻塞：settle 等待超时改为 typed `ACTIVATION_CLOSING`（含 retry 文案，`SETTLE_WAIT_SECONDS` 可测）；补 descriptor/未知名字/超时测试；两个新测试改为显式 `child_id` 预注册脚本以消除驱动线程竞态。
+- **Round 3（复审，工作区）**：`zero_blocking`。逐条对照 DSH `manager.ts:1107-1115/588-604` 验证修复等价；08a 32 项测试 ×4 与全量 837 passed 稳定；两个关闭文本测试经变异验证分别钉住各自修复；`ruff check` 通过。残留非阻塞：hook-reject/cancel 窗口不产生 `user/message`（aborted 子关闭文本被省略，仅 cosmetic）、`_settling` 泄漏不可达、capture 重开为防御分支、5s 超时误报可重试。
+- **结论**：三轮回审查收敛为 `zero_blocking`；明细见 `V1-08a-review-ledger.json`。
+
+## 14. S6 自审（2026-12-11）
+
+按 DSH 源码逐项检查：
+
+- **序列化形状**：catalog/descriptor 为 version 3；`subagent/start|end` 只含 runInfo(+stopReason/lastAssistantMessage/diagnostic)，与 types.ts:103-132 对齐；descriptor 未知字段拒绝（对齐 descriptor.ts `assertKnownKeys`）；settlement/agent 消息 source 与 continuation-messages.ts:16-37/148-162 同类。
+- **生命周期**：name 预留先于任何 await；per-child RLock 保护 deliver/settle；settle 单赢家（`act.closed`），resident 删除在锁内先于槽释放；顺序为 resident→slot→handle dispose→notify→`subagent/end`→close→resolve；`dispose()` 幂等，只关闭本纪元。
+- **边界**：start 失败回滚 slot+name，若已发布 start 则补 `subagent/end{error}`；重复 child id 检查 resident+persistence；restore 走 open(write)（session 层先补 open-turn closers）→descriptor 校验→lineage→新 runId；recover 对未配对 start 追加 aborted/orphaned，幂等。
+- **错误路径**：depth/capacity/duplicate/name/authority 均 typed；tool 层把 `SubagentError.code` 转成 `ToolRuntimeError.code`；子错误只进自身 turn/end 与通知，不改父 turn/end。
+- **锁序**：统一为 act.lock → runtime.lock → session.lock；`wait_for_input` 用独立 Condition，避免与 session 锁反转。
+- **已知偏差**（已登记 D-32/D-33/D-34）：structured 工具不自动 conclude turn（无 per-agent post_execute seam；input 在捕获时关闭）；无 maintenance epoch/外部后端；裸名只解析 root 的直接子代。
+- **测试断言审计**：008a 测试无 `try/except: pass`、无空断言；线程等待均有 5-8s 上限；唯一 skip 为 live-LLM 门控（全仓 4 skipped）。
+
