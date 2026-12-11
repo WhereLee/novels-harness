@@ -1,0 +1,164 @@
+[
+  {
+    "wiki_page": "11-api-client.md",
+    "claim": "客户端投影 store 对 sequenced 行执行 higher-seq-wins，重放/迟到帧不得覆盖新值",
+    "wiki_evidence": "packages/api/session-controller/src/client/sessions/projection-store.ts:159-166",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "11-api-client.md",
+    "claim": "history tail baseline 的 seed 会清 cached 行、按 seq 写入并丢弃 cut 处缺失的 key",
+    "wiki_evidence": "packages/api/session-controller/src/client/sessions/projection-store.ts:194-212",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "11-api-client.md",
+    "claim": "RemoteStream 以 generation 为单位重开，只有 accept 后的代次数据有效，carrier 失败后重试",
+    "wiki_evidence": "packages/api/gateway/src/client/remote-stream.ts:112-147",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "03-session.md",
+    "claim": "客户端提交先注册本地 echo（beginSubmission），accepted 后再由 durable 事件/投影退休",
+    "wiki_evidence": "packages/api/session-controller/src/client/sessions/session.ts:244-268",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "03-session.md",
+    "claim": "observeSubmissionEvent 以请求 id 同时观察 durable 事件与投影 inbox，避免重复气泡",
+    "wiki_evidence": "packages/api/session-controller/src/client/sessions/session.ts:905-956",
+    "source_verified": true,
+    "drift": "本项目 durable 身份为 user/message 顶层 message.id（D-20），不是 DSH 的 source.rpcId；前端提交体字段名为 clientMessageId。",
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "C08",
+    "claim": "V1-07 的 conformance seed 要求 stream transport、generation 重置、accept 前保留 baseline、client_message_id 对账、assistant revision、多标签 seq 同步",
+    "wiki_evidence": "docs/harness-v1/CONFORMANCE-SEEDS.md:18",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "V1-07-frontend-runtime.md",
+    "claim": "V1-06 mux 对每个 committed seq 各发一个 item，空 patches 也发，保证流上 seq 连续",
+    "wiki_evidence": "src/bookfriend/harness/api/mux.py:180-215",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "V1-07-frontend-runtime.md",
+    "claim": "会话注销时残留 stream 以 end(session-ended) 结束",
+    "wiki_evidence": "src/bookfriend/harness/api/mux.py:217-227",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "V1-07-frontend-runtime.md",
+    "claim": "unary repair page 返回带 streamId/generation/repair:true 的 item，且按 keys 给出完整当前值",
+    "wiki_evidence": "src/bookfriend/harness/api/fastapi.py:59-102",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "V1-07-frontend-runtime.md",
+    "claim": "WebSocket 适配器通过 service.subscribe + outbox 推送 item，不依赖入站 frame",
+    "wiki_evidence": "src/bookfriend/harness/api/fastapi.py:104-166",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "V1-07-frontend-runtime.md",
+    "claim": "transcript 投影只收录 append-origin surface 事件，并透出 callView/resultView",
+    "wiki_evidence": "src/bookfriend/harness/projection/definitions.py:82-113",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "V1-07-frontend-runtime.md",
+    "claim": "activeTurn 在 turn/end 时清空，assistant/attempt 与 assistant/message 更新临时文本",
+    "wiki_evidence": "src/bookfriend/harness/projection/definitions.py:47-79",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "V1-07-frontend-runtime.md",
+    "claim": "基线只在 accept 后替换旧行；baseline 落后 cursor 被拒绝；item 只在 live 状态应用；repair 仅在 repairing 状态且覆盖全部 key",
+    "wiki_evidence": "web-next/src/harness/store.ts:110-210",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "V1-07-frontend-runtime.md",
+    "claim": "transport 以 socket 身份守卫、repair epoch、accept 定时器清理与 generation 比较处理重连/缺口竞争",
+    "wiki_evidence": "web-next/src/harness/transport.ts:90-258",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "V1-07-frontend-runtime.md",
+    "claim": "conversation 由 transcript + pending 组成，assistantDraft 与最后一条 durable assistant 同文本时去重，渲染窗口上限 200",
+    "wiki_evidence": "web-next/src/harness/views.ts:60-121",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "V1-07-frontend-runtime.md",
+    "claim": "页面以 data-status/generation/seq 暴露可判据状态，并在 DEV 下提供 dropNext/close/delayAccept 钩子",
+    "wiki_evidence": "web-next/src/features/harness/HarnessChatPage.tsx:31-90",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "V1-07-frontend-runtime.md",
+    "claim": "demo 提交把 clientMessageId 写入 durable user 消息 id，并以 toy turn 产生 attempt/message/turn-end 推送",
+    "wiki_evidence": "scripts/v1_07_demo.py:63-183",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "V1-07-frontend-runtime.md",
+    "claim": "DELETE-LIST 的 V1-07 前端删除项在 V1-07 不物理删除，延期至 V1-10b（D-30）",
+    "wiki_evidence": "docs/harness-v1/DECISIONS.md:43",
+    "source_verified": true,
+    "drift": "清单写 web-next/src/lib/api.ts，实际路径为 web-next/src/api.ts。",
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  }
+]

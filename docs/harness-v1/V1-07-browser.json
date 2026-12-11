@@ -1,0 +1,90 @@
+{
+  "stage": "V1-07",
+  "kind": "frontend-runtime-wiring-proof",
+  "date": "2026-12-11",
+  "browser": "Qoder in-app browser (Chromium)",
+  "servers": {
+    "frontend": "vite dev server http://localhost:5174 (web-next, DEV debug hooks)",
+    "backend": "uvicorn http://127.0.0.1:8000, scripts/v1_07_demo.py (harness create_app + demo submit/cancel)"
+  },
+  "session": "browser-07",
+  "trace": {
+    "path": "docs/harness-v1/V1-07-browser-trace.jsonl",
+    "frames": 68,
+    "directions": {"in": 8, "out": 60},
+    "client_frames": {"open": 4, "accept": 4},
+    "server_frames": {"open": 4, "item": 54, "end": 2},
+    "generations": [2, 3, 4, 6],
+    "item_seq_range": [5, 31],
+    "unique_item_seqs": 27,
+    "end_reasons": ["carrier-lost", "carrier-lost"]
+  },
+  "network": {
+    "submit_posts": {
+      "method": "POST",
+      "url": "/api/harness/sessions/browser-07/messages",
+      "status": 200,
+      "count": 3
+    },
+    "repair_page": {
+      "method": "GET",
+      "url": "/api/harness/sessions/browser-07/pages?streamId=st1&generation=3&afterSeq=13&keys=transcript%2CsessionList%2CactiveTurn%2ClatestTurn%2CpendingAsk",
+      "status": 200
+    }
+  },
+  "observations": [
+    {
+      "step": "two tabs baseline",
+      "tab_a": {"generation": 3, "seq": 4, "status": "live", "messages": 2, "ids": ["seq:1", "seq:2"]},
+      "tab_b": {"generation": 2, "seq": 4, "status": "live", "messages": 2, "ids": ["seq:1", "seq:2"]},
+      "note": "separate connections; generations are service-global, both tabs read the same baseline seq"
+    },
+    {
+      "step": "submit from tab A with optimistic echo",
+      "pending_seen": ["两标签同步：解释能量流动"],
+      "pending_after": 0,
+      "tab_a": {"seq": 13, "messages": 4, "ids": ["seq:1", "seq:2", "seq:6", "seq:10"]},
+      "tab_b": {"seq": 13, "messages": 4, "ids": ["seq:1", "seq:2", "seq:6", "seq:10"]},
+      "note": "MutationObserver recorded the pending bubble once; the durable user/message retired it; tab B converged without refresh"
+    },
+    {
+      "step": "dropped frame + unary page repair",
+      "tab_a": {"status_log": ["repairing", "live"], "repairs": 1, "seq": 22, "messages": 6},
+      "tab_b": {"seq": 22, "messages": 6, "ids": ["seq:1", "seq:2", "seq:6", "seq:10", "seq:15", "seq:19"]},
+      "note": "one item dropped via __harnessDebug.dropNext; the gap was repaired by GET /pages (afterSeq=13, generation=3, all five keys); no message loss"
+    },
+    {
+      "step": "reconnect with delayed accept",
+      "before": {"generation": 3, "seq": 22, "messages": 6},
+      "after": {"generation": 4, "seq": 22, "messages": 6, "status": "live"},
+      "status_samples": ["reconnecting", "awaiting_accept", "live"],
+      "min_message_count_during_reconnect": 6,
+      "note": "old baseline stayed visible for the whole reconnect; the new generation was accepted into the same state"
+    },
+    {
+      "step": "post-reconnect push",
+      "tab_a": {"seq": 31, "generation": 4, "messages": 8, "repairs": 1},
+      "tab_b": {"seq": 31, "generation": 2, "messages": 8},
+      "ids": ["seq:1", "seq:2", "seq:6", "seq:10", "seq:15", "seq:19", "seq:24", "seq:28"]
+    },
+    {
+      "step": "reload tab B",
+      "tab_b": {"generation": 6, "seq": 31, "messages": 8, "status": "live"},
+      "tab_a": {"generation": 4, "seq": 31, "messages": 8},
+      "ids": ["seq:1", "seq:2", "seq:6", "seq:10", "seq:15", "seq:19", "seq:24", "seq:28"],
+      "note": "reload rebuilt the same transcript from projections; no duplicates and no cursor regression"
+    }
+  ],
+  "console": {"errors": 0, "warnings": 1, "warning_detail": "StrictMode first WebSocket closed before it was established (expected dev double-mount)"},
+  "snapshots": [
+    "docs/harness-v1/V1-07-browser-snapshot.txt",
+    "docs/harness-v1/V1-07-browser-tab-a.txt"
+  ],
+  "contract": {
+    "fixture": "docs/harness-v1/V1-06-contract.json",
+    "vitest": "7 files / 59 tests passed (V1-07 harness C08: 53)",
+    "build": "tsc --noEmit && vite build passed",
+    "lint": "eslint . passed"
+  },
+  "verdict": "pass"
+}

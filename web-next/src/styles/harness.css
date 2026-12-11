@@ -1,0 +1,212 @@
+.harness-page {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.harness-topbar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-6);
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--surface);
+}
+
+.harness-kicker {
+  margin: 0 0 var(--space-1);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.harness-title {
+  margin: 0;
+  font-family: var(--font-reading);
+  font-size: var(--text-lg);
+}
+
+.harness-connection {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-1);
+}
+
+.harness-chip {
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  background: var(--paper-deep);
+  color: var(--ink-soft);
+}
+
+.harness-chip-live {
+  background: #e2efe2;
+  color: #24572b;
+}
+
+.harness-chip-repairing,
+.harness-chip-awaiting_accept {
+  background: #f6ecd2;
+  color: #74540c;
+}
+
+.harness-chip-error {
+  background: var(--accent-soft);
+  color: #7c2a1b;
+}
+
+.harness-meta {
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.harness-chat {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  width: min(var(--composer-width), 100%);
+  margin: 0 auto;
+  padding: var(--space-5) var(--space-4) var(--space-6);
+}
+
+.harness-list {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.harness-hidden {
+  align-self: center;
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.harness-message {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-soft);
+  max-width: 88%;
+}
+
+.harness-message.harness-user {
+  align-self: flex-end;
+  background: var(--accent-soft);
+}
+
+.harness-message.harness-assistant {
+  align-self: flex-start;
+}
+
+.harness-message.harness-tool {
+  align-self: flex-start;
+  background: var(--paper-deep);
+  font-size: var(--text-sm);
+}
+
+.harness-role {
+  display: flex;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.harness-pending {
+  opacity: 0.72;
+}
+
+.harness-pending-tag {
+  color: var(--accent);
+}
+
+.harness-text {
+  font-family: var(--font-reading);
+  font-size: var(--text-base);
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.harness-draft-status {
+  margin-top: var(--space-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.harness-ask {
+  align-self: stretch;
+  padding: var(--space-4);
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  font-family: var(--font-ui);
+}
+
+.harness-ask-label {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--accent);
+}
+
+.harness-ask-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.harness-banner {
+  margin-top: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  color: #7c2a1b;
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+}
+
+.harness-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-soft);
+}
+
+.harness-composer textarea {
+  flex: 1;
+  resize: none;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-base);
+  line-height: 1.5;
+}
+
+.harness-footer {
+  margin-top: var(--space-3);
+  text-align: center;
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  color: var(--faint);
+}

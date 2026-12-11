@@ -11,6 +11,11 @@ const BookPage = lazy(() =>
     default: module.BookPage,
   })),
 );
+const HarnessChatPage = lazy(() =>
+  import("./features/harness/HarnessChatPage").then((module) => ({
+    default: module.HarnessChatPage,
+  })),
+);
 
 function LoadingPage() {
   return (
@@ -44,6 +49,7 @@ export function App() {
           path="/books/:bookId/sessions/:sessionId"
           element={<BookPage />}
         />
+        <Route path="/harness/:sessionId" element={<HarnessChatPage />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
     </Suspense>

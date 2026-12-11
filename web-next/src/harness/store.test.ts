@@ -1,0 +1,265 @@
+import { describe, expect, it } from "vitest";
+import { ProtocolViolation } from "./contract";
+import { ProjectionStore } from "./store";
+import { assistantEntry, makeItem, makeSnapshot, userEntry } from "./testing";
+
+function liveStore(options: { activeText?: string | null; ask?: { question: string; options?: string[] } | null } = {}) {
+  const store = new ProjectionStore("s1");
+  store.proposeBaseline(
+    makeSnapshot({
+      seq: 4,
+      messages: [userEntry(1, "hello", "u1"), assistantEntry(2, "hi")],
+      activeText: options.activeText ?? null,
+      ask: options.ask ?? null,
+    }),
+  );
+  store.acceptBaseline();
+  return store;
+}
+
+describe("ProjectionStore baseline", () => {
+  it("keeps old rows until the new baseline is accepted", () => {
+    const store = liveStore();
+    store.proposeBaseline(
+      makeSnapshot({ seq: 6, messages: [assistantEntry(6, "new")] }),
+    );
+    expect(store.getState().status).toBe("awaiting_accept");
+    const before = store.getState().rows.transcript?.value as {
+      messages: unknown[];
+    };
+    expect(before.messages).toHaveLength(2);
+
+    store.acceptBaseline();
+    expect(store.getState().status).toBe("live");
+    expect(store.getState().cursor).toBe(6);
+    const after = store.getState().rows.transcript?.value as {
+      messages: unknown[];
+    };
+    expect(after.messages).toHaveLength(1);
+  });
+
+  it("rejects an accept that does not match the baseline", () => {
+    const store = new ProjectionStore("s1");
+    store.proposeBaseline(makeSnapshot({ seq: 4 }));
+    expect(() => store.acceptBaseline(1, 5)).toThrow(ProtocolViolation);
+    expect(store.acceptBaseline(1, 4)).toBeUndefined();
+  });
+
+  it("rejects a baseline that is behind the cursor", () => {
+    const store = liveStore();
+    store.applyItem(
+      makeItem(5, [
+        {
+          key: "transcript",
+          value: { messages: [userEntry(1, "hello", "u1"), assistantEntry(2, "hi"), assistantEntry(5, "newer")] },
+          stateVersion: 2,
+          viewSchema: "transcript.v2",
+        },
+      ]),
+    );
+    store.proposeBaseline(
+      makeSnapshot({ seq: 4, messages: [assistantEntry(3, "older")] }),
+    );
+    expect(() => store.acceptBaseline()).toThrow(/behind the cursor/);
+    expect(store.getState().cursor).toBe(5);
+    const transcript = store.getState().rows.transcript?.value as {
+      messages: unknown[];
+    };
+    expect(transcript.messages).toHaveLength(3);
+  });
+});
+
+describe("ProjectionStore items", () => {
+  it("applies contiguous seqs atomically and ignores replays", () => {
+    const store = liveStore();
+    const updates: number[] = [];
+    store.subscribe(() => updates.push(store.getState().cursor));
+    const patches = [
+      {
+        key: "transcript",
+        value: { messages: [userEntry(1, "hello", "u1"), assistantEntry(2, "hi"), userEntry(5, "again")] },
+        stateVersion: 2,
+        viewSchema: "transcript.v2",
+      },
+      {
+        key: "sessionList",
+        value: {
+          id: "s1",
+          title: "T",
+          user_message_count: 2,
+          assistant_message_count: 1,
+          tool_result_count: 0,
+          message_count: 3,
+          active_turn: 0,
+          status: "idle",
+          updated_at: 5,
+        },
+      },
+    ];
+    expect(store.applyItem(makeItem(5, patches))).toBe("applied");
+    expect(updates).toEqual([5]);
+    expect(store.applyItem(makeItem(5, patches))).toBe("ignored");
+    expect(store.applyItem(makeItem(4, patches))).toBe("ignored");
+    expect(store.getState().cursor).toBe(5);
+  });
+
+  it("reports a gap without applying anything", () => {
+    const store = liveStore();
+    const result = store.applyItem(
+      makeItem(6, [
+        { key: "transcript", value: { messages: [] }, stateVersion: 2 },
+      ]),
+    );
+    expect(result).toBe("gap");
+    expect(store.getState().cursor).toBe(4);
+    const transcript = store.getState().rows.transcript?.value as {
+      messages: unknown[];
+    };
+    expect(transcript.messages).toHaveLength(2);
+  });
+
+  it("ignores items while the carrier is reconnecting", () => {
+    const store = liveStore();
+    store.markReconnecting();
+    expect(store.applyItem(makeItem(5, []))).toBe("ignored");
+    expect(store.getState().cursor).toBe(4);
+  });
+
+  it("rejects a baseline after a terminal state", () => {
+    const store = liveStore();
+    store.fail("boom");
+    expect(() =>
+      store.proposeBaseline(makeSnapshot({ seq: 6 })),
+    ).toThrow(/terminal state/);
+  });
+
+  it("ignores older generations and rejects newer ones", () => {
+    const store = liveStore();
+    expect(
+      store.applyItem(makeItem(5, [], { generation: 0 })),
+    ).toBe("ignored");
+    expect(() =>
+      store.applyItem(makeItem(5, [], { generation: 2 })),
+    ).toThrow(ProtocolViolation);
+  });
+});
+
+describe("ProjectionStore repair", () => {
+  it("requires a repair page that covers every applied key", () => {
+    const store = liveStore();
+    store.markRepairing();
+    expect(() =>
+      store.applyRepair(
+        makeItem(6, [
+          {
+            key: "transcript",
+            value: { messages: [] },
+            stateVersion: 2,
+            viewSchema: "transcript.v2",
+          },
+        ], { repair: true }),
+      ),
+    ).toThrow(/does not cover applied projections/);
+    expect(store.getState().cursor).toBe(4);
+    expect(store.getState().repairs).toBe(0);
+  });
+
+  it("advances the cursor and returns to live on a full page", () => {
+    const store = liveStore();
+    store.markRepairing();
+    store.applyRepair(
+      makeItem(
+        6,
+        [
+          {
+            key: "transcript",
+            value: { messages: [userEntry(1, "hello", "u1"), assistantEntry(2, "hi"), userEntry(6, "repaired")] },
+            stateVersion: 2,
+            viewSchema: "transcript.v2",
+          },
+          {
+            key: "sessionList",
+            value: {
+              id: "s1",
+              title: "T",
+              user_message_count: 2,
+              assistant_message_count: 1,
+              tool_result_count: 0,
+              message_count: 3,
+              active_turn: 0,
+              status: "idle",
+              updated_at: 6,
+            },
+          },
+          { key: "activeTurn", value: null },
+          { key: "latestTurn", value: null },
+          { key: "pendingAsk", value: null },
+        ],
+        { repair: true },
+      ),
+    );
+    const state = store.getState();
+    expect(state.status).toBe("live");
+    expect(state.cursor).toBe(6);
+    expect(state.repairs).toBe(1);
+    expect(
+      (state.rows.transcript?.value as { messages: unknown[] }).messages,
+    ).toHaveLength(3);
+  });
+});
+
+describe("ProjectionStore optimistic submissions", () => {
+  it("retires a pending echo when the durable message arrives", () => {
+    const store = liveStore();
+    store.addPending("c1", "draft");
+    expect(store.getState().pending).toEqual([
+      { clientMessageId: "c1", text: "draft", state: "sending" },
+    ]);
+    store.applyItem(
+      makeItem(5, [
+        {
+          key: "transcript",
+          value: {
+            messages: [
+              userEntry(1, "hello", "u1"),
+              assistantEntry(2, "hi"),
+              userEntry(5, "draft", "c1"),
+            ],
+          },
+          stateVersion: 2,
+          viewSchema: "transcript.v2",
+        },
+      ]),
+    );
+    expect(store.getState().pending).toEqual([]);
+  });
+
+  it("marks a rejected submission without adding a durable message", () => {
+    const store = liveStore();
+    store.addPending("c2", "nope");
+    store.markFailed("c2", "denied");
+    expect(store.getState().pending[0].state).toBe("failed");
+    const transcript = store.getState().rows.transcript?.value as {
+      messages: unknown[];
+    };
+    expect(transcript.messages).toHaveLength(2);
+  });
+
+  it("reconciles pending echoes against a reconnect baseline", () => {
+    const store = liveStore();
+    store.addPending("c3", "was accepted");
+    store.proposeBaseline(
+      makeSnapshot({
+        seq: 8,
+        messages: [
+          userEntry(1, "hello", "u1"),
+          assistantEntry(2, "hi"),
+          userEntry(7, "was accepted", "c3"),
+          assistantEntry(8, "done"),
+        ],
+      }),
+    );
+    store.acceptBaseline();
+    expect(store.getState().pending).toEqual([]);
+  });
+});
