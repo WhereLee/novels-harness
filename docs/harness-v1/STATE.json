@@ -3,7 +3,7 @@
   "plan": "docs/开发404.md",
   "dsh_path": "C:\\Users\\lrs\\Desktop\\btxt\\dsh-src",
   "dsh_commit": "da0d9842537f4ce472691d53ad9467eaa5a0b0a8",
-  "current_v1": "V1-09",
+  "current_v1": "V1-09b",
   "step": "S0",
   "status": "in_progress",
   "scope_rulings": [
@@ -16,10 +16,20 @@
         "V1-08b": "控制面：FastAPI 子代理端点（list/send/interrupt）+ web-next 子代理面板（树、child transcript、发消息、停止、状态）+ 脚本与真实浏览器接线证明"
       },
       "note": "全部原定范围保留，仅拆分为两个连续可审查阶段；同 V1-02a/02b、V1-10a/10b 先例"
+    },
+    {
+      "v1": "V1-09",
+      "date": "2026-12-11",
+      "ruling": "split",
+      "parts": {
+        "V1-09a": "运行时核心：job 提交/状态机/持久化/owner fence/output ring+pump/cancel-kill/通知去重与 wake 预算/工具面/并发限制/重启恢复/副作用前 flush；脚本消费者证明",
+        "V1-09b": "控制面：EXTENSIONS.jobs 落为 jobCatalog 投影 + unary 读端点（list/detail/output）+ /harness jobs 面板 + 真实浏览器证明"
+      },
+      "note": "全部原定范围保留；同 V1-08a/08b、V1-02a/02b 先例"
     }
   ],
   "workflow": "S0 范围裁决 -> S1 取证 -> S2 设计 -> S3 确认 -> S4 实现 -> S5 回归 -> S6 自审 -> S7 独立审查 -> S8 修复复审 -> S9 接线 -> S10 文档同步 -> S11 提交 -> S12 下一阶段；Gate G0-G6 见 docs/开发404.md §5",
-  "last_commit": "c4cdbed",
+  "last_commit": "a1ddada",
   "updated_at": "2026-12-11",
   "user_authorization": {
     "date": "2026-12-11",
@@ -84,7 +94,7 @@
     "V1-09": {
       "module": "not_started",
       "wired": "none",
-      "note": "JobRegistry（旧编号 V1-08）"
+      "note": "JobRegistry 拆分：V1-09a 完成；V1-09b（jobCatalog 投影 + unary 读 + /harness 面板 + 浏览器证明）未开始"
     },
     "V1-10a": {
       "module": "not_started",
@@ -97,6 +107,11 @@
     "V1-11": {
       "module": "not_started",
       "wired": "none"
+    },
+    "V1-09a": {
+      "module": "complete",
+      "wired": "script",
+      "note": "三轮回审查 zero_blocking；905 passed/4 skipped；demo 19 checks；commit a1ddada；控制面/浏览器证明归 V1-09b"
     }
   },
   "artifacts": {
@@ -104,11 +119,11 @@
     "delete_list": "docs/harness-v1/DELETE-LIST.md",
     "conformance_seeds": "docs/harness-v1/CONFORMANCE-SEEDS.md",
     "history": "docs/harness-v1/HISTORY.md",
-    "gate": "docs/harness-v1/V1-08b-gate.json",
-    "wiring": "docs/harness-v1/V1-08b-demo.json",
+    "gate": "docs/harness-v1/V1-09a-gate.json",
+    "wiring": "docs/harness-v1/V1-09a-demo.json",
     "browser": "docs/harness-v1/V1-08b-browser.json",
-    "review_ledger": "docs/harness-v1/V1-08b-review-ledger.json",
-    "evidence": "docs/harness-v1/V1-08b-evidence.json"
+    "review_ledger": "docs/harness-v1/V1-09a-review-ledger.json",
+    "evidence": "docs/harness-v1/V1-09a-evidence.json"
   },
   "blockers": [],
   "prerequisites": [

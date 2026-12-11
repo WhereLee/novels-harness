@@ -131,7 +131,10 @@ running/stopping --teardown--> killed|failed（force-fail 兜底）
 
 ## 11. 审查记录
 
-（S7/S8 后回填；review-ledger 见 `V1-09a-review-ledger.json`）
+三轮回独立子代理审查（ledger 见 `V1-09a-review-ledger.json`）：
+- **Round 1**（blocking_open）：2 项阻塞——通知渲染丢弃 `outputLimitBytes`（DSH 的字节上限从不生效，探针 limit=40 仍发 172 字节）与 first-wins 测试快照早于晚到 producer 结算（变异存活）；8 项非阻塞/nit（teardown 无 stopping 事件、`spec.run` 持锁可被 starter join 死锁、settle-trim/pump-final-drain/released∧awaited 未固定、timeout 有限性、文档漂移等）。
+- **Round 2**（zero_blocking）：F1-F10 全部关闭/登记，round-1 变异矩阵 a-g 全部 CAUGHT；新发现 N1-N4 竞态——预约提前释放（超限）、start 与 dispose_owner 竞争提交、失败提交锁内 cancel、stopping 可排在 settled 之后；全部修复并以新 pin 固定。
+- **Round 3**（zero_blocking）：N1-N6 验证关闭；kill/settle 200 次锤击 0 次序违规、0 重复结算；start-vs-dispose ×25 全部拒绝；R3-F1（N1 测试判别性）与 R3-F2（dispose_all 先快照后置位）修复并变异验证；R3-F3 接受为 nit（force-fail 无 stopping）。
 
 ## 12. S6 自审（2026-12-11）
 
@@ -145,7 +148,15 @@ running/stopping --teardown--> killed|failed（force-fail 兜底）
 
 ## 13. S8 修复
 
-（审查后回填）
+- F1：通知 fitter 改用原始视图（含 `outputLimitBytes`），`public_job` 只用于模型输出快照。
+- F2：first-wins 测试等待 `late_done` 后断言恰好一条 `job/settled`。
+- F3：teardown 在状态锁内发 `stopping`；N4 同锁发布防 settled 先行。
+- F4/N1/N3：`spec.run` 与失败路径 `cancel` 在锁外执行；预约（starting）跨提交保留，容量按活跃+在途计数。
+- N2/R3-F2：`dispose_owner` 退役 owner（WeakSet），提交复核 live；`dispose_all` 先置 `_disposed` 再快照。
+- F5/F6/F7/R3-F1：settle-trim、pump 最终 drain、released∧awaited、预约跨提交/dispose 先置位均有可判别测试（变异 CAUGHT）。
+- F9：`timeout_ms` 要求有限正数。F10/N6：API 文案与 evidence 锚点修正（teardown 660-731、dedupe 346-355/415-432）。
+- F8/N5：claimed/logged notice 的 `_pending` 残留按文档化偏差接受（§12）。
+- R3-F3：force-fail teardown 不发 stopping，接受为 nit（次序不变量仍成立）。
 
 ## 14. Conformance seed（C10a）
 
