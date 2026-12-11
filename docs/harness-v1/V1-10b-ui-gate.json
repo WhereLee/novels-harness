@@ -1,10 +1,10 @@
 {
   "stage": "V1-10b",
   "mode": "in-app-browser",
-  "generatedAt": "2026-12-11T21:38:42.355019+00:00",
+  "generatedAt": "2026-12-11T22:19:38.474377+00:00",
   "provenance": {
-    "commit": "a28527b39044a3192327f517814403bae73fd341",
-    "codeCommit": "a945ff13552a937723824cb156af36cae946cd53",
+    "commit": "85bb3933298fab06af23c390fb8e66ba834b6610",
+    "codeCommit": "dc63ba30a89c28e6d5105edd6c62cda9a11637b3",
     "dirty": false,
     "dirtyCode": false,
     "codePaths": [
@@ -17,14 +17,14 @@
     "command": "RUN_LIVE_LLM=1 python scripts/v1_10b_browser.py --serve --port 8767 + in-app browser agent gate"
   },
   "command": "RUN_LIVE_LLM=1 python scripts/v1_10b_browser.py --serve --port 8767 + in-app browser agent gate",
-  "page": "http://127.0.0.1:8767/books/射雕英雄传-20261207190821/sessions/4a41ebba458f",
+  "page": "http://127.0.0.1:8767/books/射雕英雄传-20261207190821/sessions/1947c533c2a1",
   "status": "passed",
   "checks": {
     "bookOpened": true,
     "submitted": true,
     "streamCompleted": true,
     "answerVisible": true,
-    "citationsVisible": 3,
+    "citationsVisible": 2,
     "reloadRestored": true,
     "secondTabParity": true,
     "stopWorked": true,
@@ -32,14 +32,14 @@
     "journalStoppedExcerpt": true
   },
   "observed": {
-    "answerExcerpt": "洪七公那题：郭靖最敬重的是他一生行侠仗义、所杀二百三十一人全是恶徒而从不杀一个好人的侠义心肠（第39章 是非善恶）。",
-    "journalCount": 9,
+    "answerExcerpt": "张家口的一家大酒店门口，郭靖是先在店门口撞见一个偷馒头的“小叫花子”式少年，那时还不知道她是黄蓉。 原文依据（第07章 比武招亲）：“来到一家大酒店之前，腹中饥",
+    "journalCount": 2,
     "journalLastStatus": "cancelled",
     "journalLastAnswerExcerpt": "（已停止）",
     "sessionRowStatus": "aborted",
-    "answeredCount": 5,
-    "turnCount": 9
+    "answeredCount": 1,
+    "turnCount": 2,
+    "journalCitations": 11
   },
-  "notes": "AX/DOM snapshots plus backend journal/sessionList cross-check; cancelled excerpt now matches the old journal read face (D-84).",
-  "commandNote": "provenance.command from the inline writer was 'python scripts/-'; corrected to the executed gate command"
+  "notes": "AX/DOM checks plus backend journal/sessionList cross-check; turn fingerprints are per-turn (dc63ba3 journal fix)."
 }
