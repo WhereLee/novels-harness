@@ -16,14 +16,21 @@
   {
     "gate": "G2",
     "command": "python -m pytest -q; python -m ruff check src tests scripts; grep empty-assert audit over tests/test_harness_v1_04_*.py",
-    "output_summary": "676 passed, 4 skipped (skips are live-LLM gated); ruff All checks passed; assertion audit found no 'assert True', 'assert False', or bare-truthy asserts, only concrete equality/membership checks",
+    "output_summary": "679 passed, 4 skipped (skips are live-LLM gated); ruff All checks passed; assertion audit found no 'assert True', 'assert False', or bare-truthy asserts, only concrete equality/membership checks",
     "result": "PASS",
     "date": "2026-12-11"
   },
   {
     "gate": "G3",
     "command": "python -m pytest tests/test_harness_v1_04_agent.py tests/test_harness_v1_04_nonfiction_smoke.py tests/test_harness_v1_04_review_fixes.py -q",
-    "output_summary": "30 passed; C05 seed covers turn/step order, steer boundary, cancel, retry pair, approval pair, budget, resume, max-tokens, identity recheck, non-fiction smoke, plus round-1 counterexamples (prefetched barrier abort, concurrent append/steer, replay round-trip, checkpoint failures, duplicate ids, resume anchor, turn-stopping, cancel reporting)",
+    "output_summary": "33 passed; C05 seed covers turn/step order, steer boundary, cancel, retry pair, approval pair, budget, resume, max-tokens, identity recheck, non-fiction smoke, plus counterexamples (prefetched barrier abort, concurrent append/steer, replay round-trip, checkpoint failures, duplicate ids, resume anchor, turn-stopping, cancel reporting, barrier ordering, recovery race, double recovery fault)",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G4",
+    "command": "cat docs/harness-v1/V1-04-review-ledger.json; git log --oneline 250a416^..25396a8",
+    "output_summary": "round1 blocking_open (B1-B3, N1-N6) -> fix 250a416 -> round2 zero_blocking (all verified; R1/R2 non-blocking) -> fix 25396a8 -> round3 zero_blocking (R1/R2 fixed_verified; R3/R4 closed with regression test and refreshed gate counts); reviewer contexts independent",
     "result": "PASS",
     "date": "2026-12-11"
   },

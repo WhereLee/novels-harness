@@ -5,6 +5,7 @@ from .errors import (
     AgentCancelled,
     AgentDisposed,
     AgentError,
+    AgentStepRecoveryError,
 )
 from .inbox import AgentInbox, InboxProjection, InboxState, new_user_message
 from .loop import Agent, AgentHandle, AgentLoop, TurnStoppingHook
@@ -35,6 +36,7 @@ __all__ = [
     "AgentLoop",
     "AgentOptions",
     "AgentStatus",
+    "AgentStepRecoveryError",
     "AssistantStreamAttempt",
     "IdlePhase",
     "InboxProjection",

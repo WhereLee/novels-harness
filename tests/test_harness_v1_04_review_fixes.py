@@ -529,3 +529,51 @@ def test_recovery_append_survives_an_intervening_write() -> None:
     assert reason["kind"] == "error"
     assert reason["error"]["message"] == "tool result log down"
     assert len(errors) == 1
+
+
+def test_double_recovery_failure_keeps_step_error_primary() -> None:
+    from bookfriend.harness.agent import AgentStepRecoveryError
+
+    class DoubleFaultSink(_FlakySink):
+        def __init__(self) -> None:
+            super().__init__()
+            self.failures = 0
+
+        def append(self, events) -> None:
+            for event in events:
+                if event.type == "tool/result" and self.failures < 2:
+                    self.failures += 1
+                    message = (
+                        "step result down"
+                        if self.failures == 1
+                        else "recovery append down"
+                    )
+                    raise RuntimeError(message)
+            super().append(events)
+
+    sink = DoubleFaultSink()
+    session = Session(SessionHeader(id="double-fault", created_at=0), sink=sink)
+    registry = ToolRegistry()
+    registry.register(make_tool("echo"))
+    adapter = ScriptedAdapter([tool_script("c1", "echo", '{"text":"x"}')])
+    errors: list[BaseException] = []
+    agent = make_loop(adapter, registry=registry, error_listener=errors.append).create(
+        session, AgentOptions("p", "m")
+    ).agent
+
+    agent.followup(user_text("hi"))
+    agent.when_idle()
+
+    assert len(errors) == 1
+    error = errors[0]
+    assert isinstance(error, AgentStepRecoveryError)
+    assert "step result down" in str(error)
+    assert "recovery append down" in str(error)
+    assert str(error.__cause__) == "step result down"
+    calls = [event for event in session.events if event.type == "tool/call"]
+    assert [event.data["callId"] for event in calls] == ["c1"]
+    assert not any(event.type == "tool/result" for event in session.events)
+    reason = session.events[-1].data["reason"]
+    assert reason["kind"] == "error"
+    assert "step result down" in reason["error"]["message"]
+    assert "recovery append down" in reason["error"]["message"]

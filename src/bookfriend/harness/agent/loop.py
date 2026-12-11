@@ -49,7 +49,12 @@ from ..tools import (
     ToolResult,
     execute_tool_batch,
 )
-from .errors import AgentCancelled, AgentDisposed, AgentError
+from .errors import (
+    AgentCancelled,
+    AgentDisposed,
+    AgentError,
+    AgentStepRecoveryError,
+)
 from .inbox import AgentInbox
 from .messages import request_messages
 from .prompt import PromptAssembler, PromptAssembly, StaticSystemPrompt
@@ -327,17 +332,22 @@ class Agent:
                     )
                     if turn_ends is None or turn_ends.get("kind") != "max-tokens":
                         turn_ends = step_end
-                except BaseException:
-                    recovery = ToolCallRecovery()
-                    for event in self.session.events[recovery_start:]:
-                        recovery.observe(event)
-                    for closer in recovery.results():
-                        self.session.append(
-                            "tool/result",
-                            closer.data,
-                            source_event_seqs=closer.source_event_seqs,
-                            time=closer.time,
-                        )
+                except BaseException as step_error:
+                    try:
+                        recovery = ToolCallRecovery()
+                        for event in self.session.events[recovery_start:]:
+                            recovery.observe(event)
+                        for closer in recovery.results():
+                            self.session.append(
+                                "tool/result",
+                                closer.data,
+                                source_event_seqs=closer.source_event_seqs,
+                                time=closer.time,
+                            )
+                    except Exception as recovery_error:
+                        raise AgentStepRecoveryError(
+                            step_error, recovery_error
+                        ) from step_error
                     raise
                 finally:
                     self.session.append("step/end", {"turn": turn, "step": step})
