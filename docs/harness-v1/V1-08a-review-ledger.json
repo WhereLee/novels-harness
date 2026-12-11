@@ -12,7 +12,7 @@
         "severity": "blocking",
         "file_line": "src/bookfriend/harness/subagent/runtime.py _last_assistant_output",
         "evidence": "Output capture returned the FIRST non-empty assistant message; DSH AssistantOutputFold keeps the last (assistant-output.ts:31-45/60-64). Fixed to fold the last non-empty message, falling back to the accumulated text stream only when no message exists.",
-        "fix_commit": "pending-s8",
+        "fix_commit": "d14871e",
         "re_review": "pass_after_round_2"
       },
       {
@@ -20,7 +20,7 @@
         "severity": "blocking",
         "file_line": "src/bookfriend/harness/subagent/runtime.py _deliver",
         "evidence": "Cold-resumed activations never set accepted=True, so settlement notices were dropped. Fixed by setting accepted after successful delivery, including restored epochs.",
-        "fix_commit": "pending-s8",
+        "fix_commit": "d14871e",
         "re_review": "pass_after_round_2"
       },
       {
@@ -28,7 +28,7 @@
         "severity": "blocking",
         "file_line": "src/bookfriend/harness/subagent/runtime.py _watch",
         "evidence": "Watcher could settle a child that had just claimed a late steer and started a new turn. Fixed with a status==\"running\" re-check under the child lock, which is atomic with respect to _deliver.",
-        "fix_commit": "pending-s8",
+        "fix_commit": "d14871e",
         "re_review": "pass_after_round_2"
       },
       {
@@ -36,7 +36,7 @@
         "severity": "blocking",
         "file_line": "src/bookfriend/harness/subagent/runtime.py _dispose",
         "evidence": "cleared_input was set unconditionally on dispose, downgrading completed epochs to aborted. Fixed to set it only when the inbox has pending input.",
-        "fix_commit": "pending-s8",
+        "fix_commit": "d14871e",
         "re_review": "pass_after_round_2"
       },
       {
@@ -44,7 +44,7 @@
         "severity": "non-blocking",
         "file_line": "src/bookfriend/harness/subagent/runtime.py _descriptor_of",
         "evidence": "First descriptor must be authoritative and strict: version mismatch and unknown keys raise NOT_RESUMABLE.",
-        "fix_commit": "pending-s8",
+        "fix_commit": "d14871e",
         "re_review": "pass"
       },
       {
@@ -52,7 +52,7 @@
         "severity": "non-blocking",
         "file_line": "src/bookfriend/harness/subagent/runtime.py _restore tool filter",
         "evidence": "Restored toolFilter must keep an explicit empty allow list; deny is honoured as the allow complement.",
-        "fix_commit": "pending-s8",
+        "fix_commit": "d14871e",
         "re_review": "pass"
       },
       {
@@ -60,7 +60,7 @@
         "severity": "non-blocking",
         "file_line": "src/bookfriend/harness/subagent/runtime.py send_message/_settle",
         "evidence": "send_message racing natural settlement surfaced a session lease error. Fixed with a per-child settling Event and mapping the lease error to ACTIVATION_CLOSING.",
-        "fix_commit": "pending-s8",
+        "fix_commit": "d14871e",
         "re_review": "pass"
       },
       {
@@ -68,7 +68,7 @@
         "severity": "non-blocking",
         "file_line": "src/bookfriend/harness/subagent/runtime.py _closing_omission_stands",
         "evidence": "omitClosingText must not survive later tool calls. Implemented as a settle-time recheck of the last tool/call name.",
-        "fix_commit": "pending-s8",
+        "fix_commit": "d14871e",
         "re_review": "reopened_as_round2_B1"
       },
       {
@@ -76,7 +76,7 @@
         "severity": "non-blocking",
         "file_line": "src/bookfriend/harness/subagent/runtime.py _capture",
         "evidence": "Structured capture must use the last matching tool/result and reopen input when that result errored.",
-        "fix_commit": "pending-s8",
+        "fix_commit": "d14871e",
         "re_review": "pass"
       },
       {
@@ -84,7 +84,7 @@
         "severity": "non-blocking",
         "file_line": "src/bookfriend/harness/subagent/runtime.py interrupt",
         "evidence": "Interrupt must be a no-op for closed as well as closing activations.",
-        "fix_commit": "pending-s8",
+        "fix_commit": "d14871e",
         "re_review": "pass"
       },
       {
@@ -100,7 +100,7 @@
         "severity": "non-blocking",
         "file_line": "src/bookfriend/harness/subagent/runtime.py resolve/notify",
         "evidence": "Minor drifts: non-members raise AGENT_NAME_NOT_FOUND, nested names appear as full slash paths in notices, restored names come from the catalog path.",
-        "fix_commit": "pending-s8",
+        "fix_commit": "d14871e",
         "re_review": "pass"
       }
     ],
@@ -119,16 +119,16 @@
         "severity": "blocking",
         "file_line": "src/bookfriend/harness/subagent/runtime.py send_message/_closing_omission_stands",
         "evidence": "Round-1 N4 was only half fixed: the omission flag was never cleared and the settle recheck ignored the send target and later claimed input. Verified reproductions: a child sending to a sibling then answering had its answer stripped; a child claiming a parent reply then answering also lost its answer. Fixed by re-deriving the flag on every send (true only for the direct parent target) and by treating a user/message after the last tool/call as claimed input.",
-        "fix_commit": "pending-s8b",
-        "re_review": "pending_round_3"
+        "fix_commit": "d14871e",
+        "re_review": "pass_after_round_3"
       },
       {
         "id": "N1",
         "severity": "non-blocking",
         "file_line": "src/bookfriend/harness/subagent/runtime.py send_message settle wait",
         "evidence": "A 5 s settle-wait timeout fell through to _agents.get and could inject into an epoch whose activation was already closed. Fixed by raising ACTIVATION_CLOSING on timeout.",
-        "fix_commit": "pending-s8b",
-        "re_review": "pending_round_3"
+        "fix_commit": "d14871e",
+        "re_review": "pass_after_round_3"
       },
       {
         "id": "N2",
@@ -151,18 +151,61 @@
         "severity": "non-blocking",
         "file_line": "docs/harness-v1/V1-08a-subagent-runtime.md §8; tests",
         "evidence": "Doc overstated omitClosingText coverage; descriptor NOT_RESUMABLE, AGENT_NAME_NOT_FOUND and the deny filter lacked tests. Added the four cases to test_harness_v1_08a_review_fixes.py and listed the file in §8.",
-        "fix_commit": "pending-s8b",
-        "re_review": "pending_round_3"
+        "fix_commit": "d14871e",
+        "re_review": "pass_after_round_3"
       },
       {
         "id": "N5",
         "severity": "non-blocking",
         "file_line": "git worktree",
         "evidence": "S8 fixes and demo artifacts were uncommitted; committed with the phase after the review converged.",
-        "fix_commit": "pending-s8b",
-        "re_review": "pending_round_3"
+        "fix_commit": "d14871e",
+        "re_review": "pass_after_round_3"
       }
     ],
     "round_summary": "B1-B4 verified fixed with probes; one remaining blocker in closing-text omission; three non-blocking notes; fixes applied and mutation-checked."
+  },
+  {
+    "round": 3,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-11",
+    "implementation_commit": "2c4297d",
+    "fix_commit_under_review": "d14871e",
+    "verdict": "zero_blocking",
+    "findings": [
+      {
+        "id": "R3-1",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/subagent/runtime.py _closing_omission_stands",
+        "evidence": "The pre-step-hook reject and cancel window claim messages without emitting user/message, so an aborted child keeps the omission; the notice still states it was stopped before finishing. Cosmetic; documented.",
+        "fix_commit": null,
+        "re_review": "documented"
+      },
+      {
+        "id": "R3-2",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/subagent/runtime.py _closing_omission_stands",
+        "evidence": "A runtime-context user/message at a step boundary is not a claim; the predicate now ignores source.kind == runtime-context.",
+        "fix_commit": "d14871e",
+        "re_review": "fixed_post_round"
+      },
+      {
+        "id": "R3-3",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/subagent/runtime.py send_message",
+        "evidence": "The settle-wait timeout raise had no test and no retry wording; added SETTLE_WAIT_SECONDS, explicit retry message, and a monkeypatched timeout test.",
+        "fix_commit": "d14871e",
+        "re_review": "fixed_post_round"
+      },
+      {
+        "id": "R3-4",
+        "severity": "non-blocking",
+        "file_line": "tests/test_harness_v1_08a_review_fixes.py",
+        "evidence": "The two new closing-text tests registered child scripts after start_activation, racing the driver; both now pre-register with explicit child_id spec values.",
+        "fix_commit": "d14871e",
+        "re_review": "fixed_post_round"
+      }
+    ],
+    "round_summary": "3 rounds; rounds 1-2 blocking_open, round 3 zero_blocking; closing-text fixes verified against DSH with mutation probes; post-round hardening committed in d14871e."
   }
 ]

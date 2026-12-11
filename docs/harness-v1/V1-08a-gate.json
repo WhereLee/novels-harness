@@ -1,0 +1,51 @@
+[
+  {
+    "gate": "G0",
+    "command": "python --version; python -m ruff --version; (cd ../dsh-src && git rev-parse HEAD); node --version",
+    "output_summary": "Python 3.13.7; ruff 0.15.17; DSH HEAD da0d9842537f4ce472691d53ad9467eaa5a0b0a8 matches STATE.json pin; Node v24.22.3",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G1",
+    "command": "python -X utf8 scripts/audit_evidence.py",
+    "output_summary": "checked=1244 missing_path=0 bad_range=0 snippet_miss=0 page_without_evidence=0; V1-08a-evidence.json 36 records source_verified",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G2",
+    "command": "python -X utf8 -m pytest tests -q; python -X utf8 -m ruff check src tests scripts",
+    "output_summary": "837 passed, 4 skipped (live-LLM gated); ruff all checks passed",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G3",
+    "command": "cd web-next && npm test",
+    "output_summary": "7 files / 59 tests passed; no frontend changes in V1-08a (web surface lands in V1-08b)",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G4",
+    "command": "cat docs/harness-v1/V1-08a-review-ledger.json",
+    "output_summary": "round1 blocking_open (B1-B4 + N1-N8) -> round2 blocking_open (closing omission) -> round3 zero_blocking; closing-text fixes mutation-verified; reviewer contexts independent",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G5",
+    "command": "python -X utf8 scripts/v1_08a_demo.py",
+    "output_summary": "verdict pass, 13 checks: parallel delegation 69.1 ms, steer, interrupt aborted, notices {completed, aborted}, failure isolation, parent-cancel survival, fork seed, structured capture, orphan recovery + subagentRun projection; artifact V1-08a-demo.json",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G6",
+    "command": "git status --porcelain; git log --oneline; python -X utf8 -m pytest tests -q",
+    "output_summary": "Phase commit 2c4297d (implementation) and d14871e (review fixes, tests, demo, artifact) contain the runtime; docs sync commit follows; worktree clean; Python 837 passed",
+    "result": "PASS",
+    "date": "2026-12-11"
+  }
+]

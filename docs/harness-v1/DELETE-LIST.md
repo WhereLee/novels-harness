@@ -16,7 +16,7 @@
 | V1-06 | `_done_payload` / `_stored_done_payload` / `_active_turn_payload` | `src/bookfriend/server.py:2109-2153/432-464` | 同上 | V1-06 S9 |
 | V1-07 | `api.ts` 手写 `StreamEvent` / `readEventStream` / `parseBlock` | `web-next/src/lib/api.ts:310-320/338-378/423-452` | 前端只读 projection，transport 独立 | V1-07 S9 |
 | V1-07 | `BookPage.tsx` 的 effect 同步 transcript 到本地 messages | `web-next/src/features/chat/BookPage.tsx:243-306` | 消除同一状态的第四份副本 | V1-07 S9 |
-| V1-08 | 同步 `_run_research()`（子 Agent 临时对象） | `src/bookfriend/agent.py:2031-2095` | 换成 child Session + activation + notice | V1-08 S9 |
+| V1-08 | 同步 `_run_research()`（子 Agent 临时对象） | `src/bookfriend/agent.py:2031-2095` | 换成 child Session + activation + notice | V1-10b S9（D-31） |
 | V1-09 | `_jobs` dict / `_submit_job` / `_prune_jobs_locked` / `knowledge_job` 轮询 | `src/bookfriend/server.py:193-195/624-666/608-621/1810-1817` | 禁止临时 dict + thread 冒充 registry | V1-09 S9 |
 | V1-10a | `BookTools.execute()` if/else 分支 | `src/bookfriend/tools.py:360-404` | 工具必须经 registry 注册 | V1-10a S9 |
 | V1-10b | 旧 `TurnRuntime` | `src/bookfriend/turns.py:16-50`、`server.py:61/174/2393` | V1-04 退出标准"不依赖旧 TurnRuntime" | V1-10b S9 |
@@ -37,3 +37,4 @@
 - V1-04：`max_steps` 硬上限已删除（D-05）。
 - V1-06：生产 SSE/mux 删除项未在 V1-06 S9 执行，随 cutover 归 V1-10b（D-12/D-30 的同一承接逻辑；生产路径仍未 import harness）。
 - V1-07：`api.ts` 手写 SSE 解析与 `BookPage` transcript effect 未在 V1-07 S9 删除，按 D-30 延期至 V1-10b S9；路径漂移已在 D-30 记录。
+- V1-08a：生产 `_run_research()` 替换未在 V1-08a S9 执行，按 D-31 延期至 V1-10b S9（运行时已就绪，cutover 时接线）；控制面 V1-08b 只新增 API/页面，不删除旧路径。
