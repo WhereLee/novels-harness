@@ -22,6 +22,7 @@ export function MessageRow({ message, onCitations }: Props) {
     message.status === "failed" ||
     message.status === "error" ||
     message.status === "cancelled" ||
+    message.status === "aborted" ||
     message.status === "interrupted";
 
   return (

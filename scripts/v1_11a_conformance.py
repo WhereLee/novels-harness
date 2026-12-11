@@ -29,11 +29,20 @@ PYTEST_SEEDS = [
     ("C04", ["tests/test_harness_v1_03_*.py"]),
     ("C05", ["tests/test_harness_v1_04_*.py"]),
     ("C06", ["tests/test_harness_v1_05_*.py"]),
-    ("C07", ["tests/test_harness_v1_06_*.py"]),
+    ("C07", [
+        "tests/test_harness_v1_06_*.py",
+        "tests/test_api_mux.py",
+        "tests/test_api_client_stream.py",
+        "tests/test_api_reconnect.py",
+        "tests/test_api_fastapi.py",
+        "tests/test_api_contract.py",
+        "tests/test_api_controller.py",
+    ]),
     ("C09", ["tests/test_harness_v1_08a_*.py", "tests/test_harness_v1_08b_*.py"]),
     ("C10", ["tests/test_harness_v1_09a_*.py", "tests/test_harness_v1_09b_*.py"]),
     ("C11", ["tests/test_harness_v1_10a_*.py"]),
     ("C12", ["tests/test_app_v1_10b_*.py"]),
+    ("C13", ["tests/test_harness_v1_11a_*.py"]),
 ]
 
 ARTIFACT_CHECKS = {
@@ -48,6 +57,9 @@ ARTIFACT_CHECKS = {
         "V1-11a-e2e.json",
         "V1-11a-recovery.json",
         "V1-11a-perf.json",
+        "V1-11a-browser.json",
+        "V1-11a-ui-gate.json",
+        "V1-11a-trace.jsonl",
     ],
 }
 
@@ -74,7 +86,8 @@ def run_pytest(seed: str, patterns: list[str]) -> dict:
         return {"seed": seed, "kind": "pytest", "files": [], "status": "missing"}
     started = time.perf_counter()
     proc = subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", "--no-header", "-p", "no:cacheprovider", *files],
+        [sys.executable, "-m", "pytest", "-q", "-rs", "--no-header",
+         "-p", "no:cacheprovider", *files],
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -83,6 +96,11 @@ def run_pytest(seed: str, patterns: list[str]) -> dict:
     )
     elapsed = int((time.perf_counter() - started) * 1000)
     tail = proc.stdout.strip().splitlines()[-1] if proc.stdout.strip() else ""
+    skip_reasons = [
+        line.split(":", 1)[1].strip()
+        for line in proc.stdout.splitlines()
+        if line.startswith("SKIPPED [") and ":" in line
+    ]
     counts = {"passed": 0, "failed": 0, "skipped": 0, "errors": 0, "xfailed": 0}
     match = SUMMARY.search(tail)
     if match:
@@ -94,6 +112,9 @@ def run_pytest(seed: str, patterns: list[str]) -> dict:
         counts["passed"] + counts["failed"] + counts["skipped"] + counts["errors"]
     )
     accounted = counts["passed"] + counts["failed"] + counts["skipped"] + counts["errors"]
+    live_only_skips = all(
+        "RUN_LIVE_LLM" in reason for reason in skip_reasons
+    )
     ok = (
         proc.returncode == 0
         and counts["failed"] == 0
@@ -101,6 +122,7 @@ def run_pytest(seed: str, patterns: list[str]) -> dict:
         and counts["xfailed"] == 0
         and collected > 0
         and collected == accounted
+        and live_only_skips
     )
     return {
         "seed": seed,
@@ -114,6 +136,7 @@ def run_pytest(seed: str, patterns: list[str]) -> dict:
         "exitCode": proc.returncode,
         "elapsedMs": elapsed,
         "summary": tail,
+        "skipReasons": skip_reasons,
         "status": "passed" if ok else "failed",
         **({"stdoutTail": proc.stdout[-4000:]} if not ok else {}),
     }
@@ -168,6 +191,14 @@ def check_artifacts(seed: str, names: list[str]) -> dict:
     for name in names:
         path = ROOT / "docs" / "harness-v1" / name
         entry: dict = {"file": name, "exists": path.exists()}
+        if path.suffix == ".jsonl":
+            size = path.stat().st_size if path.exists() else 0
+            entry["bytes"] = size
+            entry["status"] = "passed" if size > 0 else "failed"
+            if size <= 0:
+                ok = False
+            entries.append(entry)
+            continue
         if path.exists():
             try:
                 payload = json.loads(path.read_text(encoding="utf-8"))
@@ -184,8 +215,10 @@ def check_artifacts(seed: str, names: list[str]) -> dict:
                     else "failed"
                 )
             entry["status"] = status or "unknown"
-            entry["commit"] = payload.get("provenance", {}).get("commit", "")
-            if status != "passed":
+            provenance = payload.get("provenance", {}) or {}
+            entry["commit"] = provenance.get("commit", "")
+            entry["dirtyCode"] = provenance.get("dirtyCode")
+            if status != "passed" or provenance.get("dirtyCode") is not False:
                 ok = False
         else:
             ok = False

@@ -34,10 +34,47 @@ TIMEOUT_S = 180
 _trace_lock = threading.Lock()
 
 
+REDACT_KEYS = {"cwd", "bookId", "corpusFingerprint", "title"}
+TEXT_KEYS = {"text", "reasoning", "signature", "thinking"}
+ARG_KEYS = {"input", "arguments", "args"}
+
+
+def redact_frame(frame: dict) -> dict:
+    copy = json.loads(json.dumps(frame))
+    stack = [copy]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            for key, value in list(node.items()):
+                if key in REDACT_KEYS and isinstance(value, str):
+                    node[key] = "<redacted>"
+                elif key == "question" and isinstance(value, str):
+                    node[key] = f"<question:{len(value)}>"
+                elif key in TEXT_KEYS and isinstance(value, str) and value:
+                    node[key] = f"<{key}:{len(value)}>"
+                elif key in ARG_KEYS and value not in (None, "", {}, []):
+                    size = (
+                        len(value)
+                        if isinstance(value, str)
+                        else len(json.dumps(value, ensure_ascii=False))
+                    )
+                    node[key] = f"<args:{size}>"
+                else:
+                    stack.append(value)
+        elif isinstance(node, list):
+            stack.extend(node)
+    return copy
+
+
 def trace(record: dict) -> None:
+    payload = {
+        "ts": record["ts"],
+        "direction": record["direction"],
+        "frame": redact_frame(record["frame"]),
+    }
     with _trace_lock:
         with TRACE_PATH.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+            handle.write(json.dumps(payload, ensure_ascii=False) + "\n")
 
 
 def start_app(port: int) -> tuple[object, threading.Thread]:
@@ -81,17 +118,21 @@ def latest_turn(frame: dict) -> dict | None:
     return None
 
 
-def assistant_text_from(frame: dict) -> str:
+def assistant_text_for_turn(frame: dict, turn: int) -> str:
+    text = ""
     for patch in frame.get("patches") or []:
         if patch.get("key") != "transcript":
             continue
         messages = (patch.get("value") or {}).get("messages") or []
         for entry in messages:
-            if entry.get("type") == "assistant/message":
-                text = text_of(entry.get("message") or {})
-                if text:
-                    return text
-    return ""
+            if entry.get("type") != "assistant/message":
+                continue
+            if int(entry.get("turn") or 0) != turn:
+                continue
+            value = text_of(entry.get("message") or {})
+            if value:
+                text = value
+    return text
 
 
 def run_flow(port: int) -> dict:
@@ -113,13 +154,21 @@ def run_flow(port: int) -> dict:
     def check(name: str, ok: bool, detail: object = "") -> None:
         checks.append({"check": name, "ok": bool(ok), "detail": detail})
 
-    frames = 0
+    frames_in = 0
+    frames_out = 0
     result: dict = {
         "bookId": book_id,
         "sessionId": session_id,
         "turn1": {},
         "turn2": {},
-        "health": health,
+        "health": {
+            key: value
+            for key, value in health.items()
+            if key in {
+                "ok", "model", "provider", "protocol", "fallback",
+                "fallback_model", "api_key_configured", "web_built",
+            }
+        },
     }
     try:
         ws_url = f"ws://127.0.0.1:{port}/api/remote.mux"
@@ -131,9 +180,10 @@ def run_flow(port: int) -> dict:
                 "afterSeq": 0,
             }
             ws.send(json.dumps(opened))
+            frames_out += 1
             trace({"ts": time.time(), "direction": "out", "frame": opened})
             frame = json.loads(ws.recv(timeout=30))
-            frames += 1
+            frames_in += 1
             trace({"ts": time.time(), "direction": "in", "frame": frame})
             check("mux_open", frame.get("type") == "open", frame.get("type"))
             accept = {
@@ -143,6 +193,7 @@ def run_flow(port: int) -> dict:
                 "seq": frame["seq"],
             }
             ws.send(json.dumps(accept))
+            frames_out += 1
             trace({"ts": time.time(), "direction": "out", "frame": accept})
 
             started = time.perf_counter()
@@ -161,10 +212,10 @@ def run_flow(port: int) -> dict:
                     raw = ws.recv(timeout=5)
                 except TimeoutError:
                     continue
-                frames += 1
+                frames_in += 1
                 item = json.loads(raw)
                 trace({"ts": time.time(), "direction": "in", "frame": item})
-                text = assistant_text_from(item)
+                text = assistant_text_for_turn(item, 1)
                 if text and first_text_ms is None:
                     first_text_ms = int((time.perf_counter() - started) * 1000)
                 answer = text or answer
@@ -180,7 +231,7 @@ def run_flow(port: int) -> dict:
                     raw = ws.recv(timeout=0.3)
                 except TimeoutError:
                     continue
-                frames += 1
+                frames_in += 1
                 trace(
                     {"ts": time.time(), "direction": "in",
                      "frame": json.loads(raw)}
@@ -229,14 +280,14 @@ def run_flow(port: int) -> dict:
                     raw = ws.recv(timeout=5)
                 except TimeoutError:
                     continue
-                frames += 1
+                frames_in += 1
                 item = json.loads(raw)
                 trace({"ts": time.time(), "direction": "in", "frame": item})
                 view = latest_turn(item)
                 if view and int(view.get("turn") or 0) == 2:
                     seen_turn2 = True
                     status2 = str(view.get("status") or status2)
-                partial = assistant_text_from(item) or partial
+                partial = assistant_text_for_turn(item, 2) or partial
                 if seen_turn2 and status2 in TERMINAL:
                     break
             check("turn2_observed", seen_turn2, status2)
@@ -266,7 +317,16 @@ def run_flow(port: int) -> dict:
             result["disposableSessionDeleted"] = False
             result["deleteError"] = str(error)
         client.close()
-    result["frames"] = frames
+    checks.append(
+        {
+            "check": "disposable_session_deleted",
+            "ok": bool(result.get("disposableSessionDeleted")),
+            "detail": result.get("deleteError", ""),
+        }
+    )
+    result["framesIn"] = frames_in
+    result["framesOut"] = frames_out
+    result["frames"] = frames_in
     result["checks"] = checks
     result["status"] = "passed" if all(item["ok"] for item in checks) else "failed"
     return result
@@ -301,6 +361,8 @@ def main() -> int:
             "trace": {
                 "file": TRACE_PATH.name,
                 "frames": result["frames"],
+                "framesIn": result["framesIn"],
+                "framesOut": result["framesOut"],
                 "bytes": trace_bytes,
             },
         }

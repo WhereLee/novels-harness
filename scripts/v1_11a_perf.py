@@ -99,11 +99,24 @@ def start_server() -> tuple[object, threading.Thread, str, dict]:
     return server, thread, base, info
 
 
+def redact_health(health: dict) -> dict:
+    keep = {
+        "ok", "model", "provider", "protocol", "fallback",
+        "fallback_model", "api_key_configured", "web_built",
+    }
+    return {key: value for key, value in health.items() if key in keep}
+
+
 def stop_server(server, thread: threading.Thread) -> None:
     try:
         server.should_exit = True
     finally:
         thread.join(timeout=15)
+
+
+def p50(values: list[int]) -> int:
+    ordered = sorted(values)
+    return ordered[len(ordered) // 2]
 
 
 def measure_first_frame(base: str) -> dict:
@@ -137,27 +150,38 @@ def measure_first_frame(base: str) -> dict:
         best = (books[0]["id"], created["id"], 0)
     book_id, session_id, message_count = best
     path = f"/books/{book_id}/sessions/{session_id}"
-    proc = subprocess.run(
-        [
-            "node",
-            "web-next/e2e/perf-first-frame.mjs",
-            base,
-            path,
-            os.environ.get("PLAYWRIGHT_CHANNEL", "chrome"),
-        ],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=120,
-    )
     result: dict = {
         "budgetMs": BUDGETS["firstFrameMs"],
         "path": path,
         "messageCount": message_count,
-        "exitCode": proc.returncode,
     }
+    samples: list[int] = []
+    failures: list[str] = []
+    for _ in range(3):
+        proc = subprocess.run(
+            [
+                "node",
+                "web-next/e2e/perf-first-frame.mjs",
+                base,
+                path,
+                os.environ.get("PLAYWRIGHT_CHANNEL", "chrome"),
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+        )
+        lines = [line for line in proc.stdout.strip().splitlines() if line.strip()]
+        if proc.returncode == 0 and lines:
+            try:
+                samples.append(int(json.loads(lines[-1])["ms"]))
+                continue
+            except (KeyError, ValueError):
+                pass
+        failures.append((proc.stdout + proc.stderr)[-1500:])
+    deleted = True
     if created is not None:
         try:
             http_json(
@@ -166,24 +190,22 @@ def measure_first_frame(base: str) -> dict:
                 f"{urllib.parse.quote(str(created['id']), safe='')}",
                 method="DELETE",
             )
-            result["disposableSessionDeleted"] = True
         except Exception as error:
-            result["disposableSessionDeleted"] = False
+            deleted = False
             result["deleteError"] = str(error)
-    lines = [line for line in proc.stdout.strip().splitlines() if line.strip()]
-    if proc.returncode == 0 and lines:
-        try:
-            result["ms"] = int(json.loads(lines[-1])["ms"])
-        except (KeyError, ValueError):
-            result["status"] = "failed"
-            result["stdoutTail"] = proc.stdout[-2000:]
-    else:
-        result["stdoutTail"] = (proc.stdout + proc.stderr)[-3000:]
-    if "status" not in result:
-        result["status"] = (
-            "passed" if result.get("ms", 1 << 30) <= BUDGETS["firstFrameMs"]
-            else "failed"
-        )
+        result["disposableSessionDeleted"] = deleted
+    result["samplesMs"] = samples
+    result["p50Ms"] = p50(samples) if samples else None
+    result["maxMs"] = max(samples) if samples else None
+    if failures:
+        result["failures"] = failures
+    result["status"] = (
+        "passed"
+        if len(samples) == 3
+        and max(samples) <= BUDGETS["firstFrameMs"]
+        and deleted
+        else "failed"
+    )
     return result
 
 
@@ -266,43 +288,52 @@ def measure_first_token(base: str, health: dict) -> dict:
         result["status"] = "failed"
         result["detail"] = "书库为空"
         return result
-    created = http_json(
-        base,
-        "/api/harness/books/"
-        f"{urllib.parse.quote(str(books[0]['id']), safe='')}/sessions",
-        method="POST",
-        payload={},
-    )
-    session_id = created["id"]
-    try:
-        ms = asyncio.run(_first_token_ws(base, session_id, "只回答两个字：你好"))
-        result["ms"] = ms
-        result["status"] = (
-            "passed"
-            if ms is not None and ms <= BUDGETS["firstTokenMs"]
-            else "failed"
+    samples: list[int | None] = []
+    deleted = True
+    for _ in range(3):
+        created = http_json(
+            base,
+            "/api/harness/books/"
+            f"{urllib.parse.quote(str(books[0]['id']), safe='')}/sessions",
+            method="POST",
+            payload={},
         )
-        result["sessionId"] = session_id
-        result["provider"] = health.get("provider") or os.environ.get(
-            "BOOKFRIEND_MODEL", "mimo-flash"
-        )
-        result["model"] = health.get("model") or os.environ.get(
-            "BOOKFRIEND_MODEL", "mimo-flash"
-        )
-        if ms is None:
-            result["detail"] = "30s 内未收到含文本的 assistant 投影"
-    finally:
+        session_id = created["id"]
         try:
-            http_json(
-                base,
-                "/api/harness/sessions/"
-                f"{urllib.parse.quote(str(session_id), safe='')}",
-                method="DELETE"
+            samples.append(
+                asyncio.run(_first_token_ws(base, session_id, "只回答两个字：你好"))
             )
-            result["disposableSessionDeleted"] = True
-        except Exception as error:
-            result["disposableSessionDeleted"] = False
-            result["deleteError"] = str(error)
+        finally:
+            try:
+                http_json(
+                    base,
+                    "/api/harness/sessions/"
+                    f"{urllib.parse.quote(str(session_id), safe='')}",
+                    method="DELETE",
+                )
+            except Exception as error:
+                deleted = False
+                result["deleteError"] = str(error)
+    measured = [value for value in samples if value is not None]
+    result["samplesMs"] = samples
+    result["p50Ms"] = p50(measured) if measured else None
+    result["maxMs"] = max(measured) if measured else None
+    result["disposableSessionDeleted"] = deleted
+    result["provider"] = health.get("provider") or os.environ.get(
+        "BOOKFRIEND_MODEL", "mimo-flash"
+    )
+    result["model"] = health.get("model") or os.environ.get(
+        "BOOKFRIEND_MODEL", "mimo-flash"
+    )
+    result["status"] = (
+        "passed"
+        if len(measured) == 3
+        and max(measured) <= BUDGETS["firstTokenMs"]
+        and deleted
+        else "failed"
+    )
+    if len(measured) < 3:
+        result["detail"] = "30s 内未在全部 3 次采样收到含文本的 assistant 投影"
     return result
 
 
@@ -445,7 +476,10 @@ def main() -> int:
                 "generatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                 "provenance": provenance(),
                 "status": status,
-                "server": info,
+                "server": {
+                    **info,
+                    "health": redact_health(info.get("health") or {}),
+                },
                 "firstFrame": first_frame,
                 "firstToken": first_token,
                 "longSession": long_session,

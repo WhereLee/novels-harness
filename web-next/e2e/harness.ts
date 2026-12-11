@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, type APIRequestContext, type Page } from "@playwright/test";
 
 export type Book = { id: string; title: string };
 export type HarnessSession = {
@@ -32,7 +32,7 @@ export async function pickSession(
   options: { requireAnswered?: boolean } = {},
 ): Promise<Picked> {
   const books = await listBooks(request);
-  test.skip(books.length === 0, "本地书库为空");
+  expect(books.length, "E2E 需要本地书库：至少一本书").toBeGreaterThan(0);
   for (const book of books) {
     const sessions = await listSessions(request, book.id);
     const session =
@@ -48,8 +48,7 @@ export async function pickSession(
       };
     }
   }
-  test.skip(true, "这本书还没有会话");
-  throw new Error("unreachable");
+  throw new Error("E2E 需要预置会话：这本书还没有会话");
 }
 
 type JournalEntry = {
@@ -72,7 +71,7 @@ export async function pickSessionWithCitations(
   request: APIRequestContext,
 ): Promise<Picked> {
   const books = await listBooks(request);
-  test.skip(books.length === 0, "本地书库为空");
+  expect(books.length, "E2E 需要本地书库：至少一本书").toBeGreaterThan(0);
   for (const book of books) {
     for (const session of (await listSessions(request, book.id)).slice(0, 25)) {
       const entries = await journal(request, session.id);
@@ -92,15 +91,14 @@ export async function pickSessionWithCitations(
       }
     }
   }
-  test.skip(true, "没有带引用的会话，先问一个引用问题再跑 E2E");
-  throw new Error("unreachable");
+  throw new Error("E2E 需要引用会话：先问一个引用问题再跑");
 }
 
 export async function pickLongSession(
   request: APIRequestContext,
 ): Promise<Picked> {
   const books = await listBooks(request);
-  test.skip(books.length === 0, "本地书库为空");
+  expect(books.length, "E2E 需要本地书库：至少一本书").toBeGreaterThan(0);
   for (const book of books) {
     for (const session of (await listSessions(request, book.id)).slice(0, 30)) {
       const entries = await journal(request, session.id);
@@ -113,8 +111,7 @@ export async function pickLongSession(
       }
     }
   }
-  test.skip(true, "没有长回答会话，先问一个长问题再跑 E2E");
-  throw new Error("unreachable");
+  throw new Error("E2E 需要长回答会话：先问一个长问题再跑");
 }
 
 export async function createSession(
@@ -263,9 +260,15 @@ function listPatch(
   };
 }
 
-export function userEntry(clientMessageId: string, text: string, seq: number): TranscriptEntry {
+export function userEntry(
+  clientMessageId: string,
+  text: string,
+  seq: number,
+  turn?: number,
+): TranscriptEntry {
   return {
     seq,
+    ...(turn ? { turn } : {}),
     type: "user/message",
     message: {
       id: clientMessageId,
@@ -279,9 +282,11 @@ export function assistantEntry(
   text: string,
   seq: number,
   turnStatus?: string,
+  turn?: number,
 ): TranscriptEntry {
   return {
     seq,
+    ...(turn ? { turn } : {}),
     type: "assistant/message",
     message: {
       role: "assistant",
@@ -299,6 +304,10 @@ export function assistantEntry(
 export class MuxMock {
   readonly state: MuxState;
   private readonly sockets: unknown[] = [];
+  private readonly streams = new Map<
+    unknown,
+    { generation: number; seq: number; accepted: boolean }
+  >();
   private generation = 0;
   private seq = 0;
 
@@ -313,8 +322,20 @@ export class MuxMock {
         const data = JSON.parse(String(message)) as {
           type?: string;
           streamId?: string;
+          generation?: number;
+          seq?: number;
         };
         if (data.type === "open") this.open(ws, String(data.streamId ?? "st1"));
+        if (data.type === "accept") {
+          const stream = this.streams.get(ws);
+          if (!stream || stream.accepted) return;
+          if (
+            data.generation === stream.generation &&
+            data.seq === stream.seq
+          ) {
+            stream.accepted = true;
+          }
+        }
       });
     });
   }
@@ -325,6 +346,18 @@ export class MuxMock {
   ): void {
     this.generation += 1;
     const view = this.state;
+    // The baseline must cover every entry already in the snapshot, like the
+    // real server (snapshot.seq == last durable seq).
+    this.seq = Math.max(
+      this.seq,
+      ...view.transcript.map((entry) => entry.seq),
+      0,
+    );
+    this.streams.set(ws, {
+      generation: this.generation,
+      seq: this.seq,
+      accepted: false,
+    });
     const snapshot = {
       contractVersion: 1,
       sessionId: view.sessionId,
@@ -371,6 +404,7 @@ export class MuxMock {
       patches,
     });
     for (const socket of this.sockets) {
+      if (!this.streams.get(socket)?.accepted) continue;
       try {
         (socket as { send(data: string): void }).send(frame);
       } catch {

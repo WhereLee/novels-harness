@@ -382,6 +382,18 @@ function readerMessages(state: ReturnType<typeof useSessionRuntime>["state"]): C
   const lastAssistantSeq = [...entries]
     .reverse()
     .find((entry) => entry.type === "assistant/message")?.seq;
+  const turnsWithText = new Set<number>();
+  for (const entry of entries) {
+    if (entry.type !== "assistant/message" || !entry.message) continue;
+    const turn = (entry as { turn?: number }).turn;
+    if (
+      typeof turn === "number" &&
+      textOfMessage(entry.message as never).trim()
+    ) {
+      turnsWithText.add(turn);
+    }
+  }
+  const emptyTerminalTurns = new Set<number>();
   const out: ChatMessage[] = [];
   for (const entry of entries) {
     if (entry.type !== "user/message" && entry.type !== "assistant/message") {
@@ -411,8 +423,18 @@ function readerMessages(state: ReturnType<typeof useSessionRuntime>["state"]): C
       status === "cancelled" ||
       status === "interrupted" ||
       status === "failed" ||
-      status === "error";
+      status === "error" ||
+      status === "aborted";
     if (!text && !terminal) continue;
+    if (!text) {
+      // One stop/failure note per turn: a turn can append several tool-phase
+      // assistant entries, and a turn with text already shows its own note.
+      const turn = (entry as { turn?: number }).turn;
+      if (typeof turn === "number") {
+        if (turnsWithText.has(turn) || emptyTerminalTurns.has(turn)) continue;
+        emptyTerminalTurns.add(turn);
+      }
+    }
     out.push({
       id: String(entry.seq),
       role,

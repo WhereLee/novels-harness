@@ -66,8 +66,10 @@ export type TranscriptMessage = {
 
 export type TranscriptEntry = {
   seq: number;
+  turn?: number;
   type: string;
   message: TranscriptMessage;
+  turnStatus?: string;
   callView?: unknown;
   resultView?: unknown;
 };

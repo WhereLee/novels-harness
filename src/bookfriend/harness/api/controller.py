@@ -59,6 +59,10 @@ class HarnessSessionService:
         )
         with self._lock:
             self._session_listeners[session.id] = unsubscribe
+        # Re-registering swaps the read model (idle clear after a legacy
+        # import, runtime takeover); accepted mux streams must catch up on
+        # events the replaced session never saw.
+        self._notify(session.id)
 
     def unregister(self, session_id: str) -> None:
         with self._lock:

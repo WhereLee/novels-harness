@@ -81,8 +81,8 @@ test("cancelled turn renders stopped state and keeps partial text", async ({
     if (call === 1) {
       mux.emitTranscript(
         [
-          userEntry(body.clientMessageId ?? "u1", body.text ?? "", 1),
-          assistantEntry("先说到这里", 2, "cancelled"),
+          userEntry(body.clientMessageId ?? "u1", body.text ?? "", 1, 1),
+          assistantEntry("先说到这里", 2, "cancelled", 1),
         ],
         {
           latest: mux.turn("cancelled", "先说到这里"),
@@ -94,9 +94,10 @@ test("cancelled turn renders stopped state and keeps partial text", async ({
     mux.emitTranscript(
       [
         ...mux.state.transcript,
-        userEntry(body.clientMessageId ?? "u2", body.text ?? "", 3),
+        userEntry(body.clientMessageId ?? "u2", body.text ?? "", 3, 2),
         {
           seq: 4,
+          turn: 2,
           type: "assistant/message",
           message: {
             role: "assistant",
@@ -104,10 +105,20 @@ test("cancelled turn renders stopped state and keeps partial text", async ({
           },
           turnStatus: "cancelled",
         },
+        {
+          seq: 5,
+          turn: 2,
+          type: "assistant/message",
+          message: {
+            role: "assistant",
+            content: [{ type: "reasoning", text: "" }],
+          },
+          turnStatus: "cancelled",
+        },
       ],
       {
         latest: mux.turn("cancelled", ""),
-        list: { id: picked.session.id, message_count: 4 },
+        list: { id: picked.session.id, message_count: 5 },
       },
     );
   });
@@ -120,8 +131,8 @@ test("cancelled turn renders stopped state and keeps partial text", async ({
   await expect(page.getByText("先说到这里")).toBeVisible();
   await expect(page.getByText("这次已停止。")).toBeVisible();
 
-  // A stop during the tool-call phase has no text at all: the note must still
-  // render and the empty placeholder must not leak.
+  // Turn 2 stops during the tool phase: two empty cancelled step entries must
+  // still produce exactly one stopped note for the turn, with no placeholder.
   await composer.fill("换个说法");
   await composer.press("Enter");
   await expect(page.getByText("这次已停止。")).toHaveCount(2);
@@ -167,6 +178,7 @@ test("reconnect after dropped stream reloads without duplicate bubbles", async (
     timeout: 15_000,
   });
   await expect(page.getByText("前半段，后半段。")).toHaveCount(1);
+  await expect(page.getByText("讲一段")).toHaveCount(1);
 
   expect(errors).toEqual([]);
 });

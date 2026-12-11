@@ -12,10 +12,10 @@ import json
 import shutil
 import sys
 import tempfile
+import threading
 import time
 import traceback
 from pathlib import Path
-from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -93,6 +93,7 @@ def probe_crash() -> dict:
         harness.close()
 
         path = harness.persistence.path(session_id)
+        disk_bytes_before = path.read_bytes()
         disk_types = [
             json.loads(line)["type"]
             for line in path.read_text(encoding="utf-8").splitlines()
@@ -122,13 +123,18 @@ def probe_crash() -> dict:
                 json.dumps(row, ensure_ascii=False, default=str),
             )
         )
+        disk_bytes_after = path.read_bytes()
         disk_after = [
             json.loads(line)["type"]
-            for line in path.read_text(encoding="utf-8").splitlines()
+            for line in disk_bytes_after.decode("utf-8").splitlines()
             if line.strip()
         ]
         checks.append(
-            ("disk_untouched_by_cold_read", disk_after == disk_types, str(len(disk_after)))
+            (
+                "disk_untouched_by_cold_read",
+                disk_bytes_after == disk_bytes_before and disk_after == disk_types,
+                f"bytes={len(disk_bytes_after)} types={len(disk_after)}",
+            )
         )
         revived.close()
     except Exception:
@@ -223,18 +229,15 @@ def probe_multi_tab() -> dict:
             {"question": "你想聊谁？", "options": ["张三", "李四"]},
         )
         handle.session.flush()
-        previous = harness._read_handles.pop(session_id, None)
-        if previous is not None:
-            previous.close()
-        harness.service.register(handle.session)
-        harness._runtimes[session_id] = SimpleNamespace(
-            session=handle.session, handle=handle
-        )
+        handle.close()
+        # Production idle path: bootstrap-style read registration, no runtime.
+        harness._register_read(session_id)
 
         app = create_app(harness.service)
         with TestClient(app) as client:
             with client.websocket_connect("/api/remote.mux") as tab_a, \
-                    client.websocket_connect("/api/remote.mux") as tab_b:
+                    client.websocket_connect("/api/remote.mux") as tab_b, \
+                    client.websocket_connect("/api/remote.mux") as tab_c:
                 snapshots = []
                 for ws in (tab_a, tab_b):
                     ws.send_json(
@@ -273,6 +276,30 @@ def probe_multi_tab() -> dict:
                         json.dumps(ask_a, ensure_ascii=False),
                     )
                 )
+
+                tab_c.send_json(
+                    {
+                        "type": "open",
+                        "streamId": "st9",
+                        "sessionId": session_id,
+                        "afterSeq": 0,
+                    }
+                )
+                opened_c = tab_c.receive_json()
+                checks.append(
+                    ("unaccepted_open", opened_c.get("type") == "open",
+                     str(opened_c.get("type")))
+                )
+                stray: dict = {}
+
+                def read_c() -> None:
+                    try:
+                        stray["frame"] = tab_c.receive_json()
+                    except Exception:
+                        pass
+
+                reader = threading.Thread(target=read_c, daemon=True)
+                reader.start()
 
                 cleared = harness.clear_pending_asks(record.id)
                 checks.append(("clear_pending_asks_count", cleared == 1, str(cleared)))
@@ -328,9 +355,14 @@ def probe_multi_tab() -> dict:
                         json.dumps(transcript_a, ensure_ascii=False)[:300],
                     )
                 )
-        harness._runtimes.pop(session_id, None)
-        harness.service.unregister(session_id)
-        handle.close()
+                reader.join(timeout=0.6)
+                checks.append(
+                    (
+                        "unaccepted_stream_gets_nothing",
+                        "frame" not in stray,
+                        json.dumps(stray.get("frame"), default=str)[:200],
+                    )
+                )
         harness.close()
     except Exception:
         checks.append(("probe_multi_tab_exception", False, traceback.format_exc()))

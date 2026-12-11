@@ -53,7 +53,7 @@ test("session delete API removes a disposable session", async ({
   request,
 }) => {
   const books = await listBooks(request);
-  test.skip(books.length === 0, "本地书库为空");
+  expect(books.length, "E2E 需要本地书库：至少一本书").toBeGreaterThan(0);
   const created = await createSession(request, books[0].id);
   await deleteSession(request, created.id);
   const missing = await request.get(
