@@ -1,0 +1,52 @@
+{
+  "stage": "V1-06",
+  "kind": "browser-wiring-proof",
+  "date": "2026-12-11",
+  "browser": "Qoder in-app browser (Chromium), real page http://127.0.0.1:8765/demo",
+  "server": "uvicorn 0.46.0 + FastAPI create_app(HarnessSessionService), session browser-demo",
+  "driver_script": "scripts/v1_06_browser_demo.py",
+  "trace": {
+    "path": "docs/harness-v1/V1-06-browser-trace.jsonl",
+    "frames": 12,
+    "client_frames": ["open", "accept", "open", "accept"],
+    "server_frames": ["open", "item", "item", "item", "item", "end", "open", "item"],
+    "item_seqs": [3, 4, 5, 6, 7],
+    "server_generations": [1, 2],
+    "reconnect_baseline_seq": 6
+  },
+  "observations": [
+    {
+      "step": "initial baseline",
+      "browser": {"generation": 1, "seq": 2, "message_count": 1, "rendered_messages": 1},
+      "note": "open baseline accepted; transcript/sessionList rendered from projections"
+    },
+    {
+      "step": "idle push",
+      "browser": {"generation": 1, "seq": 4, "frames_applied": 2, "message_count": 3, "rendered_messages": 3},
+      "note": "two appends with no client traffic delivered by the Session append subscription"
+    },
+    {
+      "step": "dropped frame + repair",
+      "browser": {"dropped_seq": 5, "gap_after": 4, "repair_page": "/api/harness/sessions/browser-demo/pages?streamId=st1&generation=1&afterSeq=4", "seq": 6, "repairs": 1, "message_count": 5, "rendered_messages": 5},
+      "note": "item 6 revealed the gap; the unary repair page covered all five keys and restored state"
+    },
+    {
+      "step": "generation reconnect",
+      "browser": {"generation": 2, "seq": 6, "message_count": 5, "rendered_messages": 5},
+      "note": "new MuxConnection generation; old values stayed visible until accept; no blank"
+    },
+    {
+      "step": "post-reconnect push",
+      "browser": {"generation": 2, "seq": 7, "rendered_messages": 6},
+      "note": "push continues on the new generation"
+    }
+  ],
+  "console": {"errors": 0, "warnings": 0},
+  "network": {
+    "requests": 6,
+    "appends": 5,
+    "repair_gets": 1
+  },
+  "snapshot": "docs/harness-v1/V1-06-browser-snapshot.txt",
+  "verdict": "pass"
+}

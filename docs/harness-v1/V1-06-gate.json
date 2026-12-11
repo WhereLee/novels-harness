@@ -1,0 +1,51 @@
+[
+  {
+    "gate": "G0",
+    "command": "python --version; python -m ruff --version; (cd ../dsh-src && git rev-parse HEAD)",
+    "output_summary": "Python 3.13.7; ruff 0.15.17; DSH HEAD da0d9842537f4ce472691d53ad9467eaa5a0b0a8 matches STATE.json pin",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G1",
+    "command": "python -X utf8 scripts/audit_evidence.py",
+    "output_summary": "checked=1161 missing_path=0 bad_range=0 snippet_miss=0 page_without_evidence=0; V1-06-evidence.json 20 records source_verified",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G2",
+    "command": "python -X utf8 -m pytest tests -q; python -X utf8 -m ruff check src tests scripts; assert audit",
+    "output_summary": "804 passed, 4 skipped (live-LLM gated); ruff all checks passed; evidence audit zero drift",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G3",
+    "command": "python -X utf8 -m pytest tests/test_api_contract.py tests/test_api_controller.py tests/test_api_client_stream.py tests/test_api_mux.py tests/test_api_fastapi.py tests/test_api_reconnect.py tests/test_harness_v1_06_presentation.py -q",
+    "output_summary": "50 passed; C07 covers contract fixture applicability, per-seq contiguity and silent events, accept baseline/re-accept, open.keys filtering, pending-generation comparison, gap/repair with full-page coverage, stale end/error, generation reconnect, push without traffic, unary repair, D-07 presentation views",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G4",
+    "command": "cat docs/harness-v1/V1-06-review-ledger.json",
+    "output_summary": "round1 blocking_open (B-1+N1-N9) -> ac51d4e -> round2 blocking_open (F-1/F-2) -> 69e23e4 -> round3 blocking_open (R3-1) -> a34a66b -> round4 blocking_open (R4-1) -> 51530bf -> round5 zero_blocking; post-round R5 fixes 32f5f6b; reviewer contexts independent",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G5",
+    "command": "python -X utf8 scripts/v1_06_smoke.py; python -X utf8 scripts/v1_06_browser_demo.py + in-app browser drive",
+    "output_summary": "script consumer verdict pass (dropped seq 4, repair seq 5, snapshot match); real browser proof pass: baseline gen1 seq2, idle push to seq4, dropped seq5 repaired via unary page to seq6, reconnect gen2 keeps values, push to seq7; backend trace 12 frames; artifacts V1-06-wiring.json / V1-06-browser.json / V1-06-browser-trace.jsonl / V1-06-browser-snapshot.txt",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G6",
+    "command": "git status --porcelain; git log --oneline; python -X utf8 -m pytest tests -q",
+    "output_summary": "Phase commit contains V1-06 modules, tests, evidence, review-ledger, gate, wiring/browser artifacts, HISTORY/404/STATE/DECISIONS sync; STATE last_commit written back; worktree clean",
+    "result": "PASS",
+    "date": "2026-12-11"
+  }
+]

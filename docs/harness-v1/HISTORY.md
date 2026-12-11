@@ -60,3 +60,9 @@ V1-01~03 的 harness 代码只被自身测试 import；生产路径 `server.py �
 四轮独立审查。round 1：B1 system admission 晚于 claimed 消息导致 user→system 非法；B2 replace 追加尾部；B3 pair 切分直接拒绝；B4 admission 不收敛；B5 end-seed 不清锁。修复 `eb3bade` 后 round 2 全部 fixed，但 splice 修复引入 N1 blocking：meter fold 顺序与 surface 不一致，二次压缩失效。`ea6b45e` 修复 fold 后 round 3 又暴露 R3-B1/B2：`shadowedRange` 与 `SurfaceOp` 仍按数值区间，保留尾部压缩后位置 span 数值倒置被拒。`b2084a5` 全面位置化后 round 4 `zero_blocking`；R4-N3/N4 随后修复，R4-N1/N2 与 N5 记录为文档化偏差（admission full-snapshot、summarizer tools 透传、auto 错误包装）。
 
 过程教训：surface 原语从 append-at-tail 改为位置 splice 后，所有 `start<=seq<=end` 假设都是隐患；范围端点必须按位置解析。全量 754 passed、4 skipped、ruff clean、证据审计 1141 条 0 漂移、wiring smoke pass。
+
+## 10. V1-06 审查发现（2026-12-11，实现 `8e9e1bd`，修复 `ac51d4e`/`69e23e4`/`a34a66b`/`51530bf`/`32f5f6b`）
+
+五轮独立审查。round 1：B-1 awaiting_accept 期间代次比较错误；N1-N9（accept 基线、wire patch 校验、FastAPI 生命周期、unary 授权、契约错误表、session_list seq、open.keys、D-07 callView 未落 record）。`ac51d4e` 修复后 round 2 暴露 F-1/F-2：emit 把多事件合并成 session seq 的 item，客户端把每次多事件推送误判为缺口；且只有入站 frame 才触发 emit，空闲流无推送。改为每 committed seq 一个 item + Session append 订阅推送（`69e23e4`）。round 3 又发现 R3-1：unary repair page 缺少 streamId/generation，客户端无法应用；`a34a66b` 修复并补齐 fixture 可应用性等 R3-2..R3-7。round 4 发现 R4-1：过滤 keys 的 repair page 会静默漏 key；`51530bf` 强制 repair 覆盖 applied 全部 key，并修 epoch、unregister end、旧代次 end/error 等 R4-2..R4-9。round 5 `zero_blocking`；R5-1..R5-8 在 `32f5f6b` 修复或文档化。
+
+过程教训：投影 delta 流的 seq 连续性必须由服务端逐 seq 发帧保证，不能把多事件合并后仍按"缺口必 repair"要求客户端；repair page 的完整性必须用 key 覆盖闭环，而不是只看 seq；推送必须由 durable append 事件驱动，不能依赖客户端轮询或入站 frame。全量 804 passed、4 skipped、ruff clean、证据 1161 条 0 漂移、C07 50 passed、脚本与真实浏览器接线均 pass。

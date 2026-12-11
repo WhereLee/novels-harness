@@ -19,6 +19,7 @@ from .mux import MuxConnection
 from .protocol import PROJECTION_KEYS, item_frame
 
 PrincipalResolver = Callable[[WebSocket], str]
+TraceHook = Callable[[str, dict], None]
 
 
 def _default_principal(_websocket: WebSocket) -> str:
@@ -30,9 +31,18 @@ def create_router(
     service: HarnessSessionService,
     principal_resolver: PrincipalResolver | None = None,
     http_principal: str = "owner",
+    trace: TraceHook | None = None,
 ) -> APIRouter:
     router = APIRouter()
     resolve = principal_resolver or _default_principal
+
+    def record(direction: str, frame: dict) -> None:
+        if trace is None:
+            return
+        try:
+            trace(direction, frame)
+        except Exception:
+            pass
 
     def require_read(session_id: str) -> None:
         if not service.authorize(http_principal, session_id, "read"):
@@ -113,6 +123,7 @@ def create_router(
                     item = await outbox.get()
                     if item is None:
                         return
+                    record("out", item)
                     await websocket.send_json(item)
             except Exception:
                 try:
@@ -132,6 +143,7 @@ def create_router(
                     for item in connection.handle({"type": "__invalid__"}):
                         outbox.put_nowait(item)
                     break
+                record("in", frame)
                 for item in connection.handle(frame):
                     outbox.put_nowait(item)
                 push_emit()
@@ -158,12 +170,18 @@ def create_app(
     service: HarnessSessionService,
     principal_resolver: PrincipalResolver | None = None,
     http_principal: str = "owner",
+    trace: TraceHook | None = None,
 ) -> FastAPI:
     app = FastAPI(title="BookFriend Harness API")
     app.include_router(
-        create_router(service, principal_resolver, http_principal)
+        create_router(service, principal_resolver, http_principal, trace)
     )
     return app
 
 
-__all__ = ["PrincipalResolver", "create_app", "create_router"]
+__all__ = [
+    "PrincipalResolver",
+    "TraceHook",
+    "create_app",
+    "create_router",
+]

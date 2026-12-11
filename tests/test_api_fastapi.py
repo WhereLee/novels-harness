@@ -183,6 +183,48 @@ def test_websocket_open_accept_push_cancel() -> None:
         assert ended["reason"] == "cancelled"
 
 
+def test_websocket_trace_hook_records_frames() -> None:
+    session = live_session()
+    service = HarnessSessionService()
+    service.register(session)
+    events: list[tuple[str, dict]] = []
+    client = TestClient(
+        create_app(
+            service,
+            trace=lambda direction, frame: events.append(
+                (direction, dict(frame))
+            ),
+        )
+    )
+    with client.websocket_connect("/api/remote.mux") as websocket:
+        websocket.send_json(
+            {"type": "open", "streamId": "st1", "sessionId": "s1"}
+        )
+        opened = websocket.receive_json()
+        websocket.send_json(
+            {
+                "type": "accept",
+                "streamId": "st1",
+                "generation": opened["generation"],
+                "seq": opened["seq"],
+            }
+        )
+        session.append(
+            "user/message",
+            {"role": "user", "content": [{"type": "text", "text": "hi"}]},
+        )
+        item = websocket.receive_json()
+        assert item["type"] == "item"
+        websocket.send_json({"type": "cancel", "streamId": "st1"})
+        assert websocket.receive_json()["type"] == "end"
+    seen = {(direction, frame["type"]) for direction, frame in events}
+    assert ("in", "open") in seen
+    assert ("in", "accept") in seen
+    assert ("out", "open") in seen
+    assert ("out", "item") in seen
+    assert ("out", "end") in seen
+
+
 def test_websocket_protocol_error_frame() -> None:
     _service, client = _app_with(live_session())
     with client.websocket_connect("/api/remote.mux") as websocket:

@@ -243,7 +243,7 @@
         "file_line": "src/bookfriend/harness/api/stream.py ProjectionStream.repair; api/fastapi.py session_page",
         "evidence": "repair() did not check key coverage. A GET /pages?keys=transcript page was applied end to end, advanced last_seq to session.seq, and left sessionList/activeTurn/latestTurn permanently stale; the server's last_entries had already advanced, so the omitted values were never resent. Silent skip forbidden by D-04.",
         "fix_commit": "51530bf",
-        "re_review": "pending"
+        "re_review": "pass"
       },
       {
         "id": "R4-2",
@@ -251,7 +251,7 @@
         "file_line": "src/bookfriend/harness/api/controller.py patches_since, register",
         "evidence": "The fold cache was keyed by session id only; an in-flight fold during re-register could store stale state for the replacement session.",
         "fix_commit": "51530bf",
-        "re_review": "pending"
+        "re_review": "pass"
       },
       {
         "id": "R4-3",
@@ -259,7 +259,7 @@
         "file_line": "src/bookfriend/harness/api/mux.py emit",
         "evidence": "An unregister between the session pre-check and patches_since surfaced NOT_FOUND as an error frame with no end and no cursor advance.",
         "fix_commit": "51530bf",
-        "re_review": "pending"
+        "re_review": "pass"
       },
       {
         "id": "R4-4",
@@ -267,7 +267,7 @@
         "file_line": "src/bookfriend/harness/api/stream.py end, error",
         "evidence": "end/error compared generation only to the accepted generation; a stale old-generation end during awaiting_accept froze the stream and discarded the pending baseline.",
         "fix_commit": "51530bf",
-        "re_review": "pending"
+        "re_review": "pass"
       },
       {
         "id": "R4-5",
@@ -275,7 +275,7 @@
         "file_line": "src/bookfriend/harness/api/mux.py read_page",
         "evidence": "MuxConnection.read_page pages lacked repair:true while the unary endpoint and spec marked pages as repairs.",
         "fix_commit": "51530bf",
-        "re_review": "pending"
+        "re_review": "pass"
       },
       {
         "id": "R4-6",
@@ -283,7 +283,7 @@
         "file_line": "src/bookfriend/harness/api/controller.py _notify",
         "evidence": "A raising subscriber aborted later subscribers for that append, so other connections missed the wakeup until the next append.",
         "fix_commit": "51530bf",
-        "re_review": "pending"
+        "re_review": "pass"
       },
       {
         "id": "R4-7",
@@ -291,7 +291,7 @@
         "file_line": "src/bookfriend/harness/api/fastapi.py remote_mux sender",
         "evidence": "The sender task died on a send error while the receive loop kept running with no consumer for the unbounded outbox.",
         "fix_commit": "51530bf",
-        "re_review": "pending"
+        "re_review": "pass"
       },
       {
         "id": "R4-8",
@@ -299,7 +299,7 @@
         "file_line": "src/bookfriend/harness/api/protocol.py decode_server_frame; api/stream.py item/end/error",
         "evidence": "Error-frame decode coerced generation/streamId with int()/str(), and raw item/end/error frames could raise KeyError/AttributeError instead of StreamProtocolError.",
         "fix_commit": "51530bf",
-        "re_review": "pending"
+        "re_review": "pass"
       },
       {
         "id": "R4-9",
@@ -307,7 +307,81 @@
         "file_line": "tests/test_api_contract.py; tests/test_api_mux.py; scripts/v1_06_smoke.py",
         "evidence": "The fixture test pinned only the snapshot field, unregister push was tested by calling emit_all directly, and the smoke repaired through MuxConnection.read_page rather than the unary path.",
         "fix_commit": "51530bf",
-        "re_review": "pending"
+        "re_review": "pass"
+      }
+    ]
+  },
+  {
+    "round": 5,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-11",
+    "implementation_commit": "51530bf",
+    "fix_commit_under_review": "961b6d4",
+    "verdict": "zero_blocking",
+    "findings": [
+      {
+        "id": "R5-1",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/api/controller.py patches_since",
+        "evidence": "The epoch was read after the session lookup; a re-register between the lookup and the cache read could still store a fold built from the replaced log.",
+        "fix_commit": "32f5f6b",
+        "re_review": "pass"
+      },
+      {
+        "id": "R5-2",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/api/stream.py error",
+        "evidence": "A raw error frame without an error object raised KeyError instead of StreamProtocolError.",
+        "fix_commit": "32f5f6b",
+        "re_review": "pass"
+      },
+      {
+        "id": "R5-3",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/api/stream.py end, error",
+        "evidence": "end/error with a generation above max(generation, pending_generation) were applied while item() rejects future generations.",
+        "fix_commit": "32f5f6b",
+        "re_review": "pass"
+      },
+      {
+        "id": "R5-4",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/api/protocol.py decode_server_frame",
+        "evidence": "Connection-level error frames use an empty streamId; a per-stream state machine rejects them as foreign. Convention documented for the transport layer.",
+        "fix_commit": "32f5f6b",
+        "re_review": "documented"
+      },
+      {
+        "id": "R5-5",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/api/protocol.py; api/stream.py repair",
+        "evidence": "The repair flag was dropped by decode and never enforced; the decoder now preserves it and repair() judges completeness by key coverage (documented).",
+        "fix_commit": "32f5f6b",
+        "re_review": "pass"
+      },
+      {
+        "id": "R5-6",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/api/fastapi.py remote_mux",
+        "evidence": "With a stalled client, awaiting the sender in finally could hang the endpoint; shutdown now waits at most five seconds and cancels the task.",
+        "fix_commit": "32f5f6b",
+        "re_review": "pass"
+      },
+      {
+        "id": "R5-7",
+        "severity": "non-blocking",
+        "file_line": "tests/test_api_client_stream.py",
+        "evidence": "Both repair-shape cases tripped the coverage check before _apply, so the repair half no longer tested patch shape.",
+        "fix_commit": "32f5f6b",
+        "re_review": "pass"
+      },
+      {
+        "id": "R5-8",
+        "severity": "non-blocking",
+        "file_line": "repo root tmp_patch_5.py; docs/harness-v1/STATE.json",
+        "evidence": "An applied V1-05 scratch patch script remained at the repo root and STATE.json was dirty at review time.",
+        "fix_commit": "32f5f6b",
+        "re_review": "done"
       }
     ]
   }

@@ -4,7 +4,7 @@
   "dsh_path": "C:\\Users\\lrs\\Desktop\\btxt\\dsh-src",
   "dsh_commit": "da0d9842537f4ce472691d53ad9467eaa5a0b0a8",
   "current_v1": "V1-06",
-  "step": "S8",
+  "step": "S10",
   "status": "in_progress",
   "workflow": "S0 范围裁决 -> S1 取证 -> S2 设计 -> S3 确认 -> S4 实现 -> S5 回归 -> S6 自审 -> S7 独立审查 -> S8 修复复审 -> S9 接线 -> S10 文档同步 -> S11 提交 -> S12 下一阶段；Gate G0-G6 见 docs/开发404.md §5",
   "last_commit": "1c0c9c3",
@@ -50,9 +50,9 @@
       "note": "complete；S11 commit 1c0c9c3；进入 V1-06"
     },
     "V1-06": {
-      "module": "in_progress",
-      "wired": "none",
-      "note": "S4 完成 8e9e1bd；review round1 B-1/N 系由 ac51d4e 修复；round2 F-1/F-2 由 69e23e4 修复；round3 R3-1 由 a34a66b 修复；round4 R4-1..R4-9 由 51530bf 修复；round5 复审进行中"
+      "module": "complete",
+      "wired": "script+browser",
+      "note": "五轮独立审查 zero_blocking（round1-4 阻塞修复，round5 收敛；R5 非阻塞项已修复/文档化）；804 passed/4 skipped；C07 50 passed；脚本 wiring + 真实浏览器 trace 均落盘；S11 待提交"
     },
     "V1-07": {
       "module": "not_started",
@@ -86,8 +86,8 @@
     "delete_list": "docs/harness-v1/DELETE-LIST.md",
     "conformance_seeds": "docs/harness-v1/CONFORMANCE-SEEDS.md",
     "history": "docs/harness-v1/HISTORY.md",
-    "gate": "docs/harness-v1/V1-05-gate.json",
-    "wiring": "docs/harness-v1/V1-05-wiring.json"
+    "gate": "docs/harness-v1/V1-06-gate.json",
+    "wiring": "docs/harness-v1/V1-06-browser.json"
   },
   "blockers": [],
   "prerequisites": [
