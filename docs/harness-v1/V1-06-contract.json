@@ -30,7 +30,16 @@
     },
     "activations": {
       "owner": "V1-08",
-      "stateVersion": 0
+      "stateVersion": 1,
+      "keys": [
+        "subagentCatalog",
+        "subagentRun"
+      ],
+      "viewSchemas": {
+        "subagentCatalog": "subagentCatalog.v1",
+        "subagentRun": "subagentRun.v1"
+      },
+      "implementedIn": "V1-08a"
     }
   },
   "frames": {

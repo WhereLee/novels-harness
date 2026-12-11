@@ -1,6 +1,9 @@
 import type {
   PendingAskView,
   SessionListView,
+  SubagentCatalogEntry,
+  SubagentCatalogView,
+  SubagentRunView,
   TranscriptEntry,
   TranscriptView,
   TurnView,
@@ -55,6 +58,43 @@ export function sessionSummary(state: ProjectionState): SessionListView | null {
 export function pendingAsk(state: ProjectionState): PendingAskView | null {
   const value = state.rows.pendingAsk?.value;
   return value && typeof value === "object" ? (value as PendingAskView) : null;
+}
+
+export function subagentChildren(state: ProjectionState): SubagentCatalogEntry[] {
+  const view = state.rows.subagentCatalog?.value as
+    | SubagentCatalogView
+    | undefined;
+  return view && Array.isArray(view.children) ? view.children : [];
+}
+
+export function subagentRunView(state: ProjectionState): SubagentRunView | null {
+  const value = state.rows.subagentRun?.value;
+  return value && typeof value === "object" ? (value as SubagentRunView) : null;
+}
+
+export type SubagentPanelRow = SubagentCatalogEntry & {
+  status: string;
+  stopReason: string | null;
+};
+
+export function mergeSubagentRows(
+  children: SubagentCatalogEntry[],
+  list: {
+    agents: Array<{
+      childId: string;
+      status: string;
+      stopReason: string | null;
+    }>;
+  } | null,
+): SubagentPanelRow[] {
+  return children.map((child) => {
+    const info = list?.agents.find((agent) => agent.childId === child.childId);
+    return {
+      ...child,
+      status: info?.status ?? "unknown",
+      stopReason: info?.stopReason ?? null,
+    };
+  });
 }
 
 export function conversation(state: ProjectionState): ConversationMessage[] {

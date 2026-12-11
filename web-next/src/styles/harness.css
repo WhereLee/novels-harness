@@ -210,3 +210,145 @@
   font-size: var(--text-xs);
   color: var(--faint);
 }
+
+.harness-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.harness-subagents {
+  width: min(380px, 36vw);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-4) var(--space-5);
+  border-left: 1px solid var(--line-soft);
+  background: var(--surface);
+  overflow-y: auto;
+}
+
+.harness-subagent-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.harness-subagent-head button {
+  margin-left: auto;
+}
+
+.harness-subagent-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.harness-subagent-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.harness-subagent-row-active {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-soft);
+}
+
+.harness-subagent-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.harness-subagent-label,
+.harness-subagent-status {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.harness-subagent-empty {
+  padding: var(--space-3);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  color: var(--faint);
+}
+
+.harness-subagent-pane {
+  margin-top: var(--space-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  border-top: 1px solid var(--line-soft);
+  padding-top: var(--space-3);
+}
+
+.harness-subagent-pane-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.harness-subagent-pane-head button {
+  margin-left: auto;
+}
+
+.harness-subagent-transcript {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: 42vh;
+  overflow-y: auto;
+  padding-right: var(--space-1);
+}
+
+.harness-subagent-composer {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.harness-subagent-composer input {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+}
+
+@media (max-width: 900px) {
+  .harness-body {
+    flex-direction: column;
+  }
+
+  .harness-subagents {
+    width: 100%;
+    border-left: none;
+    border-top: 1px solid var(--line-soft);
+  }
+
+  .harness-subagent-transcript {
+    max-height: 30vh;
+  }
+}

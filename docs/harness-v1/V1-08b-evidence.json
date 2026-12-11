@@ -1,0 +1,254 @@
+[
+  {
+    "wiki_page": "09-subagents.md",
+    "claim": "子代理面板是 session panel 的 section（order 200，位于变更请求之后、共享任务之前），不是独立页面",
+    "wiki_evidence": "packages/client/ui-subagent/src/client/index.ts:147-157",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "09-subagents.md",
+    "claim": "section 主体渲染 catalog 树与 5 行折叠；树有 role=tree 与方向键导航",
+    "wiki_evidence": "packages/client/ui-subagent/src/client/SubagentsSection.tsx:22,104-133; packages/client/ui-subagent/src/client/SubagentCatalog.tsx:578,622-623",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "09-subagents.md",
+    "claim": "目录行显示活动/模式/token/时长，并可把子会话在侧栏打开",
+    "wiki_evidence": "packages/client/ui-subagent/src/client/SubagentCatalog.tsx:273-289,386-401",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "09-subagents.md",
+    "claim": "面包屑提供兄弟切换浮层（同一 catalog 树）",
+    "wiki_evidence": "packages/client/ui-subagent/src/client/SubagentHeaderLineage.tsx:68,180-209",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "09-subagents.md",
+    "claim": "子会话 transcript 以 dsh-resource://subagentchat/session/<child>?parent=&mode= 资源在侧栏承载",
+    "wiki_evidence": "packages/client/ui-subagent/src/client/sidebar-chat/index.tsx:24,54-60,289-302",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "09-subagents.md",
+    "claim": "该侧栏 tab 内嵌共享 conversation 渲染（transcript/滚动），不是单独实现",
+    "wiki_evidence": "packages/client/ui-subagent/src/client/sidebar-chat/index.tsx:240-256,263-277",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "09-subagents.md",
+    "claim": "continuable 子保留普通输入框；one-shot 子只读 composer",
+    "wiki_evidence": "packages/client/ui-subagent/src/client/index.ts:47-54; packages/client/ui-subagent/src/client/SubagentReadOnlyComposer.tsx:19-31; packages/client/ui-subagent/README.md:48",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "09-subagents.md",
+    "claim": "停止就是会话普通 Stop 按钮（running && steeringAvailable && sending），双击 Escape 亦可停止",
+    "wiki_evidence": "packages/client/ui-conversation/src/client/skeleton/InputBar.tsx:386,552-567; packages/client/ui-conversation/src/client/stop-sequence.ts:38-52",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "09-subagents.md",
+    "claim": "状态指示由 sessionActivities 注册 subagents 源与进度文案提供",
+    "wiki_evidence": "packages/client/ui-subagent/src/client/index.ts:71-101; packages/client/ui-subagent/src/client/SubagentsSection.tsx:143-149",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "09-subagents.md",
+    "claim": "DSH 没有独立子代理页面；控制面 = 面板 section + 面包屑切换 + 侧栏子会话",
+    "wiki_evidence": "packages/client/ui-subagent/README.md:12,34",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "09-subagents.md",
+    "claim": "catalog 条目类型 = subagentCatalog 投影条目 + activity running|inactive",
+    "wiki_evidence": "packages/client/ui-subagent/src/client/SubagentCatalog.tsx:19-34",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "09-subagents.md",
+    "claim": "列子代 = 直接读 subagentCatalog 投影，不调用列表端点",
+    "wiki_evidence": "packages/client/ui-subagent/src/client/SubagentCatalog.tsx:499-518",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "11-api-client.md",
+    "claim": "client contract 暴露 subagentAddress/retain/refreshProjections",
+    "wiki_evidence": "packages/api/session-controller/src/client/contract/sessions.ts:76,112-117,124",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "11-api-client.md",
+    "claim": "会话 prompt(content, mode) 以 queue 追加 turn / steer 打断运行 turn",
+    "wiki_evidence": "packages/api/session-controller/src/client/contract/session.ts:98-103",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "11-api-client.md",
+    "claim": "子代理 prompt 路由到 subagents/prompt（childSessionId + delivery）",
+    "wiki_evidence": "packages/api/session-controller/src/client/sessions/session.ts:305-311",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "11-api-client.md",
+    "claim": "子代理 interrupt 路由到 subagents/interruptByUser(childSessionId)；remote 命名空间为 prompt/interruptByUser",
+    "wiki_evidence": "packages/api/session-controller/src/client/sessions/session.ts:376-380; packages/api/session-controller/src/client/sessions/remotes.ts:27-36",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "11-api-client.md",
+    "claim": "通知经投影流与全局 control 流到达客户端",
+    "wiki_evidence": "packages/api/session-controller/src/client/transport.ts:112-129; packages/api/session-controller/src/client/sessions/service.ts:396-402",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "09-subagents.md",
+    "claim": "host 把 catalog 子会话合并进会话列表行（external 跳过）",
+    "wiki_evidence": "packages/api/session-controller/src/client/sessions/service.ts:682-703",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "11-api-client.md",
+    "claim": "snapshot 携带 subagent address、running、send/stop 错误（op=send|stop）",
+    "wiki_evidence": "packages/api/session-controller/src/client/contract/snapshot.ts:65-76",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "11-api-client.md",
+    "claim": "唯一的远程 mux 路径是 /api/remote.mux（流协议），unary RPC 为 POST <channel>/<endpoint>",
+    "wiki_evidence": "packages/api/gateway/src/stream-protocol.ts:7-8; packages/client/connection/src/client/rpc.ts:39-46; packages/client/connection/src/client/api-path.ts:7",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "11-api-client.md",
+    "claim": "子代理与会话的远程命名空间分别是 subagents 与 session",
+    "wiki_evidence": "packages/subagent/subagent/src/index.ts:214,490,543; packages/api/session-controller/src/index.ts:119,282,334",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "11-api-client.md",
+    "claim": "subagents/interruptByUser 在 viewer 分类中为 owner-only",
+    "wiki_evidence": "packages/experimental/liveshare/src/endpoint-classification.ts:255-257",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "09-subagents.md",
+    "claim": "面板活动状态只有 running|inactive；completed 需 lastTurnCompleted；panel activities 区分 stopping/failed/inactive",
+    "wiki_evidence": "packages/client/ui-subagent/src/client/SubagentCatalog.tsx:21,195-202,302; packages/client/ui-session-panel/src/client/activities.ts:12-24",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "09-subagents.md",
+    "claim": "turn/end 原因含 aborted/interrupted；stopped turn 渲染为 stopped；interrupted 显示 INTERRUPTED 失败",
+    "wiki_evidence": "packages/core/session/src/types.ts:193-214; packages/client/ui-chat/src/client/chat/TurnProcessNodeView.tsx:21; packages/client/ui-chat/src/client/chat/turn-error.ts:40-46",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "09-subagents.md",
+    "claim": "父 transcript 的 subagent-settled 通知按 stopReason 生成标题",
+    "wiki_evidence": "packages/client/ui-chat/src/client/chat/turn-trigger.ts:17-26,61",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "09-subagents.md",
+    "claim": "已知限制：UI 不区分 failure/cancellation/refusal，停止限于 composer 当前 turn",
+    "wiki_evidence": "packages/client/ui-subagent/README.md:128",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "09-subagents.md",
+    "claim": "子系统文档确认 subagentCatalog 投影列 local 子代、interruptByUser 为 remote",
+    "wiki_evidence": "docs/subsystems/subagent.md:286,672",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "16-target-architecture.md",
+    "claim": "普通子代理控制面自持身份、消息、发现、中断与 inbox 等待",
+    "wiki_evidence": "docs/architecture.md:148",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  }
+]

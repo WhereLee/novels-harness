@@ -9,7 +9,9 @@ import {
   pendingAsk,
   renderWindow,
   sessionSummary,
+  subagentChildren,
 } from "../../harness/views";
+import { SubagentPanel } from "./SubagentPanel";
 
 const STATUS_LABEL: Record<ConnectionStatus, string> = {
   connecting: "连接中",
@@ -35,6 +37,7 @@ export function HarnessChatPage() {
 
   const messages = useMemo(() => conversation(state), [state]);
   const windowed = useMemo(() => renderWindow(messages), [messages]);
+  const children = useMemo(() => subagentChildren(state), [state]);
   const draftTurn = assistantDraft(state);
   const ask = pendingAsk(state);
   const summary = sessionSummary(state);
@@ -74,6 +77,7 @@ export function HarnessChatPage() {
       data-repairs={state.repairs}
       data-message-count={messages.length}
       data-pending-count={state.pending.length}
+      data-subagent-count={children.length}
     >
       <header className="harness-topbar">
         <div>
@@ -92,7 +96,8 @@ export function HarnessChatPage() {
         </div>
       </header>
 
-      <main className="harness-chat">
+      <div className="harness-body">
+        <main className="harness-chat">
         <div className="harness-list" data-testid="harness-list">
           {windowed.hidden > 0 && (
             <div className="harness-hidden">
@@ -216,7 +221,13 @@ export function HarnessChatPage() {
           session {sessionId} · 事件 {state.cursor} · 消息{" "}
           {summary?.message_count ?? messages.length}
         </footer>
-      </main>
+        </main>
+        <SubagentPanel
+          sessionId={sessionId}
+          cursor={state.cursor}
+          children={children}
+        />
+      </div>
     </div>
   );
 }

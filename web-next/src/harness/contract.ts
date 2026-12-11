@@ -3,12 +3,22 @@
  * The client never folds domain state; it only stores whole Host values.
  */
 
-export const PROJECTION_KEYS = [
+export const BASE_PROJECTION_KEYS = [
   "transcript",
   "sessionList",
   "activeTurn",
   "latestTurn",
   "pendingAsk",
+] as const;
+
+export const EXTENSION_PROJECTION_KEYS = [
+  "subagentCatalog",
+  "subagentRun",
+] as const;
+
+export const PROJECTION_KEYS = [
+  ...BASE_PROJECTION_KEYS,
+  ...EXTENSION_PROJECTION_KEYS,
 ] as const;
 
 export type ProjectionKey = (typeof PROJECTION_KEYS)[number];
@@ -90,12 +100,38 @@ export type TurnView = {
 
 export type PendingAskView = { question: string; options?: string[] };
 
+export type SubagentCatalogEntry = {
+  childId: string;
+  name: string;
+  label: string;
+  mode: string;
+  createdAt: number;
+};
+
+export type SubagentCatalogView = { children: SubagentCatalogEntry[] };
+
+export type SubagentRunView = {
+  name: string | null;
+  runId: string | null;
+  status: string;
+  provider: string | null;
+  parentSessionId: string | null;
+  startedAt: number | null;
+  endedAt: number | null;
+  stopReason: string | null;
+  lastAssistantMessage: ContentBlock[] | null;
+  diagnostic: string | null;
+  interrupted: boolean;
+};
+
 export type ProjectionViewMap = {
   transcript: TranscriptView;
   sessionList: SessionListView;
   activeTurn: TurnView | null;
   latestTurn: TurnView | null;
   pendingAsk: PendingAskView | null;
+  subagentCatalog: SubagentCatalogView;
+  subagentRun: SubagentRunView;
 };
 
 export type ProjectionEntry<K extends ProjectionKey = ProjectionKey> = {

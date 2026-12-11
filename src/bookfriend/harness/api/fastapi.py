@@ -17,6 +17,7 @@ from fastapi.responses import JSONResponse
 from .controller import HarnessSessionService, ServiceError
 from .mux import MuxConnection
 from .protocol import PROJECTION_KEYS, item_frame
+from .subagent import SubagentControlService, register_subagent_routes
 
 PrincipalResolver = Callable[[WebSocket], str]
 TraceHook = Callable[[str, dict], None]
@@ -32,9 +33,11 @@ def create_router(
     principal_resolver: PrincipalResolver | None = None,
     http_principal: str = "owner",
     trace: TraceHook | None = None,
+    subagents: SubagentControlService | None = None,
 ) -> APIRouter:
     router = APIRouter()
     resolve = principal_resolver or _default_principal
+    register_subagent_routes(router, subagents, service, http_principal)
 
     def record(direction: str, frame: dict) -> None:
         if trace is None:
@@ -171,10 +174,13 @@ def create_app(
     principal_resolver: PrincipalResolver | None = None,
     http_principal: str = "owner",
     trace: TraceHook | None = None,
+    subagents: SubagentControlService | None = None,
 ) -> FastAPI:
     app = FastAPI(title="BookFriend Harness API")
     app.include_router(
-        create_router(service, principal_resolver, http_principal, trace)
+        create_router(
+            service, principal_resolver, http_principal, trace, subagents
+        )
     )
     return app
 

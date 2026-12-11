@@ -11,7 +11,16 @@ from .protocol import ERROR_CODES
 CONTRACT_VERSION = 1
 EXTENSIONS = {
     "jobs": {"owner": "V1-09", "stateVersion": 0},
-    "activations": {"owner": "V1-08", "stateVersion": 0},
+    "activations": {
+        "owner": "V1-08",
+        "stateVersion": 1,
+        "keys": ["subagentCatalog", "subagentRun"],
+        "viewSchemas": {
+            "subagentCatalog": "subagentCatalog.v1",
+            "subagentRun": "subagentRun.v1",
+        },
+        "implementedIn": "V1-08a",
+    },
 }
 
 

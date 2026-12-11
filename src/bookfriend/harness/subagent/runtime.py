@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
 import time
 import uuid
@@ -42,6 +43,7 @@ from .types import (
 
 CATALOG_VERSION = 3
 DESCRIPTOR_VERSION = 3
+_log = logging.getLogger(__name__)
 _DESCRIPTOR_KEYS = frozenset(
     {
         "version",
@@ -332,6 +334,7 @@ class SubagentRuntime:
         self._closed = False
         self._wait_seen: dict[str, set[str]] = {}
         self._settling: dict[str, threading.Event] = {}
+        self._session_listeners: list[Callable[[Session], None]] = []
         self._wait_cond = threading.Condition(self._lock)
 
     # ------------------------------------------------------------------ tree
@@ -349,6 +352,36 @@ class SubagentRuntime:
         with self._lock:
             if self._agents.get(agent.id) is agent:
                 del self._agents[agent.id]
+
+    def add_session_listener(
+        self, listener: Callable[[Session], None]
+    ) -> Callable[[], None]:
+        """Observe child sessions created or restored by this runtime."""
+
+        with self._lock:
+            self._session_listeners.append(listener)
+
+        def remove() -> None:
+            with self._lock:
+                try:
+                    self._session_listeners.remove(listener)
+                except ValueError:
+                    return
+
+        return remove
+
+    def _announce_session(self, session: Session) -> None:
+        with self._lock:
+            listeners = tuple(self._session_listeners)
+        for listener in listeners:
+            try:
+                listener(session)
+            except Exception:
+                _log.warning(
+                    "subagent session listener failed for %s",
+                    session.id,
+                    exc_info=True,
+                )
 
     def live_agent(self, session_id: str) -> Agent | None:
         with self._lock:
@@ -765,6 +798,7 @@ class SubagentRuntime:
             session.append("subagent/start", info.start_record())
             epoch_start_seq = session.seq
             session.flush()
+            self._announce_session(session)
 
             registry, capture = self._child_registry(spec)
             options = self._child_options(parent, spec, depth)
@@ -1195,6 +1229,7 @@ class SubagentRuntime:
             session.append("subagent/start", info.start_record())
             epoch_start_seq = session.seq
             session.flush()
+            self._announce_session(session)
             with self._lock:
                 parent = self._agents.get(parent_id)
             options = (

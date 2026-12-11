@@ -1,0 +1,219 @@
+[
+  {
+    "round": 1,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-11",
+    "implementation_commit": "uncommitted-v1-08b",
+    "fix_commit_under_review": "uncommitted-v1-08b",
+    "verdict": "blocking_open",
+    "findings": [
+      {
+        "id": "B1",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/api/subagent.py interrupt",
+        "evidence": "POST /subagents/interrupt resolved the name and called runtime.interrupt with user authority without a tree-membership check. Probes: cross-root interrupt returned 200 and aborted another root's child; unknown name returned 200 accepted. Fix: membership check against runtime.list_descendants(root.id) before interrupting, AGENT_NAME_NOT_FOUND (404); tests for cross-tree prompt/interrupt, ghost interrupt.",
+        "fix_commit": "uncommitted-s8b",
+        "re_review": "pass_after_round_2"
+      },
+      {
+        "id": "N1",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/api/subagent.py failure",
+        "evidence": "Unmapped error codes fell back to 400; now 500 INTERNAL with warning/exception logging.",
+        "fix_commit": "uncommitted-s8b",
+        "re_review": "pass_after_round_2"
+      },
+      {
+        "id": "N2",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/subagent/runtime.py _announce_session",
+        "evidence": "Listener failures were swallowed silently; now logged with exc_info.",
+        "fix_commit": "uncommitted-s8b",
+        "re_review": "pass_after_round_2"
+      },
+      {
+        "id": "N3",
+        "severity": "non-blocking",
+        "file_line": "tests/test_harness_v1_08b_*.py",
+        "evidence": "Missing registry/contract pin test, cross-tree/409/write-403/restore-announce cases, and no rendered panel test. Added tests/test_harness_v1_08b_registry.py (4), API tests to 13; panel DOM remains browser-covered because the web project has no DOM testing library.",
+        "fix_commit": "uncommitted-s8b",
+        "re_review": "pass_after_round_2"
+      },
+      {
+        "id": "N4",
+        "severity": "non-blocking",
+        "file_line": "web-next/src/features/harness/SubagentPanel.tsx",
+        "evidence": "Cursor-driven refetch fired one GET per parent seq with no stale-response guard. Fixed with 120ms debounce, no refetch when there are no children, and a request counter.",
+        "fix_commit": "uncommitted-s8b",
+        "re_review": "pass_after_round_2"
+      },
+      {
+        "id": "N5",
+        "severity": "non-blocking",
+        "file_line": "docs/harness-v1/V1-08b-subagent-control.md",
+        "evidence": "Doc claimed the fixture gains 2 projection entries (it keeps 5 with an extensions declaration), one mux for child transcript (second connection), 720px drawer (900px stacking), 29 evidence records (28), and unqualified ruff-green. All corrected; §15 records the S8 fixes.",
+        "fix_commit": "uncommitted-s8b",
+        "re_review": "pass_after_round_2"
+      },
+      {
+        "id": "N6",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/api/subagent.py check",
+        "evidence": "NOT_CONFIGURED was returned before authorization, letting unauthorized callers probe configuration. Authorize now runs first.",
+        "fix_commit": "uncommitted-s8b",
+        "re_review": "pass_after_round_2"
+      },
+      {
+        "id": "N7",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/api/subagent.py prompt",
+        "evidence": "delivery null/0 were coerced to steer; missing delivery defaults to steer, while explicit null/0/unknown now map to 400 INVALID_ARGS.",
+        "fix_commit": "uncommitted-s8b",
+        "re_review": "pass_after_round_2"
+      },
+      {
+        "id": "N8",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/api/subagent.py tree_authorizer",
+        "evidence": "The helper is owner-only across any rooted lineage and is not wired into create_app; documented as an optional host seam while the default stays owner-only and root binding provides isolation.",
+        "fix_commit": "uncommitted-s8b",
+        "re_review": "pass_after_round_2"
+      },
+      {
+        "id": "N9",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/api/subagent.py list_view",
+        "evidence": "activationStatus orphaned was derived from the turn interrupted flag, which a user interrupt also sets. Now derived from the recover diagnostic prefix on subagent/end.",
+        "fix_commit": "uncommitted-s8b",
+        "re_review": "pass_after_round_2"
+      }
+    ],
+    "round_summary": "1 blocking (interrupt tree membership) + 9 non-blocking; fixes applied with registry/API tests and doc corrections."
+  },
+  {
+    "round": 2,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-11",
+    "implementation_commit": "uncommitted-v1-08b",
+    "fix_commit_under_review": "uncommitted-s8b",
+    "verdict": "zero_blocking",
+    "findings": [
+      {
+        "id": "R2-A",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/api/subagent.py handlers",
+        "evidence": "failure()'s generic 500 branch was unreachable because handlers only caught typed errors; unexpected exceptions escaped to FastAPI's plain-text 500 without logging. All three handlers now catch Exception and route through failure() (500 INTERNAL + log).",
+        "fix_commit": "uncommitted-s8c",
+        "re_review": "pass_after_round_3"
+      },
+      {
+        "id": "R2-B",
+        "severity": "non-blocking",
+        "file_line": "tests/test_harness_v1_08b_api.py",
+        "evidence": "N6 ordering (authorize before NOT_CONFIGURED) was unpinned. Added test_authorization_precedes_configuration (denying authorizer + no control plane -> 403).",
+        "fix_commit": "uncommitted-s8c",
+        "re_review": "pass_after_round_3"
+      },
+      {
+        "id": "R2-C",
+        "severity": "non-blocking",
+        "file_line": "tests/test_harness_v1_08b_api.py",
+        "evidence": "N9 orphaned derivation was unpinned. Added test_recovered_orphan_reports_orphaned using the 08a recovery fixture (unpaired start + recover -> activationStatus orphaned, stopReason aborted).",
+        "fix_commit": "uncommitted-s8c",
+        "re_review": "pass_after_round_3"
+      },
+      {
+        "id": "R2-D",
+        "severity": "non-blocking",
+        "file_line": "scripts/v1_08b_demo.py build_app",
+        "evidence": "The gate run truncated the browser trace because build_app always reset it. Trace truncation and the trace hook now apply only in --serve mode; the final browser replay regenerated a 62.7KB trace.",
+        "fix_commit": "uncommitted-s8c",
+        "re_review": "pass_after_round_3"
+      },
+      {
+        "id": "R2-E",
+        "severity": "non-blocking",
+        "file_line": "docs/harness-v1/V1-08b-subagent-control.md",
+        "evidence": "Doc drift: 7b cross-tree code, list payload mode field, <720px vs 900px, listener lock wording. Corrected.",
+        "fix_commit": "uncommitted-s8c",
+        "re_review": "pass_after_round_3"
+      },
+      {
+        "id": "R2-H",
+        "severity": "non-blocking",
+        "file_line": "web-next/src/features/harness/SubagentPanel.tsx",
+        "evidence": "A session switch within the 120ms debounce could let a stale timer refetch the old session and overwrite the list. sessionId is now part of the cursor effect deps so the timer is cleared on switch (ref-write variant rejected by eslint react-hooks/refs).",
+        "fix_commit": "uncommitted-s8c",
+        "re_review": "pass_after_round_3"
+      },
+      {
+        "id": "R2-I",
+        "severity": "non-blocking",
+        "file_line": "web-next/src/features/harness/SubagentPanel.tsx",
+        "evidence": "Panel render/debounce/counter have no automated DOM coverage (no DOM testing library in the project); covered by the 6-check real-browser proof instead.",
+        "fix_commit": null,
+        "re_review": "documented"
+      }
+    ],
+    "round_summary": "B1 verified closed with a namespace/cross-root probe matrix; zero_blocking with 9 non-blocking notes; post-round fixes applied for the code/doc items, tests added, browser artifacts regenerated."
+  },
+  {
+    "round": 3,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-11",
+    "implementation_commit": "uncommitted-v1-08b",
+    "fix_commit_under_review": "uncommitted-s8c",
+    "verdict": "zero_blocking",
+    "findings": [
+      {
+        "id": "R3-1",
+        "severity": "non-blocking",
+        "file_line": "tests/test_harness_v1_08b_api.py unexpected_errors",
+        "evidence": "Route catch-all (subagent.py:229,247,258) was unpinned: mutating to (ServiceError, SubagentError) kept all 24 tests green. Added test_unexpected_errors_map_to_500 (monkeypatch list_view raises RuntimeError -> 500 INTERNAL JSON).",
+        "fix_commit": "uncommitted-s8d",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "R3-2",
+        "severity": "non-blocking",
+        "file_line": "tests/test_harness_v1_08b_api.py test_recovered_orphan_reports_orphaned",
+        "evidence": "R2-C test was non-discriminating: the dangling turn/start made repair emit turn/end interrupted, so the interrupted-flag mutant agreed. Fixture now appends a balanced turn/end completed, keeping interrupted=False; the mutant would report settled.",
+        "fix_commit": "uncommitted-s8d",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "R3-3",
+        "severity": "non-blocking",
+        "file_line": "web-next/src/features/harness/SubagentPanel.tsx cursor effect",
+        "evidence": "R2-H session-switch dep has no automated pin; eslint-disable-next-line also masks future dep omissions. No DOM testing library in project; covered by the 6-check real-browser proof, same disposition as R2-I.",
+        "fix_commit": null,
+        "re_review": "documented"
+      },
+      {
+        "id": "R3-4",
+        "severity": "non-blocking",
+        "file_line": "docs/harness-v1/V1-08b-subagent-control.md:91",
+        "evidence": "Prompt contract line still said cross-tree/unauthorized -> 403 UNAUTHORIZED, contradicting §6.6 and actual 404. Reworded to 404 AGENT_NAME_NOT_FOUND.",
+        "fix_commit": "uncommitted-s8d",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "R3-5",
+        "severity": "non-blocking",
+        "file_line": "docs/harness-v1/V1-08b-subagent-control.md §6.5/§7b",
+        "evidence": "Doc described Stop-then-queue; demo/browser actually queue-restore (running) then Stop (aborted). Scenario order corrected in both places.",
+        "fix_commit": "uncommitted-s8d",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "R3-6",
+        "severity": "non-blocking",
+        "file_line": "docs/harness-v1/V1-08b-subagent-control.md §14",
+        "evidence": "S6 self-review metrics were stale (5 checks/44 frames); final browser artifact is 6 checks/15 frames. Updated with S8-final values and a note.",
+        "fix_commit": "uncommitted-s8d",
+        "re_review": "fixed_in_round"
+      }
+    ],
+    "round_summary": "Post-round-2 verification: 856 passed/4 skipped, ruff clean, web 64 tests/build/lint green, demo 15/15 in temp copy, committed trace byte-identical (sha256 6b2963..., 62756 B). Mutation checks: R2-B pinned; B1 cross-root probe still 404 with victim live; R2-A and R2-C were unpinned (now fixed with R3-1/R3-2 tests); docs corrected. zero_blocking."
+  }
+]

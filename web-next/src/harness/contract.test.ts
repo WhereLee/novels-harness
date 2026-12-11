@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import contract from "../../../docs/harness-v1/V1-06-contract.json";
 import {
+  BASE_PROJECTION_KEYS,
   ERROR_CODES,
+  EXTENSION_PROJECTION_KEYS,
   PROJECTION_KEYS,
   ProtocolViolation,
   decodeServerFrame,
@@ -25,7 +27,10 @@ const fixture = contract as unknown as Fixture;
 describe("V1-06 contract fixture", () => {
   it("matches the client constants", () => {
     expect(Object.keys(fixture.projections).sort()).toEqual(
-      [...PROJECTION_KEYS].sort(),
+      [...BASE_PROJECTION_KEYS].sort(),
+    );
+    expect([...PROJECTION_KEYS].sort()).toEqual(
+      [...BASE_PROJECTION_KEYS, ...EXTENSION_PROJECTION_KEYS].sort(),
     );
     expect([...fixture.errors].sort()).toEqual([...ERROR_CODES].sort());
   });

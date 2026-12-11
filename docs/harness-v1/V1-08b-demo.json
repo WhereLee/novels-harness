@@ -1,0 +1,95 @@
+{
+  "stage": "V1-08b",
+  "generated_at": "2026-12-11T11:25:47Z",
+  "dsh_commit": "da0d9842537f4ce472691d53ad9467eaa5a0b0a8",
+  "session_id": "v1-08b-root",
+  "child_id": "aa6900f2f5cf4c5ea77530e3e22cfa65",
+  "checks": [
+    {
+      "name": "submit accepted",
+      "pass": true,
+      "detail": "200"
+    },
+    {
+      "name": "list shows the running child",
+      "pass": true,
+      "detail": "[{\"name\": \"researcher\", \"path\": \"researcher\", \"childId\": \"aa6900f2f5cf4c5ea77530e3e22cfa65\", \"label\": \"research evidence\", \"status\": \"running\", \"activationStatus\": \"live\", \"stopReason\": null}]"
+    },
+    {
+      "name": "steer accepted",
+      "pass": true,
+      "detail": "200"
+    },
+    {
+      "name": "list shows completed after settle",
+      "pass": true,
+      "detail": "[{\"name\": \"researcher\", \"path\": \"researcher\", \"childId\": \"aa6900f2f5cf4c5ea77530e3e22cfa65\", \"label\": \"research evidence\", \"status\": \"inactive\", \"activationStatus\": \"settled\", \"stopReason\": \"completed\"}]"
+    },
+    {
+      "name": "steer visible in the child transcript",
+      "pass": true,
+      "detail": "[\"[{'type': 'text', 'text': 'initial findings'}]\", \"[{'type': 'text', 'text': 'after steer: caveat added'}]\"]"
+    },
+    {
+      "name": "queue accepted",
+      "pass": true,
+      "detail": "200"
+    },
+    {
+      "name": "restored epoch reports running",
+      "pass": true,
+      "detail": "[{\"name\": \"researcher\", \"path\": \"researcher\", \"childId\": \"aa6900f2f5cf4c5ea77530e3e22cfa65\", \"label\": \"research evidence\", \"status\": \"running\", \"activationStatus\": \"live\", \"stopReason\": null}]"
+    },
+    {
+      "name": "interrupt accepted",
+      "pass": true,
+      "detail": "200"
+    },
+    {
+      "name": "interrupt settles the epoch as aborted",
+      "pass": true,
+      "detail": "aborted"
+    },
+    {
+      "name": "list shows the aborted stop reason",
+      "pass": true,
+      "detail": "[{\"name\": \"researcher\", \"path\": \"researcher\", \"childId\": \"aa6900f2f5cf4c5ea77530e3e22cfa65\", \"label\": \"research evidence\", \"status\": \"inactive\", \"activationStatus\": \"settled\", \"stopReason\": \"aborted\"}]"
+    },
+    {
+      "name": "notices cover completed and aborted",
+      "pass": true,
+      "detail": "['aborted', 'completed']"
+    },
+    {
+      "name": "child session readable with subagentRun projection",
+      "pass": true,
+      "detail": "200"
+    },
+    {
+      "name": "unknown agent maps to 404 AGENT_NAME_NOT_FOUND",
+      "pass": true,
+      "detail": "404"
+    },
+    {
+      "name": "empty message maps to 400 INVALID_ARGS",
+      "pass": true,
+      "detail": "400"
+    },
+    {
+      "name": "unknown root maps to 404 NOT_FOUND",
+      "pass": true,
+      "detail": "404"
+    }
+  ],
+  "notices": [
+    {
+      "stopReason": "completed",
+      "summary": "Background subagent researcher finished and will do no further work unless you send it more."
+    },
+    {
+      "stopReason": "aborted",
+      "summary": "Background subagent researcher was stopped before it finished."
+    }
+  ],
+  "verdict": "pass"
+}

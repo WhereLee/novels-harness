@@ -1,0 +1,187 @@
+{
+  "stage": "V1-08b",
+  "generated_at": "2026-12-11T11:27:08.385Z",
+  "page": "http://127.0.0.1:8000/harness/v1-08b-root",
+  "demo_state": {
+    "childId": "5d3e6cfdb8ef4bc8bc3a50bed78882ea",
+    "liveChildren": [],
+    "notices": 2,
+    "seq": 32,
+    "sessionId": "v1-08b-root"
+  },
+  "dom": {
+    "children": "1",
+    "note": [
+      "已请求停止"
+    ],
+    "pageStatus": "live",
+    "paneStatus": "aborted",
+    "row": "researcherresearch evidenceinactive · aborted",
+    "seq": "32",
+    "transcript": "输入Agent lead sent a message: research the topicYour final answer is delivered automatically if your parent is still online. Include the result and relevant evidence in that answer; the parent does not receive your full transcript, tool output, or reasoning. If your last action is a message to your parent, the completion notice omits your final answer; include the result and relevant evidence in that message.子代理initial findings输入Agent lead sent a message: add a caveat子代理after steer: caveat added输入Agent lead sent a message: follow up",
+    "transcriptCount": "5"
+  },
+  "before_stop": {
+    "paneStatus": "running",
+    "rowText": "researcherresearch evidencerunning",
+    "stopDisabled": false
+  },
+  "checks": [
+    {
+      "name": "panel lists the delegated child",
+      "pass": true
+    },
+    {
+      "name": "child pane opens with the task transcript",
+      "pass": true
+    },
+    {
+      "name": "steer visible and consumed",
+      "pass": true
+    },
+    {
+      "name": "queue restores a running epoch",
+      "pass": true
+    },
+    {
+      "name": "stop settles aborted",
+      "pass": true
+    },
+    {
+      "name": "no console errors",
+      "pass": true
+    }
+  ],
+  "console": {
+    "total": 0,
+    "values": []
+  },
+  "network": {
+    "total": 15,
+    "values": [
+      {
+        "reqid": 81,
+        "method": "GET",
+        "url": "http://127.0.0.1:8000/api/harness/sessions/v1-08b-root/subagents",
+        "resourceType": "fetch",
+        "status": 200,
+        "mimeType": "application/json"
+      },
+      {
+        "reqid": 82,
+        "method": "POST",
+        "url": "http://127.0.0.1:8000/api/harness/sessions/v1-08b-root/messages",
+        "resourceType": "fetch",
+        "status": 200,
+        "mimeType": "application/json"
+      },
+      {
+        "reqid": 83,
+        "method": "GET",
+        "url": "http://127.0.0.1:8000/api/harness/sessions/v1-08b-root/subagents",
+        "resourceType": "fetch",
+        "status": 200,
+        "mimeType": "application/json"
+      },
+      {
+        "reqid": 84,
+        "method": "GET",
+        "url": "http://127.0.0.1:8000/api/harness/sessions/v1-08b-root/subagents",
+        "resourceType": "fetch",
+        "status": 200,
+        "mimeType": "application/json"
+      },
+      {
+        "reqid": 85,
+        "method": "POST",
+        "url": "http://127.0.0.1:8000/api/harness/sessions/v1-08b-root/subagents/prompt",
+        "resourceType": "fetch",
+        "status": 200,
+        "mimeType": "application/json"
+      },
+      {
+        "reqid": 86,
+        "method": "GET",
+        "url": "http://127.0.0.1:8000/api/harness/sessions/v1-08b-root/subagents",
+        "resourceType": "fetch",
+        "status": 200,
+        "mimeType": "application/json"
+      },
+      {
+        "reqid": 87,
+        "method": "POST",
+        "url": "http://127.0.0.1:8000/api/demo/gate/gate1",
+        "resourceType": "fetch",
+        "status": 200,
+        "mimeType": "application/json"
+      },
+      {
+        "reqid": 88,
+        "method": "GET",
+        "url": "http://127.0.0.1:8000/api/harness/sessions/v1-08b-root/subagents",
+        "resourceType": "fetch",
+        "status": 200,
+        "mimeType": "application/json"
+      },
+      {
+        "reqid": 89,
+        "method": "POST",
+        "url": "http://127.0.0.1:8000/api/harness/sessions/v1-08b-root/subagents/prompt",
+        "resourceType": "fetch",
+        "status": 200,
+        "mimeType": "application/json"
+      },
+      {
+        "reqid": 90,
+        "method": "GET",
+        "url": "http://127.0.0.1:8000/api/harness/sessions/v1-08b-root/subagents",
+        "resourceType": "fetch",
+        "status": 200,
+        "mimeType": "application/json"
+      },
+      {
+        "reqid": 91,
+        "method": "POST",
+        "url": "http://127.0.0.1:8000/api/harness/sessions/v1-08b-root/subagents/interrupt",
+        "resourceType": "fetch",
+        "status": 200,
+        "mimeType": "application/json"
+      },
+      {
+        "reqid": 92,
+        "method": "GET",
+        "url": "http://127.0.0.1:8000/api/harness/sessions/v1-08b-root/subagents",
+        "resourceType": "fetch",
+        "status": 200,
+        "mimeType": "application/json"
+      },
+      {
+        "reqid": 93,
+        "method": "POST",
+        "url": "http://127.0.0.1:8000/api/demo/gate/gate2",
+        "resourceType": "fetch",
+        "status": 200,
+        "mimeType": "application/json"
+      },
+      {
+        "reqid": 94,
+        "method": "GET",
+        "url": "http://127.0.0.1:8000/api/harness/sessions/v1-08b-root/subagents",
+        "resourceType": "fetch",
+        "status": 200,
+        "mimeType": "application/json"
+      },
+      {
+        "reqid": 95,
+        "method": "GET",
+        "url": "http://127.0.0.1:8000/api/demo/state",
+        "resourceType": "fetch",
+        "status": 200,
+        "mimeType": "application/json"
+      }
+    ]
+  },
+  "snapshot": {
+    "filePath": "C:/Users/lrs/Desktop/btxt/v2/docs/harness-v1/V1-08b-browser-snapshot.txt"
+  }
+}

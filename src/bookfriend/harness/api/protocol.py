@@ -5,9 +5,11 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 CLIENT_FRAME_TYPES = frozenset({"open", "accept", "cancel"})
-PROJECTION_KEYS = frozenset(
+BASE_PROJECTION_KEYS = frozenset(
     {"transcript", "sessionList", "activeTurn", "latestTurn", "pendingAsk"}
 )
+EXTENSION_PROJECTION_KEYS = frozenset({"subagentCatalog", "subagentRun"})
+PROJECTION_KEYS = BASE_PROJECTION_KEYS | EXTENSION_PROJECTION_KEYS
 SERVER_FRAME_TYPES = frozenset({"open", "item", "end", "error"})
 ERROR_CODES = frozenset(
     {
@@ -235,8 +237,10 @@ def error_frame(
 
 
 __all__ = [
+    "BASE_PROJECTION_KEYS",
     "CLIENT_FRAME_TYPES",
     "ERROR_CODES",
+    "EXTENSION_PROJECTION_KEYS",
     "PROJECTION_KEYS",
     "SERVER_FRAME_TYPES",
     "ProtocolError",

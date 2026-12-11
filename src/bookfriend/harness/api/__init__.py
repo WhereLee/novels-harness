@@ -13,8 +13,10 @@ from .contract import (
 from .controller import HarnessSessionService, ServiceError
 from .mux import MuxConnection, StreamHandle
 from .protocol import (
+    BASE_PROJECTION_KEYS,
     CLIENT_FRAME_TYPES,
     ERROR_CODES,
+    EXTENSION_PROJECTION_KEYS,
     PROJECTION_KEYS,
     SERVER_FRAME_TYPES,
     ProtocolError,
@@ -26,11 +28,18 @@ from .protocol import (
     open_frame,
 )
 from .stream import ProjectionStream, StreamProtocolError
+from .subagent import (
+    SubagentControlService,
+    register_subagent_routes,
+    tree_authorizer,
+)
 
 __all__ = [
+    "BASE_PROJECTION_KEYS",
     "CLIENT_FRAME_TYPES",
     "CONTRACT_VERSION",
     "ERROR_CODES",
+    "EXTENSION_PROJECTION_KEYS",
     "EXTENSIONS",
     "HarnessSessionService",
     "MuxConnection",
@@ -41,6 +50,7 @@ __all__ = [
     "ServiceError",
     "StreamHandle",
     "StreamProtocolError",
+    "SubagentControlService",
     "build_contract_fixture",
     "decode_client_frame",
     "decode_server_frame",
@@ -50,7 +60,9 @@ __all__ = [
     "open_frame",
     "patch_entries",
     "projection_entries",
+    "register_subagent_routes",
     "snapshot_contract",
+    "tree_authorizer",
     "view_schema",
     "write_contract_fixture",
 ]
