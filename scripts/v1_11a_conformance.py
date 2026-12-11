@@ -9,6 +9,7 @@ collected == passed + failed + skipped, skips only live-LLM gates.
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -120,6 +121,7 @@ def run_pytest(seed: str, patterns: list[str]) -> dict:
 
 def run_vitest() -> dict:
     started = time.perf_counter()
+    env = {**os.environ, "NO_COLOR": "1", "FORCE_COLOR": "0"}
     proc = subprocess.run(
         "npx vitest run --reporter=dot",
         cwd=ROOT / "web-next",
@@ -128,12 +130,17 @@ def run_vitest() -> dict:
         encoding="utf-8",
         errors="replace",
         shell=True,
+        env=env,
     )
     elapsed = int((time.perf_counter() - started) * 1000)
+    clean = re.sub(r"\[[0-9;]*m", "", proc.stdout)
     tests = files = 0
-    for line in proc.stdout.splitlines():
-        m = re.search(r"Tests\s+(\d+) passed", line)
+    for line in clean.splitlines():
+        m = re.search(r"Tests\s+(\d+) failed \| (\d+) passed", line)
         if m:
+            tests = int(m.group(2))
+        m = re.search(r"Tests\s+(\d+) passed", line)
+        if m and not tests:
             tests = int(m.group(1))
         f = re.search(r"Test Files\s+(\d+) passed", line)
         if f:
@@ -167,6 +174,15 @@ def check_artifacts(seed: str, names: list[str]) -> dict:
             except json.JSONDecodeError:
                 payload = {}
             status = str(payload.get("status") or "")
+            if not status and {"total", "passed", "failed"} <= set(payload):
+                total = int(payload.get("total") or 0)
+                passed_count = int(payload.get("passed") or 0)
+                failed_count = int(payload.get("failed") or 0)
+                status = (
+                    "passed"
+                    if total > 0 and failed_count == 0 and passed_count == total
+                    else "failed"
+                )
             entry["status"] = status or "unknown"
             entry["commit"] = payload.get("provenance", {}).get("commit", "")
             if status != "passed":
