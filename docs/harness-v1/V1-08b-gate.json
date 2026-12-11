@@ -1,0 +1,51 @@
+[
+  {
+    "gate": "G0",
+    "command": "python --version; python -m ruff --version; (cd ../dsh-src && git rev-parse HEAD); node --version",
+    "output_summary": "Python 3.13.7; ruff 0.15.17; DSH HEAD da0d9842537f4ce472691d53ad9467eaa5a0b0a8 matches STATE.json pin; Node v24.22.3",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G1",
+    "command": "python -X utf8 scripts/audit_evidence.py",
+    "output_summary": "checked=1298 missing_path=0 bad_range=0 snippet_miss=0 page_without_evidence=0; V1-08b-evidence.json 28 records source_verified",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G2",
+    "command": "python -X utf8 -m pytest tests -q; python -X utf8 -m ruff check src tests scripts",
+    "output_summary": "857 passed, 4 skipped (live-LLM gated); ruff all checks passed",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G3",
+    "command": "cd web-next && npm test && npm run build && npm run lint",
+    "output_summary": "8 files / 64 tests passed (incl. subagent views/api/contract split); tsc + vite build pass; lint clean",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G4",
+    "command": "cat docs/harness-v1/V1-08b-review-ledger.json",
+    "output_summary": "round1 blocking_open (interrupt tree membership + 9 non-blocking) -> round2 zero_blocking -> round3 zero_blocking; B1 cross-root probe matrix closed; R2-A/R2-C mutation-blind spots pinned in round 3; reviewer contexts independent",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G5",
+    "command": "python -X utf8 scripts/v1_08b_demo.py; in-app browser replay against --serve",
+    "output_summary": "demo verdict pass 15/15 checks (delegation, steer, queue cold restore, interrupt aborted, notices); real browser 6/6 checks (panel child row, transcript, steer consumed, queue restore running, stop aborted, console 0); trace 62.7KB, 15 fetch/xhr frames all 200; artifacts V1-08b-demo.json / V1-08b-browser.json",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G6",
+    "command": "git status --porcelain; git log --oneline; python -X utf8 -m pytest tests -q",
+    "output_summary": "Phase commit 40acc50 contains implementation, tests, demo, web panel and browser artifacts; docs sync commit follows; Python 857 passed",
+    "result": "PASS",
+    "date": "2026-12-11"
+  }
+]
