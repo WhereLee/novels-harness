@@ -6,7 +6,10 @@
     "source_verified": true,
     "drift": null,
     "verifier": "implementer",
-    "date": "2026-12-12"
+    "date": "2026-12-12",
+    "commit": "a945ff13552a937723824cb156af36cae946cd53",
+    "command": "python scripts/audit_evidence.py (DSH wiki snippet audit)",
+    "generatedAt": "2026-12-11T21:36:21.622643+00:00"
   },
   {
     "wiki_page": "17-migration-saas.md",
@@ -15,7 +18,10 @@
     "source_verified": true,
     "drift": null,
     "verifier": "implementer",
-    "date": "2026-12-12"
+    "date": "2026-12-12",
+    "commit": "a945ff13552a937723824cb156af36cae946cd53",
+    "command": "python scripts/audit_evidence.py (DSH wiki snippet audit)",
+    "generatedAt": "2026-12-11T21:36:21.622643+00:00"
   },
   {
     "wiki_page": "17-migration-saas.md",
@@ -24,7 +30,10 @@
     "source_verified": true,
     "drift": "cancelled/error/指纹过期 turn 按旧可见性隐藏于 transcript，文本保留在 legacy/turn（D-61）；compaction 只导 start/end + legacy 记录（D-67）",
     "verifier": "implementer",
-    "date": "2026-12-12"
+    "date": "2026-12-12",
+    "commit": "a945ff13552a937723824cb156af36cae946cd53",
+    "command": "python scripts/audit_evidence.py (DSH wiki snippet audit)",
+    "generatedAt": "2026-12-11T21:36:21.622643+00:00"
   },
   {
     "wiki_page": "17-migration-saas.md",
@@ -33,7 +42,10 @@
     "source_verified": true,
     "drift": null,
     "verifier": "implementer",
-    "date": "2026-12-12"
+    "date": "2026-12-12",
+    "commit": "a945ff13552a937723824cb156af36cae946cd53",
+    "command": "python scripts/audit_evidence.py (DSH wiki snippet audit)",
+    "generatedAt": "2026-12-11T21:36:21.622643+00:00"
   },
   {
     "wiki_page": "17-migration-saas.md",
@@ -42,7 +54,10 @@
     "source_verified": true,
     "drift": "scripts/v1_10b_shadow.py 记录 answer 指纹、citations 数量、tool 列表、usage 与 status；引用存在性判等，usage/引用数量差异按 D-52 记录不判等（D-62）",
     "verifier": "implementer",
-    "date": "2026-12-12"
+    "date": "2026-12-12",
+    "commit": "a945ff13552a937723824cb156af36cae946cd53",
+    "command": "python scripts/audit_evidence.py (DSH wiki snippet audit)",
+    "generatedAt": "2026-12-11T21:36:21.622643+00:00"
   },
   {
     "wiki_page": "17-migration-saas.md",
@@ -51,7 +66,10 @@
     "source_verified": true,
     "drift": null,
     "verifier": "implementer",
-    "date": "2026-12-12"
+    "date": "2026-12-12",
+    "commit": "a945ff13552a937723824cb156af36cae946cd53",
+    "command": "python scripts/audit_evidence.py (DSH wiki snippet audit)",
+    "generatedAt": "2026-12-11T21:36:21.622643+00:00"
   },
   {
     "wiki_page": "17-migration-saas.md",
@@ -60,7 +78,10 @@
     "source_verified": true,
     "drift": null,
     "verifier": "implementer",
-    "date": "2026-12-12"
+    "date": "2026-12-12",
+    "commit": "a945ff13552a937723824cb156af36cae946cd53",
+    "command": "python scripts/audit_evidence.py (DSH wiki snippet audit)",
+    "generatedAt": "2026-12-11T21:36:21.622643+00:00"
   },
   {
     "wiki_page": "17-migration-saas.md",
@@ -69,7 +90,10 @@
     "source_verified": true,
     "drift": "JsonlSessionPersistence.create 先用 .tmp 写 header+seed 再 os.replace（D-66）；未做 DSH 的 generation 前缀校验",
     "verifier": "implementer",
-    "date": "2026-12-12"
+    "date": "2026-12-12",
+    "commit": "a945ff13552a937723824cb156af36cae946cd53",
+    "command": "python scripts/audit_evidence.py (DSH wiki snippet audit)",
+    "generatedAt": "2026-12-11T21:36:21.622643+00:00"
   },
   {
     "wiki_page": "17-migration-saas.md",
@@ -78,7 +102,10 @@
     "source_verified": true,
     "drift": null,
     "verifier": "implementer",
-    "date": "2026-12-12"
+    "date": "2026-12-12",
+    "commit": "a945ff13552a937723824cb156af36cae946cd53",
+    "command": "python scripts/audit_evidence.py (DSH wiki snippet audit)",
+    "generatedAt": "2026-12-11T21:36:21.622643+00:00"
   },
   {
     "wiki_page": "17-migration-saas.md",
@@ -87,7 +114,10 @@
     "source_verified": true,
     "drift": null,
     "verifier": "implementer",
-    "date": "2026-12-12"
+    "date": "2026-12-12",
+    "commit": "a945ff13552a937723824cb156af36cae946cd53",
+    "command": "python scripts/audit_evidence.py (DSH wiki snippet audit)",
+    "generatedAt": "2026-12-11T21:36:21.622643+00:00"
   },
   {
     "wiki_page": "17-migration-saas.md",
@@ -96,6 +126,9 @@
     "source_verified": true,
     "drift": null,
     "verifier": "implementer",
-    "date": "2026-12-12"
+    "date": "2026-12-12",
+    "commit": "a945ff13552a937723824cb156af36cae946cd53",
+    "command": "python scripts/audit_evidence.py (DSH wiki snippet audit)",
+    "generatedAt": "2026-12-11T21:36:21.622643+00:00"
   }
 ]
