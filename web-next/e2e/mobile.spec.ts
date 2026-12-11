@@ -1,42 +1,17 @@
-import { expect, test, type APIRequestContext } from "@playwright/test";
-
-type Book = { id: string; title: string };
-type Session = { id: string; answered_count?: number; message_count?: number };
-
-async function pickSession(request: APIRequestContext): Promise<string> {
-  const books = (await (
-    await request.get("/api/books")
-  ).json()) as Book[];
-  test.skip(books.length === 0, "本地书库为空");
-  for (const book of books) {
-    const sessions = (await (
-      await request.get(`/api/books/${book.id}/sessions`)
-    ).json()) as Session[];
-    const session =
-      sessions.find((item) => (item.answered_count ?? 0) > 0) ?? sessions[0];
-    if (session) {
-      return `/books/${book.id}/sessions/${session.id}`;
-    }
-  }
-  test.skip(true, "这本书还没有会话");
-  throw new Error("unreachable");
-}
+import { expect, test } from "@playwright/test";
+import { pickSession, trackErrors } from "./harness";
 
 test("mobile drawer opens and closes without horizontal overflow", async ({
   page,
   request,
 }) => {
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text());
-  });
+  const errors = trackErrors(page);
 
-  const url = await pickSession(request);
-  await page.goto(url);
+  const picked = await pickSession(request);
+  await page.goto(picked.url);
 
   await expect(page.getByRole("textbox", { name: "输入问题" })).toBeVisible();
-  const openDrawer = page.getByRole("button", { name: "打开会话" });
+  const openDrawer = page.getByRole("button", { name: "会话列表" });
   await openDrawer.click();
 
   await expect(page.getByRole("button", { name: "新对话" }).first()).toBeVisible();

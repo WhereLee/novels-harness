@@ -137,7 +137,13 @@ export function HarnessBookPage() {
             queryKey: ["harness-sessions", bookId],
           });
           if (session.id === sessionId) {
-            navigate(`/books/${bookId}`, { replace: true });
+            const remaining = rows.filter((row) => row.id !== session.id);
+            navigate(
+              remaining[0]
+                ? `/books/${bookId}/sessions/${remaining[0].id}`
+                : `/books/${bookId}`,
+              { replace: true },
+            );
           }
         } catch (error) {
           setErrorBanner(errorText(error));

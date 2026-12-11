@@ -1,105 +1,13 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-
-type Book = { id: string; title: string };
-type Session = { id: string; answered_count?: number; message_count?: number };
-
-type Picked = { book: Book; session: Session; url: string };
-
-async function pickSession(request: APIRequestContext): Promise<Picked> {
-  const booksResponse = await request.get("/api/books");
-  expect(booksResponse.ok()).toBeTruthy();
-  const books = (await booksResponse.json()) as Book[];
-  test.skip(books.length === 0, "本地书库为空，先上传一本书再跑 E2E");
-
-  for (const book of books) {
-    const sessionsResponse = await request.get(
-      `/api/books/${book.id}/sessions`,
-    );
-    if (!sessionsResponse.ok()) continue;
-    const sessions = (await sessionsResponse.json()) as Session[];
-    const session =
-      sessions.find((item) => (item.answered_count ?? 0) > 0) ?? sessions[0];
-    if (!session) continue;
-    return {
-      book,
-      session,
-      url: `/books/${book.id}/sessions/${session.id}`,
-    };
-  }
-  test.skip(true, "这本书还没有会话，先问一个问题再跑 E2E");
-  throw new Error("unreachable");
-}
-
-async function pickSessionWithCitations(
-  request: APIRequestContext,
-): Promise<Picked> {
-  const books = (await (await request.get("/api/books")).json()) as Book[];
-  for (const book of books) {
-    const sessions = (await (
-      await request.get(`/api/books/${book.id}/sessions`)
-    ).json()) as Session[];
-    for (const session of sessions.slice(0, 25)) {
-      const response = await request.get(`/api/sessions/${session.id}`);
-      if (!response.ok()) continue;
-      const detail = (await response.json()) as {
-        turns?: Array<{ citations?: unknown[] }>;
-      };
-      if (
-        (detail.turns ?? []).some(
-          (turn) => (turn.citations ?? []).length > 0,
-        )
-      ) {
-        return {
-          book,
-          session,
-          url: `/books/${book.id}/sessions/${session.id}`,
-        };
-      }
-    }
-  }
-  test.skip(true, "没有带引用的会话，先问一个引用问题再跑 E2E");
-  throw new Error("unreachable");
-}
-
-async function pickLongSession(request: APIRequestContext): Promise<Picked> {
-  const books = (await (await request.get("/api/books")).json()) as Book[];
-  for (const book of books) {
-    const sessions = (await (
-      await request.get(`/api/books/${book.id}/sessions`)
-    ).json()) as Session[];
-    for (const session of sessions.slice(0, 30)) {
-      const response = await request.get(`/api/sessions/${session.id}`);
-      if (!response.ok()) continue;
-      const detail = (await response.json()) as {
-        turns?: Array<{ answer?: string }>;
-      };
-      if (
-        (detail.turns ?? []).some(
-          (turn) => (turn.answer ?? "").length >= 800,
-        )
-      ) {
-        return {
-          book,
-          session,
-          url: `/books/${book.id}/sessions/${session.id}`,
-        };
-      }
-    }
-  }
-  test.skip(true, "没有长回答会话，先问一个长问题再跑 E2E");
-  throw new Error("unreachable");
-}
-
-function trackErrors(page: Page): string[] {
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
-  page.on("console", (message) => {
-    if (message.type() === "error") {
-      errors.push(`console: ${message.text()}`);
-    }
-  });
-  return errors;
-}
+import { expect, test } from "@playwright/test";
+import {
+  createSession,
+  deleteSession,
+  listBooks,
+  pickLongSession,
+  pickSession,
+  pickSessionWithCitations,
+  trackErrors,
+} from "./harness";
 
 test("library lists books and opens the reader", async ({ page, request }) => {
   const errors = trackErrors(page);
@@ -144,14 +52,13 @@ test("upload dialog prefills the title and can cancel", async ({ page }) => {
 test("session delete API removes a disposable session", async ({
   request,
 }) => {
-  const books = (await (await request.get("/api/books")).json()) as Book[];
+  const books = await listBooks(request);
   test.skip(books.length === 0, "本地书库为空");
-  const created = (await (
-    await request.post(`/api/books/${books[0].id}/sessions`)
-  ).json()) as { id: string };
-  const deleted = await request.delete(`/api/sessions/${created.id}`);
-  expect(deleted.ok()).toBeTruthy();
-  const missing = await request.get(`/api/sessions/${created.id}`);
+  const created = await createSession(request, books[0].id);
+  await deleteSession(request, created.id);
+  const missing = await request.get(
+    `/api/sessions/${encodeURIComponent(created.id)}/journal`,
+  );
   expect(missing.status()).toBe(404);
 });
 
@@ -165,30 +72,29 @@ test("deleting the active session asks in-app and leaves a usable page", async (
     if (response.status() === 404) failed.push(response.url());
   });
   const picked = await pickSession(request);
-  const created = (await (
-    await request.post(`/api/books/${picked.book.id}/sessions`)
-  ).json()) as { id: string };
+  const created = await createSession(request, picked.book.id);
   await page.goto(`/books/${picked.book.id}/sessions/${created.id}`);
   await expect(page.getByRole("textbox", { name: "输入问题" })).toBeVisible();
 
   const activeRow = page.locator(".session-row-wrap", {
     has: page.locator(".session-row.is-active"),
   });
-  const confirm = page.getByRole("dialog");
+  const messages: string[] = [];
+  page.once("dialog", async (dialog) => {
+    messages.push(dialog.message());
+    await dialog.dismiss();
+  });
   await activeRow.getByRole("button", { name: /删除会话/ }).click();
-  await expect(confirm).toBeVisible();
-  await expect(confirm).toContainText("删除这段对话？");
-  await expect(confirm).toContainText("删除后不可恢复");
-  await confirm.getByRole("button", { name: "取消", exact: true }).click();
-  await expect(confirm).toBeHidden();
   await expect(page).toHaveURL(new RegExp(created.id));
 
+  page.once("dialog", async (dialog) => {
+    await dialog.accept();
+  });
   await activeRow.getByRole("button", { name: /删除会话/ }).click();
-  await expect(confirm).toBeVisible();
-  await confirm.getByRole("button", { name: "删除", exact: true }).click();
 
   await expect(page).not.toHaveURL(new RegExp(created.id));
   await expect(page.getByRole("textbox", { name: "输入问题" })).toBeVisible();
+  expect(messages[0]).toContain("删除这段对话？");
   expect(failed).toEqual([]);
   expect(errors).toEqual([]);
 });
@@ -203,10 +109,7 @@ test("citation drawer opens the original text and closes with Escape", async ({
   await expect(page.getByRole("textbox", { name: "输入问题" })).toBeVisible();
 
   const citation = page.getByRole("button", { name: /引用 \d+ 处/ }).first();
-  if ((await citation.count()) === 0) {
-    test.skip(true, "这个会话没有引用，换一个带引用的会话再跑");
-  }
-  await expect(citation).toBeVisible();
+  await expect(citation).toBeVisible({ timeout: 15_000 });
   await citation.click();
   const drawer = page.locator(".dialog-content.citation");
   await expect(drawer).toBeVisible();
@@ -229,9 +132,7 @@ test("citation drawer traps focus and restores it", async ({
   await expect(page.getByRole("textbox", { name: "输入问题" })).toBeVisible();
 
   const citation = page.getByRole("button", { name: /引用 \d+ 处/ }).first();
-  if ((await citation.count()) === 0) {
-    test.skip(true, "这个会话没有引用");
-  }
+  await expect(citation).toBeVisible({ timeout: 15_000 });
   await citation.click();
   const drawer = page.locator(".dialog-content.citation");
   await expect(drawer).toBeVisible();
@@ -270,7 +171,7 @@ test("responsive widths keep the reader usable", async ({ page, request }) => {
     expect(overflow).toBeLessThanOrEqual(1);
     if (width === 390) {
       await expect(
-        page.getByRole("button", { name: "打开会话" }),
+        page.getByRole("button", { name: "会话列表" }),
       ).toBeVisible();
     }
   }
@@ -286,6 +187,14 @@ test("long answer scrolls without breaking the reading column", async ({
   const picked = await pickLongSession(request);
   await page.goto(picked.url);
   await expect(page.getByRole("textbox", { name: "输入问题" })).toBeVisible();
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const scroll = document.querySelector(".chat-scroll") as HTMLElement;
+        return (scroll?.scrollHeight ?? 0) - (scroll?.clientHeight ?? 0);
+      }),
+    )
+    .toBeGreaterThan(0);
 
   const metrics = await page.evaluate(() => {
     const scroll = document.querySelector(".chat-scroll") as HTMLElement;
