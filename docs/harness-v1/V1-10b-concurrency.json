@@ -1,16 +1,18 @@
 {
-  "generatedAt": "2026-12-11T21:31:46.589136+00:00",
+  "generatedAt": "2026-12-11T21:35:42.561662+00:00",
   "provenance": {
-    "commit": "b4bae93ffef6e4cb73e3db12650ec261aee54120",
-    "dirty": true,
-    "dirtyCode": true,
+    "commit": "6c857d17e24f251046a02a72c69e7f098fba35c6",
+    "codeCommit": "a945ff13552a937723824cb156af36cae946cd53",
+    "dirty": false,
+    "dirtyCode": false,
     "codePaths": [
       "src",
       "scripts",
       "tests",
       "web-next/src",
       "pyproject.toml"
-    ]
+    ],
+    "command": "python scripts/v1_10b_concurrency.py"
   },
   "status": "passed",
   "probes": [
@@ -86,7 +88,7 @@
       {
         "case": "test_submit_rejected_while_delete_closes_runtime",
         "status": "passed",
-        "detail": "1 passed in 0.48s"
+        "detail": "1 passed in 0.41s"
       },
       {
         "case": "test_deleting_gate_blocks_writers_and_clear",
@@ -96,37 +98,37 @@
       {
         "case": "test_clear_pending_asks_appends_resolution",
         "status": "passed",
-        "detail": "1 passed in 0.59s"
+        "detail": "1 passed in 1.04s"
       },
       {
         "case": "test_end_replace_keeps_guard_until_close",
         "status": "passed",
-        "detail": "1 passed in 0.41s"
+        "detail": "1 passed in 0.46s"
       },
       {
         "case": "test_submit_rejected_while_replace_guard_held",
         "status": "passed",
-        "detail": "1 passed in 0.40s"
+        "detail": "1 passed in 0.45s"
       },
       {
         "case": "test_concurrent_journal_import_of_legacy",
         "status": "passed",
-        "detail": "1 passed in 0.42s"
+        "detail": "1 passed in 0.45s"
       },
       {
         "case": "test_delete_refuses_running_turn",
         "status": "passed",
-        "detail": "1 passed in 0.41s"
+        "detail": "1 passed in 0.47s"
       },
       {
         "case": "test_delete_is_tombstoned_and_survives_bootstrap",
         "status": "passed",
-        "detail": "1 passed in 0.42s"
+        "detail": "1 passed in 0.44s"
       },
       {
         "case": "test_tombstone_hides_unlinked_session_row",
         "status": "passed",
-        "detail": "1 passed in 0.41s"
+        "detail": "1 passed in 0.42s"
       },
       {
         "case": "test_book_sessions_skips_session_removed_during_read",
@@ -136,12 +138,12 @@
       {
         "case": "test_journal_missing_after_delete_race_raises_keyerror",
         "status": "passed",
-        "detail": "1 passed in 0.43s"
+        "detail": "1 passed in 0.42s"
       },
       {
         "case": "test_journal_refuses_import_while_session_deleting",
         "status": "passed",
-        "detail": "1 passed in 0.41s"
+        "detail": "1 passed in 0.42s"
       }
     ]
   }
