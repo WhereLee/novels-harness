@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Callable
 
 from fastapi import (
@@ -19,8 +20,9 @@ from .mux import MuxConnection
 PrincipalResolver = Callable[[WebSocket], str]
 
 
-def _default_principal(websocket: WebSocket) -> str:
-    return websocket.query_params.get("principal", "owner")
+def _default_principal(_websocket: WebSocket) -> str:
+    # The wire never carries identity; only trusted middleware may resolve one.
+    return "owner"
 
 
 def create_router(
@@ -60,6 +62,26 @@ def create_router(
     async def remote_mux(websocket: WebSocket) -> None:
         await websocket.accept()
         connection = MuxConnection(service, principal=resolve(websocket))
+        loop = asyncio.get_running_loop()
+        outbox: asyncio.Queue[dict | None] = asyncio.Queue()
+
+        def push_emit(_session_id: str | None = None) -> None:
+            for item in connection.emit_all():
+                outbox.put_nowait(item)
+
+        def on_session_event(_session_id: str) -> None:
+            loop.call_soon_threadsafe(push_emit)
+
+        unsubscribe = service.subscribe(on_session_event)
+
+        async def sender() -> None:
+            while True:
+                item = await outbox.get()
+                if item is None:
+                    return
+                await websocket.send_json(item)
+
+        sender_task = asyncio.create_task(sender())
         try:
             while True:
                 try:
@@ -68,18 +90,20 @@ def create_router(
                     break
                 except Exception:
                     for item in connection.handle({"type": "__invalid__"}):
-                        await websocket.send_json(item)
+                        outbox.put_nowait(item)
                     break
-                outgoing = connection.handle(frame)
-                outgoing.extend(connection.emit_all())
-                for item in outgoing:
-                    await websocket.send_json(item)
+                for item in connection.handle(frame):
+                    outbox.put_nowait(item)
+                push_emit()
         finally:
+            unsubscribe()
             for item in connection.close():
-                try:
-                    await websocket.send_json(item)
-                except Exception:
-                    break
+                outbox.put_nowait(item)
+            outbox.put_nowait(None)
+            try:
+                await sender_task
+            except Exception:
+                pass
 
     return router
 

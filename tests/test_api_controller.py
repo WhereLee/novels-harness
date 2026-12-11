@@ -79,6 +79,43 @@ def test_read_page_rejects_ahead_cursor_and_negative() -> None:
     assert error.value.code == "PROTOCOL_ERROR"
 
 
+def test_patches_since_yields_one_frame_per_committed_seq() -> None:
+    session = live_session()
+    service = service_with(session)
+    snapshot = service.snapshot("s1")
+    session.append(
+        "user/message",
+        {"role": "user", "content": [{"type": "text", "text": "three"}]},
+    )
+    session.append(
+        "request/header",
+        {"header": {"provider": "p"}, "reason": "initial"},
+    )
+    frames = service.patches_since(
+        "s1", snapshot["seq"], snapshot["projections"]
+    )
+    assert [seq for seq, _patches in frames] == [3, 4]
+    assert frames[0][1]
+    applied = dict(snapshot["projections"])
+    for _seq, patches in frames:
+        for patch in patches:
+            applied[patch["key"]] = patch
+    current = service.snapshot("s1")["projections"]
+    assert {
+        key: entry["value"] for key, entry in applied.items()
+    } == {
+        key: entry["value"] for key, entry in current.items()
+    }
+
+
+def test_session_list_filters_by_principal() -> None:
+    service = service_with(live_session())
+    assert service.session_list("owner")["sessions"] == [
+        {"id": "s1", "seq": 2}
+    ]
+    assert service.session_list("guest")["sessions"] == []
+
+
 def test_authorizer_defaults_to_owner_only() -> None:
     service = HarnessSessionService()
     assert service.authorize("owner", "s1", "stream") is True

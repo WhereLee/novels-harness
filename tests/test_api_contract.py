@@ -4,6 +4,7 @@ import json
 
 from bookfriend.harness.api import (
     CONTRACT_VERSION,
+    ERROR_CODES,
     EXTENSIONS,
     HarnessSessionService,
     decode_client_frame,
@@ -62,7 +63,7 @@ def test_fixture_frames_are_decodable() -> None:
         decoded = decode_server_frame(frame)
         assert decoded["type"] == frame["type"]
     assert fixture["patchShape"]["type"] == "item"
-    assert "SEQ_GAP" in fixture["errors"]
+    assert fixture["errors"] == sorted(ERROR_CODES)
 
 
 def test_snapshot_values_are_projection_views() -> None:

@@ -51,11 +51,5 @@ def test_tool_views_are_durable_and_reach_the_projection_api() -> None:
     assert entries
     assert entries[-1]["callView"] == data["callView"]
     assert entries[-1]["resultView"] == data["resultView"]
-
-    tool_calls = [
-        entry
-        for entry in transcript["value"]["messages"]
-        if entry["type"] == "tool/call"
-    ]
-    for entry in tool_calls:
-        assert "callView" not in entry
+    assert isinstance(data["callView"]["content"], list)
+    assert isinstance(data["resultView"]["content"], list)

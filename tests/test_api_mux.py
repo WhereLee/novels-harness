@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from bookfriend.harness.api import HarnessSessionService, MuxConnection
+from bookfriend.harness.session import Session, SessionHeader
 
 from v1_06_helpers import live_session
 
@@ -66,6 +67,53 @@ def test_open_emit_and_cancel() -> None:
     cancelled = connection.handle({"type": "cancel", "streamId": "st1"})[0]
     assert cancelled["type"] == "end"
     assert cancelled["reason"] == "cancelled"
+
+
+def test_emit_is_contiguous_per_committed_seq() -> None:
+    session = live_session()
+    service = HarnessSessionService()
+    service.register(session)
+    connection = MuxConnection(service)
+    opened = _open(connection)
+    _accept(connection, opened)
+    session.append(
+        "user/message",
+        {"role": "user", "content": [{"type": "text", "text": "one"}]},
+    )
+    session.append(
+        "user/message",
+        {"role": "user", "content": [{"type": "text", "text": "two"}]},
+    )
+    items = connection.emit("s1")
+    assert [item["seq"] for item in items] == [3, 4]
+    assert items[0]["patches"]
+    assert items[1]["patches"]
+    assert connection.emit("s1") == []
+
+
+def test_emit_advances_seq_for_silent_events() -> None:
+    session = Session(SessionHeader(id="quiet", created_at=0))
+    service = HarnessSessionService()
+    service.register(session)
+    connection = MuxConnection(service)
+    opened = connection.handle(
+        {"type": "open", "streamId": "st1", "sessionId": "quiet"}
+    )[0]
+    connection.handle(
+        {
+            "type": "accept",
+            "streamId": "st1",
+            "generation": connection.generation,
+            "seq": opened["seq"],
+        }
+    )
+    session.append(
+        "request/header",
+        {"header": {"provider": "p"}, "reason": "initial"},
+    )
+    silent = connection.emit("quiet")
+    assert [item["seq"] for item in silent] == [1]
+    assert silent[0]["patches"] == []
 
 
 def test_read_page_and_stale_cursor() -> None:

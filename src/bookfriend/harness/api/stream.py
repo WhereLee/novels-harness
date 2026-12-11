@@ -34,22 +34,57 @@ class ProjectionStream:
                 "PROTOCOL_ERROR", "frame belongs to another stream"
             )
 
+    def _frame_int(self, frame: dict[str, Any], name: str) -> int:
+        value = frame.get(name)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise StreamProtocolError(
+                "PROTOCOL_ERROR",
+                f"{name} must be a non-negative integer",
+            )
+        return value
+
+    @staticmethod
+    def _validate_snapshot(snapshot: Any) -> None:
+        if not isinstance(snapshot, dict):
+            raise StreamProtocolError(
+                "PROTOCOL_ERROR", "open snapshot must be an object"
+            )
+        seq = snapshot.get("seq")
+        if isinstance(seq, bool) or not isinstance(seq, int) or seq < 0:
+            raise StreamProtocolError(
+                "PROTOCOL_ERROR",
+                "open snapshot must carry a non-negative integer seq",
+            )
+        projections = snapshot.get("projections")
+        if not isinstance(projections, dict):
+            raise StreamProtocolError(
+                "PROTOCOL_ERROR", "open snapshot projections must be an object"
+            )
+        for key, entry in projections.items():
+            if key not in PROJECTION_KEYS:
+                raise StreamProtocolError(
+                    "PROTOCOL_ERROR", "snapshot key is outside the contract"
+                )
+            if not isinstance(entry, dict) or "value" not in entry:
+                raise StreamProtocolError(
+                    "PROTOCOL_ERROR",
+                    "snapshot projection entries must carry a value",
+                )
+
     def open(self, frame: dict[str, Any]) -> None:
         self._check_stream(frame)
-        generation = int(frame["generation"])
+        generation = self._frame_int(frame, "generation")
         if generation < self.generation:
             raise StreamProtocolError(
                 "STALE_GENERATION", "open generation is older than current"
             )
-        if generation == self.generation and self.state in {
-            "awaiting_accept",
-            "live",
-            "gap",
-        }:
+        if generation == self.generation and self.state != "idle":
             raise StreamProtocolError(
                 "PROTOCOL_ERROR", "duplicate open for the current generation"
             )
-        self.pending_snapshot = frame["snapshot"]
+        snapshot = frame.get("snapshot")
+        self._validate_snapshot(snapshot)
+        self.pending_snapshot = snapshot
         self.pending_generation = generation
         self.gap_after = None
         self.state = "awaiting_accept"
@@ -60,14 +95,14 @@ class ProjectionStream:
             raise StreamProtocolError(
                 "PROTOCOL_ERROR", "accept without a pending baseline"
             )
-        generation = int(frame["generation"])
+        generation = self._frame_int(frame, "generation")
         if generation != self.pending_generation:
             raise StreamProtocolError(
                 "PROTOCOL_ERROR", "accept generation does not match baseline"
             )
         snapshot = self.pending_snapshot
         seq = int(snapshot["seq"])
-        if int(frame["seq"]) != seq:
+        if self._frame_int(frame, "seq") != seq:
             raise StreamProtocolError(
                 "PROTOCOL_ERROR", "accept seq does not match baseline seq"
             )
@@ -83,13 +118,17 @@ class ProjectionStream:
 
     def item(self, frame: dict[str, Any]) -> str:
         self._check_stream(frame)
-        generation = int(frame["generation"])
+        generation = self._frame_int(frame, "generation")
         known_generation = max(self.generation, self.pending_generation)
         if generation < known_generation:
             return "stale_generation"
         if generation > known_generation:
             raise StreamProtocolError(
                 "PROTOCOL_ERROR", "item arrived before its baseline"
+            )
+        if self.state == "idle":
+            raise StreamProtocolError(
+                "PROTOCOL_ERROR", "item arrived before a baseline"
             )
         if self.state == "awaiting_accept":
             raise StreamProtocolError(
@@ -103,7 +142,7 @@ class ProjectionStream:
             raise StreamProtocolError(
                 "PROTOCOL_ERROR", "stream is already closed"
             )
-        seq = int(frame["seq"])
+        seq = self._frame_int(frame, "seq")
         if seq <= self.last_seq:
             return "stale"
         if seq > self.last_seq + 1:
@@ -116,11 +155,15 @@ class ProjectionStream:
 
     def repair(self, frame: dict[str, Any]) -> None:
         self._check_stream(frame)
-        if int(frame["generation"]) != self.generation:
+        if self._frame_int(frame, "generation") != self.generation:
             raise StreamProtocolError(
                 "STALE_GENERATION", "repair page generation mismatch"
             )
-        seq = int(frame["seq"])
+        if self.state != "gap":
+            raise StreamProtocolError(
+                "PROTOCOL_ERROR", "repair requires an observed seq gap"
+            )
+        seq = self._frame_int(frame, "seq")
         if seq < self.last_seq:
             raise StreamProtocolError(
                 "STALE_CURSOR", "repair page is older than applied state"

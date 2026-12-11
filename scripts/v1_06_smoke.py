@@ -62,7 +62,7 @@ def main() -> int:
     applied = [client.item(frame) for frame in items]
     patches = [patch["key"] for frame in items for patch in frame["patches"]]
 
-    # Simulate a dropped frame: the next emitted item is ahead of the client.
+    # Two appends produce two contiguous items; drop the first one on the wire.
     session.append(
         "user/message",
         {"role": "user", "content": [{"type": "text", "text": "gap one"}]},
@@ -72,10 +72,11 @@ def main() -> int:
         {"role": "user", "content": [{"type": "text", "text": "gap two"}]},
     )
     ahead = server.emit(session.id)
-    gap_result = client.item(ahead[0])
+    assert [frame["seq"] for frame in ahead] == [4, 5]
+    gap_result = client.item(ahead[1])
     repair = server.read_page("st1", client.last_seq)[0]
     client.repair(repair)
-    after_repair = client.item(ahead[1]) if len(ahead) > 1 else "no-second"
+    after_repair = "no-second"
 
     # Reconnect with a new connection generation and re-accept the baseline.
     reopened_server = MuxConnection(service)

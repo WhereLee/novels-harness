@@ -73,11 +73,14 @@ docs/harness-v1/V1-06-contract.json
 ## 5. Server 语义
 
 - 每个连接有 `generation`，由 `MuxConnection` 在创建时从服务分配并单调递增；`open` 返回该连接当前代次的 baseline，随后 `emit` 只发同代次。
-- 授权先于副作用：`authorize(principal, resource, "stream")` 返回 False 时只发 error（`ACCESS_DENIED`），不注册 stream。unary snapshot/page 以 HTTP principal 先做 `"read"` 授权，拒绝返回 403。
-- `StreamHandle` 记录 `streamId/sessionId/generation/keys/last_entries/baseline_seq/accepted`；`emit(session)` 重新计算投影，按 keys 过滤、过滤未变化 key，发给该 stream。
+- `emit(session)` 对 `(last_seq, session.seq]` 的**每个 committed seq 各发一个 item**（即使该事件不改变任何订阅投影也发空 `patches`），因此流上 seq 连续、客户端缺口检测与 repair 语义成立；每个 item 的 patches 是该 seq 相对上一 seq 的变化。
+- 授权先于副作用：`authorize(principal, resource, "stream")` 返回 False 时只发 error（`ACCESS_DENIED`），不注册 stream。unary snapshot/page 以 HTTP principal 先做 `"read"` 授权，拒绝返回 403。principal 不接受线上字段（query/body）；默认 owner，可信中间件通过 resolver/config 注入。
+- `StreamHandle` 记录 `streamId/sessionId/generation/keys/last_entries/baseline_seq/last_seq/accepted`；`emit(session)` 重新计算投影，按 keys 过滤、过滤未变化 key，发给该 stream。
 - `open.keys` 同时过滤 open snapshot 与 baseline entries；后续 patch 只发订阅 keys。
+- `open.afterSeq` 当前只做上界校验（ahead → `STALE_CURSOR`），baseline 恒为完整快照；断线补缺使用 unary `GET /pages?afterSeq=`。
 - `cancel` 移除 stream 并返回 `end{reason:"cancelled"}`；连接关闭由传输层调用 `close()` 发 `end{reason:"carrier-lost"}`，不做 durable 写入。
 - `read_page(session_id, after_seq, keys)`：返回当前 seq ≥ after_seq 的完整 patch item；若 after_seq 大于当前 seq 返回 `error{code:"STALE_CURSOR"}`。
+- FastAPI 适配器订阅 `HarnessSessionService` 的 append 通知，由独立 sender task 推送 item；客户端空闲时也会收到更新，不依赖入站 frame 触发。
 
 ### 5.1 工具展示视图（D-07）
 
@@ -89,11 +92,11 @@ docs/harness-v1/V1-06-contract.json
 
 状态：`idle → awaiting_accept → live → ended/error`。
 
-- `open`：若 generation < 当前 → 丢弃并报 stale；若 > 当前 → 清空 applied state、进入 awaiting_accept，baseline 暂存 `pending_snapshot`，旧值继续对 UI 可见。
-- `accept`：把 pending_snapshot 提升为 applied；未收到 baseline 的 accept 报协议错误。
-- `item`：generation 与 `max(当前代次, pending 代次)` 比较（awaiting_accept 期间旧代次 item 返回 `stale_generation`，更高代次报协议错误）；`seq == last+1` 应用；`seq <= last` 忽略（higher-seq-wins）；`seq > last+1` 进入 `gap` 并返回 repair 请求（`read_page(last)`），在 repair 返回前不得应用后续 item。
-- `repair` 只接受当前代次、seq ≥ last 的完整 page；patch 契约与 item 相同。
-- `end`/`cancel`：冻结 stream；重新 open 产生新 generation，应用规则同上。
+- `open`：校验 snapshot 形状（`seq` 非负 int、`projections` 对象、key 属五类、entry 带 `value`）；若 generation < 当前 → `STALE_GENERATION`；若等于当前且非 `idle` → `PROTOCOL_ERROR`（重开必须产生新代次）；若 > 当前 → 进入 awaiting_accept，baseline 暂存 `pending_snapshot`，旧值继续对 UI 可见。
+- `accept`：把 pending_snapshot 提升为 applied；缺 baseline、代次不符或 seq 不等于 baseline 均报协议错误。
+- `item`：generation 与 `max(当前代次, pending 代次)` 比较（awaiting_accept 期间旧代次 item 返回 `stale_generation`，更高代次报协议错误）；`idle`/`ended`/`error` 状态拒绝；`seq == last+1` 应用（含空 patches）；`seq <= last` 忽略（higher-seq-wins）；`seq > last+1` 进入 `gap` 并返回 repair 请求（`GET /pages?afterSeq=last`），在 repair 返回前不得应用后续 item。
+- `repair`：只在 `gap` 状态接受当前代次、seq ≥ last 的完整 page；patch 契约与 item 相同。
+- `end`/`cancel`：冻结 stream；重新 open 必须使用新 generation。
 - API 只暴露 `applied`、`pending_snapshot`、`last_seq`、`generation`、`state`；不向调用方抛网络细节，协议错误以 `StreamProtocolError(code)` 暴露。
 
 ## 7. 扩展点
@@ -112,6 +115,11 @@ docs/harness-v1/V1-06-contract.json
 | 迟到旧 seq 忽略 | 同上 |
 | mux auth 拒绝无副作用 | `test_api_mux.py` |
 | accept 必须匹配 baseline seq、拒绝重复 accept | `test_api_mux.py`、`test_api_client_stream.py` |
+| 每个 committed seq 一个 item（含空 patches） | `test_api_mux.py`、`test_api_controller.py` |
+| append 即推送，无需入站 frame | `test_api_fastapi.py::test_websocket_open_accept_push_cancel` |
+| open snapshot 形状校验 | `test_api_client_stream.py::test_open_rejects_malformed_snapshots` |
+| 结束/错误状态必须换 generation 才能重开 | `test_api_client_stream.py::test_ended_stream_requires_a_new_generation` |
+| idle 不接受 item/repair | `test_api_client_stream.py::test_items_and_repairs_require_a_baseline` |
 | open.keys 过滤 snapshot/baseline/patch | `test_api_mux.py` |
 | awaiting_accept 比较 pending 代次 | `test_api_client_stream.py` |
 | patch 词汇/形状在 wire 上被拒绝 | `test_api_client_stream.py`、`test_api_reconnect.py` |

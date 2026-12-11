@@ -6,6 +6,7 @@ from bookfriend.harness.api import (
     HarnessSessionService,
     MuxConnection,
     ProjectionStream,
+    ProtocolError,
     decode_client_frame,
     decode_server_frame,
     error_frame,
@@ -26,7 +27,7 @@ def test_protocol_rejects_bad_client_frames() -> None:
         {"type": "accept", "streamId": "s", "generation": True, "seq": 0},
         {"type": "cancel", "streamId": ""},
     ):
-        with pytest.raises(Exception):
+        with pytest.raises(ProtocolError):
             decode_client_frame(frame)
 
 

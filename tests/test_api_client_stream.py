@@ -103,9 +103,65 @@ def test_patch_contract_is_enforced_on_items_and_repairs() -> None:
         with pytest.raises(StreamProtocolError) as error:
             stream.item(item_frame("st1", 1, 5, patches))
         assert error.value.code == "PROTOCOL_ERROR"
+    assert stream.last_seq == 4
+    assert stream.item(item_frame("st1", 1, 6, [])) == "repair:4"
+    for patches in (
+        [{"key": "bogus", "value": 1}],
+        [{"key": "transcript"}],
+    ):
         with pytest.raises(StreamProtocolError) as error:
-            stream.repair(item_frame("st1", 1, 5, patches))
+            stream.repair(item_frame("st1", 1, 6, patches))
         assert error.value.code == "PROTOCOL_ERROR"
+    assert stream.state == "gap"
+
+
+def test_open_rejects_malformed_snapshots() -> None:
+    stream = ProjectionStream("st1")
+    for snapshot in (
+        None,
+        {"seq": 4},
+        {"seq": -1, "projections": {}},
+        {"seq": 4, "projections": []},
+        {"seq": 4, "projections": {"bogus": {"value": 1}}},
+        {"seq": 4, "projections": {"transcript": {}}},
+    ):
+        with pytest.raises(StreamProtocolError) as error:
+            stream.open(
+                {
+                    "type": "open",
+                    "streamId": "st1",
+                    "generation": 1,
+                    "snapshot": snapshot,
+                }
+            )
+        assert error.value.code == "PROTOCOL_ERROR"
+    assert stream.state == "idle"
+
+
+def test_ended_stream_requires_a_new_generation() -> None:
+    stream = ProjectionStream("st1")
+    _open(stream, 1, 4)
+    _accept(stream, 1, 4)
+    stream.end(
+        {"type": "end", "streamId": "st1", "generation": 1, "reason": "done"}
+    )
+    with pytest.raises(StreamProtocolError) as error:
+        _open(stream, 1, 9)
+    assert error.value.code == "PROTOCOL_ERROR"
+    _open(stream, 2, 9)
+    assert stream.state == "awaiting_accept"
+
+
+def test_items_and_repairs_require_a_baseline() -> None:
+    stream = ProjectionStream("st1")
+    with pytest.raises(StreamProtocolError) as error:
+        stream.item(item_frame("st1", 0, 1, []))
+    assert error.value.code == "PROTOCOL_ERROR"
+    _open(stream, 1, 4)
+    _accept(stream, 1, 4)
+    with pytest.raises(StreamProtocolError) as error:
+        stream.repair(item_frame("st1", 1, 4, []))
+    assert error.value.code == "PROTOCOL_ERROR"
 
 
 def test_seq_gap_requires_repair_before_more_items() -> None:

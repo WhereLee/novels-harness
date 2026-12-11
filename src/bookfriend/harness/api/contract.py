@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from ..projection.registry import ProjectionRegistry, default_registry
+from .protocol import ERROR_CODES
 
 CONTRACT_VERSION = 1
 EXTENSIONS = {
@@ -133,14 +134,7 @@ def build_contract_fixture(snapshot: dict[str, Any]) -> dict[str, Any]:
                 }
             ],
         },
-        "errors": [
-            "PROTOCOL_ERROR",
-            "STALE_GENERATION",
-            "STALE_CURSOR",
-            "ACCESS_DENIED",
-            "SEQ_GAP",
-            "NOT_FOUND",
-        ],
+        "errors": sorted(ERROR_CODES),
     }
 
 

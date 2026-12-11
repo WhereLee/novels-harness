@@ -218,11 +218,11 @@
     ]
   },
   "errors": [
-    "PROTOCOL_ERROR",
-    "STALE_GENERATION",
-    "STALE_CURSOR",
     "ACCESS_DENIED",
+    "NOT_FOUND",
+    "PROTOCOL_ERROR",
     "SEQ_GAP",
-    "NOT_FOUND"
+    "STALE_CURSOR",
+    "STALE_GENERATION"
   ]
 }

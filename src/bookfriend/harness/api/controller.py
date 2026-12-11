@@ -11,6 +11,7 @@ from .contract import (
     patch_entries,
     projection_entries,
     snapshot_contract,
+    view_schema,
 )
 
 Authorizer = Callable[[str, str, str], bool]
@@ -36,14 +37,48 @@ class HarnessSessionService:
         self._sessions: dict[str, Session] = {}
         self._generation = 0
         self._lock = threading.RLock()
+        self._listeners: list[Callable[[str], None]] = []
+        self._session_listeners: dict[str, Callable[[], None]] = {}
 
     def register(self, session: Session) -> None:
         with self._lock:
+            previous = self._session_listeners.pop(session.id, None)
             self._sessions[session.id] = session
+        if previous is not None:
+            previous()
+        unsubscribe = session.add_listener(
+            lambda _events, session_id=session.id: self._notify(session_id)
+        )
+        with self._lock:
+            self._session_listeners[session.id] = unsubscribe
 
     def unregister(self, session_id: str) -> None:
         with self._lock:
             self._sessions.pop(session_id, None)
+            unsubscribe = self._session_listeners.pop(session_id, None)
+        if unsubscribe is not None:
+            unsubscribe()
+
+    def subscribe(self, listener: Callable[[str], None]) -> Callable[[], None]:
+        """Observe committed appends by session id; returns unsubscribe."""
+
+        with self._lock:
+            self._listeners.append(listener)
+
+        def remove() -> None:
+            with self._lock:
+                try:
+                    self._listeners.remove(listener)
+                except ValueError:
+                    return
+
+        return remove
+
+    def _notify(self, session_id: str) -> None:
+        with self._lock:
+            listeners = tuple(self._listeners)
+        for listener in listeners:
+            listener(session_id)
 
     def session(self, session_id: str) -> Session:
         with self._lock:
@@ -93,6 +128,66 @@ class HarnessSessionService:
             self.registry, views, previous, keys=keys
         )
 
+    def patches_since(
+        self,
+        session_id: str,
+        after_seq: int,
+        previous: dict[str, dict[str, Any]],
+        keys: tuple[str, ...] | None = None,
+    ) -> list[tuple[int, list[dict[str, Any]]]]:
+        """One frame per committed seq so stream cursors stay contiguous."""
+
+        if after_seq < 0:
+            raise ServiceError(
+                "PROTOCOL_ERROR", "after_seq must be non-negative"
+            )
+        session = self.session(session_id)
+        with session.lock:
+            events = tuple(session.events)
+        if after_seq > len(events):
+            raise ServiceError(
+                "STALE_CURSOR",
+                f"after_seq {after_seq} is ahead of session seq {len(events)}",
+            )
+        projections = [
+            projection
+            for projection in self.registry.projections
+            if keys is None or projection.key in keys
+        ]
+        states = {
+            projection.key: projection.init(
+                session.header, session.inherited_event_count
+            )
+            for projection in projections
+        }
+        emitted = dict(previous)
+        frames: list[tuple[int, list[dict[str, Any]]]] = []
+        for cut in range(1, len(events) + 1):
+            event = events[cut - 1]
+            for projection in projections:
+                states[projection.key] = projection.apply(
+                    states[projection.key], event
+                )
+            if cut <= after_seq:
+                continue
+            patches: list[dict[str, Any]] = []
+            for projection in projections:
+                key = projection.key
+                value = projection.view(states[key])
+                old = emitted.get(key)
+                if old is not None and old.get("value") == value:
+                    continue
+                entry = {
+                    "key": key,
+                    "stateVersion": projection.state_version,
+                    "viewSchema": view_schema(key, projection.state_version),
+                    "value": value,
+                }
+                patches.append(entry)
+                emitted[key] = entry
+            frames.append((cut, patches))
+        return frames
+
     def read_page(
         self,
         session_id: str,
@@ -124,13 +219,14 @@ class HarnessSessionService:
         with self._lock:
             return tuple(self._sessions)
 
-    def session_list(self) -> dict[str, Any]:
+    def session_list(self, principal: str = "owner") -> dict[str, Any]:
         with self._lock:
             sessions = list(self._sessions.values())
         return {
             "sessions": [
                 {"id": session.id, "seq": session.seq}
                 for session in sessions
+                if self.authorize(principal, session.id, "read")
             ],
         }
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
-from typing import Any, Iterable, Protocol, Sequence
+from typing import Any, Callable, Iterable, Protocol, Sequence
 
 from .events import derive_event_message, json_value, validate_event
 from .surface import SessionSurface
@@ -63,6 +63,7 @@ class Session:
         self._sink = sink
         self._read_only = read_only
         self._closed = False
+        self._listeners: list[Callable[[list[SessionEvent]], None]] = []
         known_seqs: set[int] = set()
         for event in events:
             if event.seq != len(self._events):
@@ -262,7 +263,8 @@ class Session:
             for event in candidates:
                 self._surface.apply(event)
             self._persisted_event_count = len(self._events)
-            return candidates
+        self._notify(candidates)
+        return candidates
 
     def append_committed(self, events: Sequence[SessionEvent]) -> None:
         """Append already-assigned events through the same sink contract."""
@@ -294,6 +296,35 @@ class Session:
             for event in events:
                 self._surface.apply(event)
             self._persisted_event_count = len(self._events)
+        self._notify(list(events))
+
+    def add_listener(
+        self, listener: Callable[[list[SessionEvent]], None]
+    ) -> Callable[[], None]:
+        """Observe committed batches; returns an unsubscribe function."""
+
+        with self._lock:
+            self._listeners.append(listener)
+
+        def remove() -> None:
+            with self._lock:
+                try:
+                    self._listeners.remove(listener)
+                except ValueError:
+                    return
+
+        return remove
+
+    def _notify(self, events: list[SessionEvent]) -> None:
+        # Append already committed; a failing observer must not surface as a
+        # failed append to the caller.
+        with self._lock:
+            listeners = tuple(self._listeners)
+        for listener in listeners:
+            try:
+                listener(list(events))
+            except Exception:
+                continue
 
     def compact(
         self,

@@ -24,6 +24,7 @@ class StreamHandle:
     keys: tuple[str, ...] | None = None
     last_entries: dict[str, dict[str, Any]] = field(default_factory=dict)
     baseline_seq: int = 0
+    last_seq: int = 0
     accepted: bool = False
 
 
@@ -112,6 +113,7 @@ class MuxConnection:
                 if keys is None or key in keys
             },
             baseline_seq=snapshot["seq"],
+            last_seq=snapshot["seq"],
         )
         self._streams[stream_id] = handle
         return [
@@ -165,23 +167,26 @@ class MuxConnection:
             if handle.session_id != session_id or not handle.accepted:
                 continue
             try:
-                seq, patches = self.service.patches(
-                    session_id, handle.last_entries, keys=handle.keys
+                cuts = self.service.patches_since(
+                    session_id,
+                    handle.last_seq,
+                    handle.last_entries,
+                    keys=handle.keys,
                 )
             except ServiceError as error:
                 frames.append(
                     self._fail(handle.stream_id, error.code, error.message)
                 )
                 continue
-            if not patches:
-                continue
-            for patch in patches:
-                handle.last_entries[patch["key"]] = patch
-            frames.append(
-                item_frame(
-                    handle.stream_id, self.generation, seq, patches
+            for seq, patches in cuts:
+                for patch in patches:
+                    handle.last_entries[patch["key"]] = patch
+                handle.last_seq = seq
+                frames.append(
+                    item_frame(
+                        handle.stream_id, self.generation, seq, patches
+                    )
                 )
-            )
         return frames
 
     def emit_all(self) -> list[dict[str, Any]]:
