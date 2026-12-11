@@ -46,3 +46,11 @@
 ## 7. 接线状态（本次审查确认）
 
 V1-01~03 的 harness 代码只被自身测试 import；生产路径 `server.py → agent.py → turns.py / novel_harness → web-next` 完全绕开。旧系统已有 compaction、SSE/Last-Event-ID、临时 job dict，所以"未开始"只指新 harness 侧。当前最大架构风险是**双轨并存**：新骨架已写、旧骨架仍在收功能，而删除清单在修订前无 V1 承接（现由 `DELETE-LIST.md` + V1-10b 承接）。
+
+## 8. V1-04 审查发现（2026-12-11，实现 `250a416`，修复 `25396a8`/`b5c5198`）
+
+第一轮独立审查 3 阻塞 + 6 非阻塞：abort 时预取屏障重复 `tool/call`；Session/inbox 并发 append 丢 seq；`replayState` 未进 durable `assistant/message`；pre-step checkpoint 缺失、跨队列重复 id、resume anchor 不可达、turn-stopping 缺失、disposed latch 失效、取消误报 error / on_start 造未配对结果。
+
+第二轮 9 项全部 `fixed_verified`、verdict `zero_blocking`，但新增 R1（恢复写预测 seq 被并发写击穿）与 R2（屏障预取顺序偏离 DSH）；修复后第三轮 R1/R2 `fixed_verified`，又抛 R3（双重恢复故障掩盖原始 step error，DSH 用 AggregateError）与 R4（gate 计数滞后）；R3 聚合原始错误、R4 刷新计数后收敛。全量 679 passed、ruff clean、证据审计 1064 条 0 漂移。
+
+非阻塞/承接：`request/header{reason:"series"}` 与 maintenance dispose-race 回归由 V1-05 关闭（D-24 / review-ledger round 2 N5）；生产路径仍未 import harness，双轨状态由 V1-10b 结束。

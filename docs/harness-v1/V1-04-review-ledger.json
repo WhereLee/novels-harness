@@ -1,0 +1,242 @@
+[
+  {
+    "round": 1,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-11",
+    "findings": [
+      {
+        "id": "B1",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/tools/batch.py:64-70,118-148",
+        "evidence": "Abort path started an already-prefetched barrier call again, duplicating tool/call for one callId; reproduced with parallel c1 + exclusive c2 and cancel during c1.",
+        "fix_commit": "250a416",
+        "re_review": "pass"
+      },
+      {
+        "id": "B2",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/session/session.py:202-242; src/bookfriend/harness/agent/inbox.py:191",
+        "evidence": "4 threads x 3000 appends produced duplicate seqs (12000 events, 11973 distinct) and unlocked inbox read-modify-write.",
+        "fix_commit": "250a416",
+        "re_review": "pass"
+      },
+      {
+        "id": "B3",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/agent/loop.py:494-508,546-552; src/bookfriend/harness/llm/attempts.py:165-173",
+        "evidence": "SuccessOutcome.replay_state never reached assistant/message.source; Messages replay path dead for loop-produced messages.",
+        "fix_commit": "250a416",
+        "re_review": "pass"
+      },
+      {
+        "id": "N1",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/agent/loop.py:358-376",
+        "evidence": "Pre-step checkpoint flush missing; no checkpoint test existed.",
+        "fix_commit": "250a416",
+        "re_review": "pass",
+        "owner": "V1-04",
+        "close_date": "2026-12-11"
+      },
+      {
+        "id": "N2",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/agent/inbox.py:180-181",
+        "evidence": "No cross-queue duplicate id rejection; return_claims dedupe could silently drop a claimed message.",
+        "fix_commit": "250a416",
+        "re_review": "pass",
+        "owner": "V1-04",
+        "close_date": "2026-12-11"
+      },
+      {
+        "id": "N3",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/agent/loop.py:136,639-645",
+        "evidence": "Resume anchor unreachable; request/header reason 'series' unimplemented.",
+        "fix_commit": "250a416",
+        "re_review": "pass",
+        "owner": "V1-05",
+        "close_date": "V1-05 exit (series, D-24); anchor fixed in V1-04"
+      },
+      {
+        "id": "N4",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/agent/loop.py:334-336",
+        "evidence": "Turn-stopping hook promised by 6.5 but absent.",
+        "fix_commit": "250a416",
+        "re_review": "pass",
+        "owner": "V1-04",
+        "close_date": "2026-12-11"
+      },
+      {
+        "id": "N5",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/agent/loop.py:183,239,596-598",
+        "evidence": "Cancellation always used CancelReason.USER, making the DISPOSED latch guard dead; budget cause written from timer without lock.",
+        "fix_commit": "250a416",
+        "re_review": "pass",
+        "owner": "V1-04",
+        "close_date": "2026-12-11"
+      },
+      {
+        "id": "N6",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/agent/loop.py:255-264; src/bookfriend/harness/tools/batch.py:50-54",
+        "evidence": "User cancel reported as driver error; on_start failure synthesized unpaired tool/result.",
+        "fix_commit": "250a416",
+        "re_review": "pass",
+        "owner": "V1-04",
+        "close_date": "2026-12-11"
+      }
+    ],
+    "verdict": "blocking_open"
+  },
+  {
+    "round": 2,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-11",
+    "findings": [
+      {
+        "id": "B1",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/tools/batch.py:58-68",
+        "evidence": "Abort branch skips on_start for a prefetched barrier; 30x repeat and a 4-call probe produced exactly one tool/call per id with correctly cited results.",
+        "fix_commit": "250a416",
+        "re_review": "pass"
+      },
+      {
+        "id": "B2",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/session/session.py:220-289; src/bookfriend/harness/agent/inbox.py:145-220",
+        "evidence": "4 threads x 3000 appends: 12000 events, contiguous unique seqs, unique ids; lock order agent->inbox->session consistent.",
+        "fix_commit": "250a416",
+        "re_review": "pass"
+      },
+      {
+        "id": "B3",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/agent/loop.py:505-520,530-560; src/bookfriend/harness/llm/attempts.py:167-182",
+        "evidence": "Durable replayState {response,blocks} asserted; next request rehydrates; read_replay returns blocks; max-tokens envelope filtering verified.",
+        "fix_commit": "250a416",
+        "re_review": "pass"
+      },
+      {
+        "id": "N1",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/agent/loop.py:371,418,763",
+        "evidence": "Three checkpoint boundaries verified with failing-sink tests; pre-step failure leaves no claim/request.",
+        "fix_commit": "250a416",
+        "re_review": "pass"
+      },
+      {
+        "id": "N2",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/agent/inbox.py:37-44,199-207",
+        "evidence": "Splice pre-check and fold re-validation both reject duplicates.",
+        "fix_commit": "250a416",
+        "re_review": "pass"
+      },
+      {
+        "id": "N3",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/agent/loop.py:137,658-664",
+        "evidence": "First request after resume logs reason 'resume'; 'series' deferred to V1-05 by D-24 with owner and close condition.",
+        "fix_commit": "250a416",
+        "re_review": "pass",
+        "owner": "V1-05",
+        "close_date": "V1-05 exit"
+      },
+      {
+        "id": "N4",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/agent/loop.py:339-345",
+        "evidence": "Hook fires only on turn end with empty next-step; steered message consumed in a second step.",
+        "fix_commit": "250a416",
+        "re_review": "pass"
+      },
+      {
+        "id": "N5",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/agent/loop.py:838-839,242,614-617",
+        "evidence": "disposed maps to CancelReason.DISPOSED; budget cause writes under lock. Maintenance finally parity test deferred to V1-05.",
+        "fix_commit": "250a416",
+        "re_review": "pass",
+        "owner": "V1-05",
+        "close_date": "V1-05 exit (dispose-race regression when maintenance concurrency grows)"
+      },
+      {
+        "id": "N6",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/agent/loop.py:258-263,330-336; src/bookfriend/harness/tools/batch.py:46-49",
+        "evidence": "Cancel no longer reaches error_listener; on_start failure propagates; agent-level probe recovered an unpaired call as TOOL_NOT_STARTED.",
+        "fix_commit": "250a416",
+        "re_review": "pass"
+      },
+      {
+        "id": "R1",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/agent/loop.py:323,330-336",
+        "evidence": "Recovery used append_committed after unlocked observation; a concurrent inbox splice could take the predicted seq and fail contiguity, leaving c1 unpaired and replacing the original error.",
+        "fix_commit": "25396a8",
+        "re_review": "pass",
+        "owner": "V1-04",
+        "close_date": "2026-12-11"
+      },
+      {
+        "id": "R2",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/tools/batch.py:105-123",
+        "evidence": "Prefetch started/prepared an exclusive candidate before the parallel group's results; event order differed from DSH fillPool (which breaks before startCall).",
+        "fix_commit": "25396a8",
+        "re_review": "pass",
+        "owner": "V1-04",
+        "close_date": "2026-12-11"
+      }
+    ],
+    "verdict": "zero_blocking"
+  },
+  {
+    "round": 3,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-11",
+    "findings": [
+      {
+        "id": "R1",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/agent/loop.py:334-340",
+        "evidence": "Recovery closers now append by data under the Session lock; isolation check reverting only the hunk fails the counterexample test, multi-closer and partial-failure probes pair correctly and preserve the original error.",
+        "fix_commit": "25396a8",
+        "re_review": "pass"
+      },
+      {
+        "id": "R2",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/tools/batch.py:109-112; src/bookfriend/harness/tools/pipeline.py:263-280",
+        "evidence": "Barrier candidates break before start; event order matches DSH fillPool. Isolation check removing the four lines fails the ordering test. Probes cover barrier-first, max boundary, unknown tool, cancel during fill, prepare raising, no duplicate calls.",
+        "fix_commit": "25396a8",
+        "re_review": "pass"
+      },
+      {
+        "id": "R3",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/agent/loop.py:330-341",
+        "evidence": "Double fault replaced the step error with the recovery error; DSH aggregates with the step error primary (agent.ts:369-371).",
+        "fix_commit": "b5c5198",
+        "re_review": "pass",
+        "owner": "V1-04",
+        "close_date": "2026-12-11"
+      },
+      {
+        "id": "R4",
+        "severity": "non-blocking",
+        "file_line": "docs/harness-v1/V1-04-gate.json:19,26",
+        "evidence": "G2/G3 summaries lagged the committed test count (676/30 vs 678/32 at review time).",
+        "fix_commit": "b5c5198",
+        "re_review": "pass",
+        "owner": "V1-04",
+        "close_date": "2026-12-11"
+      }
+    ],
+    "verdict": "zero_blocking"
+  }
+]

@@ -40,5 +40,12 @@
     "output_summary": "non-test consumer exit 0; verdict pass; seq=20 model_calls=3 steps=3 tool_calls=2 tool_results=2 turn_end={\"kind\":\"completed\"}; event stream agent/inbox/spliced..turn/end",
     "result": "PASS",
     "date": "2026-12-11"
+  },
+  {
+    "gate": "G6",
+    "command": "git status --porcelain; git log --oneline -3; python -m pytest -q",
+    "output_summary": "Phase commit contains the V1-04 module, tests, Evidence, gate, review-ledger, HISTORY and 404/STATE sync; working tree clean after commit; S11 SHA written back to STATE",
+    "result": "PASS",
+    "date": "2026-12-11"
   }
 ]

@@ -219,7 +219,7 @@ V1-04 默认 `StaticSystemPrompt(text)`：首次 step 写一条 `system/message`
   - `on_settle(result)`：按模型顺序提交后；
 - 并行只允许 `concurrency_safe(args) is True`；exclusive 形成屏障；abort 时未启动调用补 synthetic 结果，保证配对；已预取（已写 tool/call）的屏障调用在 abort 中不重复 `on_start`；
 - 屏障候选在 start 前用 `execution_mode_for(call)` 重新分类，非 parallel 直接留给下一轮（不写 tool/call、不 prepare），使 tool/call 与结果顺序对齐 DSH `fillPool`；
-- `on_settle`/durable 写失败视为致命步骤错误（上抛），不再转成工具结果；崩溃恢复用 `session.append` 按数据+source seqs 重写，不假设预分配 seq。
+- `on_settle`/durable 写失败视为致命步骤错误（上抛），不再转成工具结果；崩溃恢复用 `session.append` 按数据+source seqs 重写，不假设预分配 seq；恢复写自身失败时聚合为 `AgentStepRecoveryError`，原始 step error 作为 `__cause__` 与消息首项（对齐 `agent.ts:369-371`）。
 
 ### 6.8 取消与预算
 
@@ -292,6 +292,7 @@ class AgentLoop:
 | 反例：取消不当作 error；on_start 失败不造未配对结果 | agent.ts:271-283 | `test_user_cancel_is_not_reported_as_driver_error`、`test_batch_start_failure_is_fatal_not_unpaired_result` |
 | 屏障候选在并行结果后启动（DSH 顺序） | batch.ts:186-201 | `test_barrier_candidate_starts_after_parallel_results` |
 | 反例：恢复写在 review 期间插入并发写 | agent.ts:363-368 | `test_recovery_append_survives_an_intervening_write` |
+| 反例：恢复写自身失败仍保留原始 step error | agent.ts:369-371 | `test_double_recovery_failure_keeps_step_error_primary` |
 
 ## 8. 测试计划
 
@@ -336,7 +337,9 @@ class AgentLoop:
 | 1 | independent-subagent | B1 abort 时预取屏障调用重复写 tool/call；B2 Session/inbox 并发 append 丢 seq；B3 replayState 未写入 durable assistant/message；N1 pre-step checkpoint 缺失；N2 跨队列重复 id；N3 resume header anchor 不可达；N4 turn-stopping 缺失；N5 disposed latch 失效；N6 取消误报 error / on_start 失败造未配对结果 | blocking_open |
 | 1→2 | implementer | B1/B2/B3 修复并新增 counterexample 测试；N1–N6 全部修复（除 N3 `series` 交由 V1-05，见 D-24）；全量 676 passed | 已复审 |
 | 2 | independent-subagent | 9 项全部 fixed_verified；新增 R1 恢复写与并发写竞态、R2 屏障预取顺序偏差（均 non-blocking） | zero_blocking |
-| 2→3 | implementer | R1 改为按数据 append + 反例测试；R2 改为 start 前 `execution_mode_for` 分类；全量 678 passed | 待复审 |
+| 2→3 | implementer | R1 改为按数据 append + 反例测试；R2 改为 start 前 `execution_mode_for` 分类；全量 678 passed | 已复审 |
+| 3 | independent-subagent | R1/R2 均 fixed_verified（含隔离回退反例）；新增 R3 双重恢复故障掩盖原始错误、R4 gate 计数滞后（均 non-blocking） | zero_blocking |
+| 3→4 | implementer | R3 聚合原始错误（DSH agent.ts:369-371）并补测试；R4 刷新 G2/G3 计数；全量 679 passed | 已收敛 |
 
 ## 14. S6 自审（2026-12-11）
 
