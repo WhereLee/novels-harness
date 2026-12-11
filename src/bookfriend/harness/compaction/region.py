@@ -88,6 +88,11 @@ def select_range(
     system_index = next(
         (index for index, entry in enumerate(entries) if entry.is_system), None
     )
+    if system_index not in (None, 0):
+        raise RangeChangedError(
+            "system message is not the surface head; reorder before compacting",
+            code="changed",
+        )
     profile = balance_profile(entries)
     prices = {node.seq: node.heuristic for node in nodes}
     retain = 0 if retain_tokens is None else retain_tokens
@@ -139,6 +144,14 @@ def validate_region(session: Session, start_seq: int, end_seq: int) -> SelectedR
     end_index = positions[end_seq]
     if start_index > end_index:
         raise RangeChangedError("range start must precede end", code="changed")
+    system_positions = [
+        index for index, entry in enumerate(entries) if entry.is_system
+    ]
+    if system_positions and system_positions[0] != 0:
+        raise RangeChangedError(
+            "system message is not the surface head; reorder before compacting",
+            code="changed",
+        )
     if entries[start_index].is_system or entries[end_index].is_system:
         raise RangeChangedError("compaction must not include the system head")
     assert_balanced_region(entries, start_index, end_index)

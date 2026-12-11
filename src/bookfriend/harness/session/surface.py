@@ -40,14 +40,18 @@ class SessionSurface:
         end = event.surface_op.end_seq
         if start is None or end is None:
             raise SessionValidationError("replace requires a surface range")
-        current = set(self._nodes)
-        if start not in current or end not in current:
+        try:
+            start_position = self._nodes.index(start)
+            end_position = self._nodes.index(end)
+        except ValueError:
             raise SessionValidationError(
                 "replace range endpoints must exist on the current surface"
+            ) from None
+        if start_position > end_position:
+            raise SessionValidationError(
+                "replace range start must precede end on the surface"
             )
-        shadowed = [seq for seq in self._nodes if start <= seq <= end]
-        if not shadowed:
-            raise SessionValidationError("replace range contains no surface nodes")
+        shadowed = self._nodes[start_position : end_position + 1]
         missing_sources = set(shadowed) - set(event.source_event_seqs)
         if missing_sources:
             raise SessionValidationError(
@@ -58,11 +62,11 @@ class SessionSurface:
             raise SessionValidationError(
                 "replace source_event_seqs must refer to earlier events"
             )
-        position = next(
-            index for index, seq in enumerate(self._nodes) if start <= seq <= end
+        self._nodes = (
+            self._nodes[:start_position]
+            + [event.seq]
+            + self._nodes[end_position + 1 :]
         )
-        self._nodes = [seq for seq in self._nodes if not (start <= seq <= end)]
-        self._nodes.insert(position, event.seq)
         self._generation += 1
 
     def apply_all(self, events: Iterable[SessionEvent]) -> None:

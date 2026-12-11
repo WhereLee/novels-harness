@@ -456,10 +456,10 @@ class Agent:
                 require_below_threshold=switch,
                 tools=self.loop.tool_registry.model_schemas(),
             )
-        except CompactionError:
+        except CompactionError as error:
             if switch:
                 raise
-            self._report_warning()
+            self._report_warning(error)
         except Exception as error:
             if switch:
                 raise

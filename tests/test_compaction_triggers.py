@@ -208,3 +208,34 @@ def test_system_rebuild_after_compaction_retry() -> None:
     systems = [e for e in session.events if e.type == "system/message"]
     assert len(systems) == 2
     assert systems[-1].data["message"]["source"].get("reset") is True
+
+
+def test_overflow_retries_again_after_a_rebuild() -> None:
+    adapter = ScriptedAdapter(
+        [
+            error_script("CONTEXT_WINDOW_EXCEEDED", "too big"),
+            text_script("recovered one"),
+            error_script("CONTEXT_WINDOW_EXCEEDED", "too big again"),
+            text_script("recovered two"),
+        ]
+    )
+    spec = CompactSpec(
+        context_window=1_000_000, threshold_ratio=0.9, retain_tokens=0
+    )
+    loop = make_loop(
+        adapter,
+        system_prompt=SystemPrompt(default_text="sys"),
+        compaction=_engine(spec),
+    )
+    session = _session("overflow-twice")
+    agent = loop.create(session, AgentOptions("p", "m")).agent
+    agent.followup(user_text("z" * 4000))
+    agent.when_idle()
+    agent.followup(user_text("y" * 4000))
+    agent.when_idle()
+    summaries = [e for e in session.events if e.type == "compaction/summary"]
+    assert len(summaries) == 2
+    endings = [e for e in session.events if e.type == "turn/end"]
+    assert endings[-1].data["reason"]["kind"] == "completed"
+    measurement = TokenMeter().measure(session)
+    assert tuple(node.seq for node in measurement.nodes) == session.surface_nodes

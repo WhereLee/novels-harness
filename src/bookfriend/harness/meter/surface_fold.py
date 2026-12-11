@@ -65,11 +65,27 @@ def fold_surface(events: Iterable[SessionEvent]) -> SurfaceFold:
             fold.total += price
             continue
         sources = frozenset(event.source_event_seqs)
+        start = event.surface_op.start_seq
+        end = event.surface_op.end_seq
+        if start is None or end is None:
+            raise ValueError("replace surface op requires a range")
+        items = list(fold.surface.items())
+        positions = {seq: index for index, (seq, _node) in enumerate(items)}
+        if start not in positions or end not in positions:
+            raise ValueError("replace endpoints are not on the folded surface")
+        start_position = positions[start]
+        end_position = positions[end]
+        if start_position > end_position:
+            raise ValueError("replace range start must precede end")
         shadowed_total = 0
-        for seq in event.source_event_seqs:
-            existing = fold.surface.pop(seq, None)
-            if existing is not None:
+        spliced: dict[int, SurfacePriceNode] = {}
+        for index, (seq, existing) in enumerate(items):
+            if start_position <= index <= end_position:
                 shadowed_total += existing.heuristic
+                if index == start_position:
+                    spliced[event.seq] = node
+                continue
+            spliced[seq] = existing
         supplied = pending.pop(sources, None)
         if supplied is None:
             for key in list(pending):
@@ -78,7 +94,7 @@ def fold_surface(events: Iterable[SessionEvent]) -> SurfaceFold:
                     break
         if supplied is not None:
             shadowed_total = max(shadowed_total, supplied)
-        fold.surface[event.seq] = node
+        fold.surface = spliced
         fold.total += price - shadowed_total
 
     fold.pending_shadows = pending

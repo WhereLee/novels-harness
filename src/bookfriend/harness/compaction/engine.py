@@ -220,10 +220,13 @@ class BasicCompactionEngine:
             )
         if unmatched_compaction_start(session) is not None:
             raise ManualCompactionError("another compaction is running", code="busy")
-        measurement = self.meter.measure(session)
-        range_ = select_range(
-            session, measurement.nodes, retain_tokens=self.spec.retain
-        )
+        try:
+            measurement = self.meter.measure(session)
+            range_ = select_range(
+                session, measurement.nodes, retain_tokens=self.spec.retain
+            )
+        except RangeChangedError as error:
+            raise ManualCompactionError(str(error), code="changed") from error
         if range_ is None:
             return None
         try:

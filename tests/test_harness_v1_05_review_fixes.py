@@ -4,6 +4,7 @@ import pytest
 
 from bookfriend.harness.agent import AgentOptions
 from bookfriend.harness.compaction import (
+    BasicCompactionEngine,
     CompactSpec,
     ManualCompactionError,
     SummaryOutput,
@@ -303,3 +304,117 @@ def test_extra_sections_keep_complete_flag_invalid_state_rejected() -> None:
                 "source": {"kind": "unknown-context"},
             },
         )
+
+
+def test_fold_nodes_match_spliced_surface_order() -> None:
+    session = _session("fold-order")
+    session.append(
+        "system/message",
+        {
+            "turn": 1,
+            "step": 1,
+            "message": {
+                "role": "system",
+                "content": [{"type": "text", "text": "v1"}],
+            },
+        },
+    )
+    _user(session, "hello")
+    session.append(
+        "assistant/message",
+        {
+            "turn": 1,
+            "step": 1,
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "answer"}],
+                "source": {"kind": "model", "provider": "p", "model": "m"},
+            },
+            "stream": [],
+        },
+    )
+    head = session.surface_nodes[0]
+    replacement = session.append(
+        "system/message",
+        {
+            "turn": 1,
+            "step": 2,
+            "message": {
+                "role": "system",
+                "content": [{"type": "text", "text": "v2"}],
+                "source": {
+                    "kind": "system-prompt",
+                    "sections": [
+                        {"name": "base", "state": "active", "contentIndex": "0"}
+                    ],
+                },
+            },
+        },
+        surface_op=SurfaceOp("replace", head, head),
+        source_event_seqs=(head,),
+    )
+    assert session.surface_nodes[0] == replacement.seq
+    measurement = TokenMeter().measure(session)
+    assert tuple(node.seq for node in measurement.nodes) == session.surface_nodes
+    selected = select_range(
+        session, measurement.nodes, retain_tokens=0
+    )
+    assert selected is not None
+
+
+def test_two_successive_compactions_after_rebuild() -> None:
+    session = _session("two-compactions")
+    session.append(
+        "system/message",
+        {
+            "turn": 1,
+            "step": 1,
+            "message": {
+                "role": "system",
+                "content": [{"type": "text", "text": "system"}],
+                "source": {
+                    "kind": "system-prompt",
+                    "sections": [
+                        {"name": "base", "state": "active", "contentIndex": "0"}
+                    ],
+                },
+            },
+        },
+    )
+    for index in range(3):
+        _user(session, f"first-{index} " + "a" * 300)
+    engine = BasicCompactionEngine(
+        ask_model=lambda _input: _summary(),
+        meter=TokenMeter(),
+        spec=CompactSpec(context_window=10_000, retain_tokens=0),
+    )
+    assert engine.compact_now(session) is not None
+    for index in range(3):
+        _user(session, f"second-{index} " + "b" * 300)
+    assert engine.compact_now(session) is not None
+    summaries = [e for e in session.events if e.type == "compaction/summary"]
+    assert len(summaries) == 2
+    roles = [message["role"] for message in session.derive_messages()]
+    assert roles[0] == "system"
+    assert all(role != "system" for role in roles[1:])
+
+
+def test_legacy_system_not_first_is_refused_for_compaction() -> None:
+    session = _session("legacy-order")
+    _user(session, "before")
+    session.append(
+        "system/message",
+        {
+            "turn": 1,
+            "step": 1,
+            "message": {
+                "role": "system",
+                "content": [{"type": "text", "text": "late system"}],
+            },
+        },
+    )
+    _user(session, "after")
+    measurement = TokenMeter().measure(session)
+    with pytest.raises(Exception) as error:
+        select_range(session, measurement.nodes, retain_tokens=0)
+    assert "system message is not the surface head" in str(error.value)
