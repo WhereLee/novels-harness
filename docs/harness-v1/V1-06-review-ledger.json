@@ -5,6 +5,7 @@
     "date": "2026-12-11",
     "implementation_commit": "8e9e1bd",
     "verdict": "blocking_open",
+    "fix_commit_under_review": "ac51d4e",
     "findings": [
       {
         "id": "B-1",
@@ -12,7 +13,7 @@
         "file_line": "src/bookfriend/harness/api/stream.py ProjectionStream.item",
         "evidence": "While awaiting accept for a new generation, an item from the previous generation compared only against the accepted generation and was applied or errored instead of being ignored; item generation must compare against max(generation, pending_generation).",
         "fix_commit": "ac51d4e",
-        "re_review": "pending"
+        "re_review": "pass"
       },
       {
         "id": "N-1",
@@ -20,7 +21,7 @@
         "file_line": "src/bookfriend/harness/api/mux.py _accept; stream.py ProjectionStream.accept",
         "evidence": "accept did not carry or verify the baseline seq and duplicate accepts were silently accepted; contract requires accept{generation,seq} to bind the baseline.",
         "fix_commit": "ac51d4e",
-        "re_review": "pending"
+        "re_review": "pass"
       },
       {
         "id": "N-2",
@@ -36,7 +37,7 @@
         "file_line": "src/bookfriend/harness/api/protocol.py decode_server_frame; stream.py _apply",
         "evidence": "Item patches were not validated against the five projection keys and could omit value; contract fixture shipped a placeholder patch that the decoder accepted.",
         "fix_commit": "ac51d4e",
-        "re_review": "pending"
+        "re_review": "pass"
       },
       {
         "id": "N-4",
@@ -44,7 +45,7 @@
         "file_line": "src/bookfriend/harness/api/fastapi.py remote_mux",
         "evidence": "The WebSocket loop swallowed all receive errors without an error frame and never called MuxConnection.close(); streams leaked on disconnect and invalid JSON was silent.",
         "fix_commit": "ac51d4e",
-        "re_review": "pending"
+        "re_review": "pass"
       },
       {
         "id": "N-5",
@@ -52,7 +53,7 @@
         "file_line": "src/bookfriend/harness/api/fastapi.py create_router",
         "evidence": "Unary snapshot/page endpoints bypassed the principal/resource seam; only the mux authorized stream access.",
         "fix_commit": "ac51d4e",
-        "re_review": "pending"
+        "re_review": "pass"
       },
       {
         "id": "N-6",
@@ -60,7 +61,7 @@
         "file_line": "src/bookfriend/harness/api/contract.py build_contract_fixture",
         "evidence": "The contract error list omitted NOT_FOUND although the mux and unary adapters emit it.",
         "fix_commit": "ac51d4e",
-        "re_review": "pending"
+        "re_review": "pass"
       },
       {
         "id": "N-7",
@@ -68,7 +69,7 @@
         "file_line": "src/bookfriend/harness/api/controller.py session_list",
         "evidence": "session_list reported the connection generation counter as seq; callers could not reconcile per-session seq.",
         "fix_commit": "ac51d4e",
-        "re_review": "pending"
+        "re_review": "pass"
       },
       {
         "id": "N-8",
@@ -76,7 +77,7 @@
         "file_line": "src/bookfriend/harness/api/mux.py _open, emit",
         "evidence": "open.keys was decoded but ignored; the open snapshot, baseline entries, and later patches were unfiltered.",
         "fix_commit": "ac51d4e",
-        "re_review": "pending"
+        "re_review": "pass"
       },
       {
         "id": "N-9",
@@ -84,6 +85,80 @@
         "file_line": "src/bookfriend/harness/tools/pipeline.py:250; src/bookfriend/harness/agent/loop.py on_settle; src/bookfriend/harness/projection/definitions.py TranscriptProjection",
         "evidence": "D-07: presentCall/presentResult views were computed but never written to tool/call or tool/result, so card intent was unreachable through the projection API and replay.",
         "fix_commit": "ac51d4e",
+        "re_review": "pass"
+      }
+    ]
+  },
+  {
+    "round": 2,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-11",
+    "implementation_commit": "ac51d4e",
+    "fix_commit_under_review": "787ecd6",
+    "verdict": "blocking_open",
+    "findings": [
+      {
+        "id": "F-1",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/api/mux.py emit; src/bookfriend/harness/api/stream.py ProjectionStream.item",
+        "evidence": "emit coalesced every change since the last emit into one item stamped with the session seq; the client treats any seq>last+1 as a gap, so an already-complete patch set was rejected and every emit forced a repair round-trip. V1-06-wiring.json recorded 'gap_result: repair:3' as a lost frame when it was only coalescing.",
+        "fix_commit": "69e23e4",
+        "re_review": "pending"
+      },
+      {
+        "id": "F-2",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/api/fastapi.py remote_mux",
+        "evidence": "The only emit trigger was emit_all() after an inbound client frame; an accepted stream received nothing while idle because Session appends had no subscription path.",
+        "fix_commit": "69e23e4",
+        "re_review": "pending"
+      },
+      {
+        "id": "F-3",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/api/stream.py open",
+        "evidence": "A same-generation open was accepted in ended/error states, so generation did not isolate stream incarnations.",
+        "fix_commit": "69e23e4",
+        "re_review": "pending"
+      },
+      {
+        "id": "F-4",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/api/stream.py item, repair",
+        "evidence": "No guard for state idle: item(gen 0, seq 1) was applied and repair() drove the stream live without any baseline.",
+        "fix_commit": "69e23e4",
+        "re_review": "pending"
+      },
+      {
+        "id": "F-5",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/api/stream.py open, accept",
+        "evidence": "open/accept never validated the snapshot shape; a baseline without seq raised KeyError instead of StreamProtocolError.",
+        "fix_commit": "69e23e4",
+        "re_review": "pending"
+      },
+      {
+        "id": "F-6",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/api/mux.py _open, read_page",
+        "evidence": "afterSeq was decoded and bounds-checked then ignored, and read_page had no transport caller; repair now has an in-band unary pages endpoint and afterSeq is documented as reserved.",
+        "fix_commit": "69e23e4",
+        "re_review": "pending"
+      },
+      {
+        "id": "F-7",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/api/fastapi.py _default_principal; api/controller.py session_list",
+        "evidence": "The default principal trusted ?principal= from the wire and session_list applied no authorization filter.",
+        "fix_commit": "69e23e4",
+        "re_review": "pending"
+      },
+      {
+        "id": "F-8",
+        "severity": "non-blocking",
+        "file_line": "tests/test_api_contract.py; tests/test_api_reconnect.py; tests/test_harness_v1_06_presentation.py",
+        "evidence": "The contract error list was hand-duplicated and weakly pinned; pytest.raises(Exception) accepted any crash as a rejection; the tool/call callView loop was vacuous; tuple/list fidelity was unpinned.",
+        "fix_commit": "69e23e4",
         "re_review": "pending"
       }
     ]
