@@ -55,6 +55,7 @@ def run_flow(port: int) -> dict:
     from websockets.sync.client import connect
 
     base = f"http://127.0.0.1:{port}"
+    provenance = _provenance()
     TRACE_PATH.write_text("", encoding="utf-8")
     client = httpx.Client(base_url=base, timeout=30)
     health = client.get("/api/health").json()
@@ -163,7 +164,7 @@ def run_flow(port: int) -> dict:
             "stage": "V1-10b",
             "mode": "script-ws",
             "generated_at": datetime.now(timezone.utc).isoformat(),
-            "provenance": _provenance(),
+            "provenance": provenance,
             "page": base,
             "health": {
                 "ok": health.get("ok"),
