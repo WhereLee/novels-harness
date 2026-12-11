@@ -67,8 +67,10 @@
 - Round 5 发现：ask/failed 最终状态 parity 矛盾（blocking）、refused sessionList 状态、无引用 observed_spans 导出丢失、删除/读取竞态、Corrupt 误映射 409。
 - 修复：D-74（legacyStatus 读面/导出分离）、D-75（observed_spans）；`jsonl.list` 跳过已消失文件；`book_sessions`/`clear_pending_asks` 跳过删除竞态；`CorruptSessionError`→500。
 - Round 6 发现（已修复，D-76~D-82）：C5 snapshot 字段丢失；C10 provenance/STATE 陈旧；F4 journal `SessionNotFoundError` 500；F5 无 meta pending_ask 反推；F6 journal failed→error；C3 history tool 角色；C9 `prompt_tokens` 误报；parity 行膨胀。
-- 证据 artifact 均在 `docs/harness-v1/`：parity、shadow、browser、trace、concurrency、rollback、mutations、evidence-scan；C10 要求在最终 commit 上重生成（provenance.commit/dirty 必须为干净树）。
-- 待 Round A/B/C 独立复验，zero_blocking 后进入 S9。
+- Round 7（最终 A/B/C）：Round A 发现 `probe_c1` 载荷断言缺陷（假 blocker）；Round B 发现 journal 逐 turn 指纹回归（D-86）并确认 M1–M8 8/8 killed；修复后 C1–C9 PASS。
+- C10：全部执行 artifact 在代码 commit `dc63ba3` 的干净树重生成（`dirty/dirtyCode=false`，`codeCommit=dc63ba3`）；trace 由 `V1-10b-trace-provenance.json`（sha256/帧数/字节/命令/commit）绑定；`V1-10b-evidence.json` 在最终 docs 树上按 `scripts/audit_evidence.py` 刷新 commit/codeCommit/command/generatedAt。
+- C6 增补 clear_pending_asks vs import 屏障（6 探针 + 13 pytest）；探针 suite 重冻 revision 2（D-88），7/7 exit 0。
+- Round C2 复核 C10 后写 gate/ledger，进入 S9/S10/S11。
 
 **Evidence**: `docs/开发404.md:409-424`
 

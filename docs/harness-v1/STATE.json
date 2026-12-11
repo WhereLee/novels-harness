@@ -4,7 +4,7 @@
   "dsh_path": "C:\\Users\\lrs\\Desktop\\btxt\\dsh-src",
   "dsh_commit": "da0d9842537f4ce472691d53ad9467eaa5a0b0a8",
   "current_v1": "V1-10b",
-  "step": "S8",
+  "step": "S11",
   "status": "in_progress",
   "scope_rulings": [
     {
@@ -114,7 +114,7 @@
     "V1-10b": {
       "module": "in_progress",
       "wired": "partial",
-      "note": "S4 完成；S5 936 passed/4 skipped；Round 1-5 阻塞已修；Round 6 复审发现 C5 snapshot 字段、C10 provenance/STATE、F4 journal 500、F5 pending_ask、F6 journal 状态、C3 tool 角色、C9 扫描口径、parity 行膨胀，按 D-76~D-82 修复；证据 concurrency 11/11、rollback 4/4、mutations 8/8、evidence-scan 0 命中、parity 98/98（96 唯一）；待 Round A/B/C 独立复验 zero_blocking"
+      "note": "Round 7 A/B/C 收敛：C1–C9 PASS；journal 逐 turn 指纹修复（D-86）、探针重冻 v2（D-88）、C6 增加 clear-vs-import 屏障；全部执行 artifact 在代码 commit dc63ba3 干净树重生成，trace 由 sidecar 绑定；945 passed/4 skipped；待 C10 复核后写 gate/ledger 并 S11 提交推送。"
     },
     "V1-11": {
       "module": "not_started",
@@ -188,14 +188,14 @@
     },
     {
       "id": "V1-10b-T10",
-      "desc": "S6 设计 + S7/S8 独立审查：round 1-6 阻塞已修（含 Round 6 D-76~D-82 与 concurrency/rollback/mutations/evidence-scan 证据）；待按 V1-10b-verification-contract.md 执行 Round A/B/C 复验，zero_blocking 后写 gate/ledger。",
-      "status": "in_progress",
+      "desc": "S6 设计 + S7/S8 独立审查：round 1-7 阻塞已修；Round A/B/C 复验；D-76~D-88、concurrency 6+13、rollback 4/4、mutations 8/8、parity 98/98、live shadow/browser/ui-gate。",
+      "status": "done",
       "step": "S6-S8"
     },
     {
       "id": "V1-10b-T11",
       "desc": "S9 浏览器 cutover + 后端 Journal/usage/trace 证据；S10 文档同步；S11 commit+push",
-      "status": "pending",
+      "status": "in_progress",
       "step": "S9-S11"
     },
     {
@@ -232,7 +232,10 @@
     "concurrency_v1_10b": "docs/harness-v1/V1-10b-concurrency.json",
     "rollback_v1_10b": "docs/harness-v1/V1-10b-rollback.json",
     "mutations_v1_10b": "docs/harness-v1/V1-10b-mutations.json",
-    "evidence_scan_v1_10b": "docs/harness-v1/V1-10b-evidence-scan.json"
+    "evidence_scan_v1_10b": "docs/harness-v1/V1-10b-evidence-scan.json",
+    "trace_provenance_v1_10b": "docs/harness-v1/V1-10b-trace-provenance.json",
+    "gate_v1_10b": "docs/harness-v1/V1-10b-gate.json",
+    "review_ledger_v1_10b": "docs/harness-v1/V1-10b-review-ledger.json"
   },
   "blockers": [],
   "rulings": [

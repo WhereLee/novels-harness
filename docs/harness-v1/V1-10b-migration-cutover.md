@@ -1,6 +1,6 @@
 # V1-10b：旧数据迁移 + cutover / 删除
 
-> 状态：Round 6 修复完成，待独立 A/B/C 复验（2026-12-12）；S4 偏离已纠正（STATE/证据/DECISIONS 同步、98 行/96 唯一会话 parity、server.py 收尾与 journal 恢复）；round 1-5 阻塞已修；Round 6 复审发现 C5 快照字段丢失、C10 provenance 缺失/STATE 陈旧、F4 journal 500、F5 pending_ask 反推、F6 journal 状态漂移、C3 tool 角色、C9 扫描口径与 parity 行膨胀，已按 D-76~D-82 修复并生成 concurrency/rollback/evidence-scan/mutations 证据；936 passed/4 skipped。S0 拆分沿用 `STATE.json` scope_rulings 的 V1-10 裁决与 404 §2.11；本阶段不再拆 V1。
+> 状态：Round 7 修复完成，A/B/C 复验收敛（2026-12-12）；C1–C9 PASS，C10 由 `V1-10b-trace-provenance.json` 与刷新后的 `V1-10b-evidence.json` 补齐；代码 commit `dc63ba3`，945 passed/4 skipped；证据在该 commit 的干净树重生成；Round 5/6 阻塞已修（D-74~D-82），Round 7 修复 journal 逐 turn 指纹（D-86）与探针冻结（D-88），并重写 concurrency 为 6 屏障探针 + 13 pytest。
 > 事实来源优先级：DSH 源码 > wiki > 404 > 代码现状。DSH pin `da0d9842537f4ce472691d53ad9467eaa5a0b0a8`。
 
 ## 1. 目标
@@ -260,5 +260,13 @@ app/
 
 - 6A/6B 复审：C5 导出 snapshot 只剩 text/reasoning；C10 证据无 commit/command 且 STATE.last_commit 落后；F4 journal 未处理 `SessionNotFoundError`（500）；F5 meta 无 pending_ask 时由 turn.ask 反推；F6 journal 把 legacy failed 改成 error；C3 history tool 角色；C9 `prompt_tokens` 误报；parity 行膨胀（98 行/96 唯一/2 副本/5 metadata-only）。
 - 修复：D-76 快照整记录回写；D-77 tool 角色只存 `legacy/history`+导出；D-78 无 meta pending_ask 时以 `ask/resolved(legacy-meta-empty)` 清空；D-79 journal 状态取 legacyStatus 原词表；D-80 自动 C9 扫描；D-81 native/imported 回滚演练口径；D-82 parity 行标注。新增 journal 404/500 路由映射、failed journal 状态、tool history、F5、C5 断言等回归测试。
-- 证据：`V1-10b-concurrency.json` 11/11（屏障交错/墓碑）、`V1-10b-rollback.json` 4/4（native+imported 导出回滚、旧路由/env 扫描 0）、`V1-10b-mutations.json` M1-M8 8/8 killed、`V1-10b-evidence-scan.json` 0 命中、parity 98/98（96 唯一）、936 passed/4 skipped；shadow/browser-ws 在最终 commit 重新生成。
+- 证据：`V1-10b-concurrency.json`（Round 6 时 11/11；Round 7 重写为 6 屏障探针 + 13 pytest，13/13）、`V1-10b-rollback.json` 4/4（native+imported 导出回滚、旧路由/env 扫描 0）、`V1-10b-mutations.json` M1-M8 8/8 killed、`V1-10b-evidence-scan.json` 0 命中、parity 98/98（96 唯一）、936 passed/4 skipped；shadow/browser-ws 在最终 commit 重新生成。
 - 待办：A/B/C 独立复验 zero_blocking 后进入 S9。
+
+### Round 7（2026-12-12，最终 A/B/C 复验与修复）
+
+- Round A（规格盲测）：98 会话 parity 98/98；冻结探针 `probe_c1` 读 `data.kind` 而 `turn/end` 载荷是 `data.reason.kind`，产生假 blocker；C6/C9/C10 在盲测协议下无法取证。
+- Round B（实现对抗）：M1–M8 全部 killed；C10 浏览器证据陈旧且脏树（待最终重生成）；发现 journal 按冻结 header 指纹过滤，换语料后新 turn 消失、旧 turn 反显（blocking，D-86）。
+- 修复：D-86 逐 turn 指纹 + 原始 meta 回退（3 个回归测试）；D-88 探针修正并重冻 v2（7/7 exit 0）；C6 增补 clear-vs-import 屏障探针（6 探针 + 13 pytest）；C10 全部执行 artifact 在代码 commit `dc63ba3` 的干净树重生成。
+- 最终证据：parity 98/98、conformance 4/4、concurrency 6/6 + 13/13、rollback 4/4、mutations 8/8、evidence-scan 11 文件 0 命中、shadow passed、browser-ws passed（26 帧）、内置浏览器 gate passed（提交/引用 2 处/刷新恢复/双标签一致/停止→cancelled「（已停止）」）；945 passed/4 skipped。
+- Round C（证据审计）：C1–C9 PASS；C10 仅剩 trace 无内嵌 provenance 与 evidence.json 元数据陈旧 → 已补 trace sidecar（sha256/帧数/字节/命令/commit）并在最终 docs 树刷新 evidence.json；Round C2 复核后写 gate/ledger。
