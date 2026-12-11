@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-12-11T22:11:20.627918+00:00",
+  "generatedAt": "2026-12-11T22:12:54.455482+00:00",
   "provenance": {
-    "commit": "4dcda3770d0fc9194c1250f343c394075ca9dae0",
-    "codeCommit": "4dcda3770d0fc9194c1250f343c394075ca9dae0",
-    "dirty": true,
-    "dirtyCode": true,
+    "commit": "ef5e9ec5696b82d0f0842276448b86c078de5c4e",
+    "codeCommit": "dc63ba30a89c28e6d5105edd6c62cda9a11637b3",
+    "dirty": false,
+    "dirtyCode": false,
     "codePaths": [
       "src",
       "scripts",
@@ -103,17 +103,17 @@
       {
         "case": "test_submit_rejected_while_delete_closes_runtime",
         "status": "passed",
-        "detail": "1 passed in 0.91s"
+        "detail": "1 passed in 0.40s"
       },
       {
         "case": "test_deleting_gate_blocks_writers_and_clear",
         "status": "passed",
-        "detail": "1 passed in 0.45s"
+        "detail": "1 passed in 0.42s"
       },
       {
         "case": "test_clear_pending_asks_appends_resolution",
         "status": "passed",
-        "detail": "1 passed in 0.47s"
+        "detail": "1 passed in 0.93s"
       },
       {
         "case": "test_clear_and_journal_import_serialize",
@@ -133,37 +133,37 @@
       {
         "case": "test_concurrent_journal_import_of_legacy",
         "status": "passed",
-        "detail": "1 passed in 0.42s"
+        "detail": "1 passed in 0.41s"
       },
       {
         "case": "test_delete_refuses_running_turn",
         "status": "passed",
-        "detail": "1 passed in 0.41s"
+        "detail": "1 passed in 0.40s"
       },
       {
         "case": "test_delete_is_tombstoned_and_survives_bootstrap",
         "status": "passed",
-        "detail": "1 passed in 0.41s"
+        "detail": "1 passed in 0.43s"
       },
       {
         "case": "test_tombstone_hides_unlinked_session_row",
         "status": "passed",
-        "detail": "1 passed in 0.41s"
+        "detail": "1 passed in 0.50s"
       },
       {
         "case": "test_book_sessions_skips_session_removed_during_read",
         "status": "passed",
-        "detail": "1 passed in 0.43s"
+        "detail": "1 passed in 0.49s"
       },
       {
         "case": "test_journal_missing_after_delete_race_raises_keyerror",
         "status": "passed",
-        "detail": "1 passed in 0.40s"
+        "detail": "1 passed in 0.46s"
       },
       {
         "case": "test_journal_refuses_import_while_session_deleting",
         "status": "passed",
-        "detail": "1 passed in 0.41s"
+        "detail": "1 passed in 0.45s"
       }
     ]
   }
