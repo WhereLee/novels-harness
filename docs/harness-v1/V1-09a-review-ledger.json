@@ -1,0 +1,187 @@
+[
+  {
+    "round": 1,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-11",
+    "implementation_commit": "uncommitted-v1-09a",
+    "fix_commit_under_review": "uncommitted-v1-09a",
+    "verdict": "blocking_open",
+    "findings": [
+      {
+        "id": "F1",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/jobs/notify.py _deliver",
+        "evidence": "Notice fitters received public_job(view), which drops outputLimitBytes, so DSH's bytes<=outputLimitBytes gate never applied (probe: limit=40 delivered 172-byte notice; tiers 2-4 dead).",
+        "fix_commit": "uncommitted-s9a-r1",
+        "re_review": "pass_after_round_2"
+      },
+      {
+        "id": "F2",
+        "severity": "blocking",
+        "file_line": "tests/test_harness_v1_09a_registry.py first-wins",
+        "evidence": "First-wins mutant survived: the test snapshotted events before the late producer settled, so the second job/settled was never observed (§6.3 unmet).",
+        "fix_commit": "uncommitted-s9a-r1",
+        "re_review": "pass_after_round_2"
+      },
+      {
+        "id": "F3",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/jobs/registry.py _cancel_for_teardown",
+        "evidence": "Teardown set stopping without emitting the stopping event (DSH emits per job); panel/observers could not see stopping.",
+        "fix_commit": "uncommitted-s9a-r1",
+        "re_review": "pass_after_round_2"
+      },
+      {
+        "id": "F4",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/jobs/registry.py start",
+        "evidence": "spec.run ran under the registry RLock; a producer appending from a worker then joining deadlocked (probe: 0.4s join timeout).",
+        "fix_commit": "uncommitted-s9a-r1",
+        "re_review": "pass_after_round_2"
+      },
+      {
+        "id": "F5",
+        "severity": "non-blocking",
+        "file_line": "tests/test_harness_v1_09a_registry.py settlement trim",
+        "evidence": "Settle-time trim removal survived; only read-time trim was pinned.",
+        "fix_commit": "uncommitted-s9a-r1",
+        "re_review": "pass_after_round_2"
+      },
+      {
+        "id": "F6",
+        "severity": "non-blocking",
+        "file_line": "tests/test_harness_v1_09a_registry.py pump",
+        "evidence": "Pump final-drain removal survived; the buffer source yielded on the first read so the loop drain won.",
+        "fix_commit": "uncommitted-s9a-r1",
+        "re_review": "pass_after_round_2"
+      },
+      {
+        "id": "F7",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/jobs/notify.py _on_event",
+        "evidence": "Released-and-awaited branch was unpinned (only the releasedReads removal was caught).",
+        "fix_commit": "uncommitted-s9a-r1",
+        "re_review": "pass_after_round_2"
+      },
+      {
+        "id": "F8",
+        "severity": "nit",
+        "file_line": "src/bookfriend/harness/jobs/notify.py _pending",
+        "evidence": "_pending purged only by take_pending/removed; DSH also purges when the notice is logged. Documented in §12 as a known deviation (claimed notices leave the queue by construction).",
+        "fix_commit": null,
+        "re_review": "documented"
+      },
+      {
+        "id": "F9",
+        "severity": "nit",
+        "file_line": "src/bookfriend/harness/jobs/controls.py job_output",
+        "evidence": "Direct-execute timeout_ms=inf accepted and nan leaked a raw ValueError (unreachable via pipeline schema).",
+        "fix_commit": "uncommitted-s9a-r1",
+        "re_review": "pass_after_round_2"
+      },
+      {
+        "id": "F10",
+        "severity": "non-blocking",
+        "file_line": "docs/harness-v1/V1-09-job-registry.md",
+        "evidence": "Doc drift: run(handle,cancel_event), start(spec,*,owner_agent=None), filtered subscribe; §12 hid F1/F3.",
+        "fix_commit": "uncommitted-s9a-r1",
+        "re_review": "pass_after_round_2"
+      }
+    ],
+    "round_summary": "2 blocking (notice outputLimitBytes gate, first-wins test) + 8 non-blocking/nit; fixes applied with 7/7 mutation-verified pins (first-wins, notice limit, settle trim, pump final drain, awaited-vs-released, teardown stopping, starter join)."
+  },
+  {
+    "round": 2,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-11",
+    "implementation_commit": "uncommitted-v1-09a",
+    "fix_commit_under_review": "uncommitted-s9a-r1",
+    "verdict": "zero_blocking",
+    "findings": [
+      {
+        "id": "N1",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/jobs/registry.py start reservation",
+        "evidence": "The starting reservation was released before commit; a probe with limit=2 admitted 3 active jobs. Reservation now spans through commit; test_capacity_counts_in_flight_starts pins it (mutant CAUGHT).",
+        "fix_commit": "uncommitted-s9a-r2",
+        "re_review": "pass_after_round_3"
+      },
+      {
+        "id": "N2",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/jobs/registry.py commit revalidation",
+        "evidence": "start racing dispose_owner could commit after teardown and leave a listed job. dispose_owner retires the owner (WeakSet) and commit revalidates -> JOB_OWNER_NOT_LIVE; test_start_racing_dispose_owner_is_rejected pins it (mutant CAUGHT).",
+        "fix_commit": "uncommitted-s9a-r2",
+        "re_review": "pass_after_round_3"
+      },
+      {
+        "id": "N3",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/jobs/registry.py disposed commit",
+        "evidence": "The failed-commit path called hooks.cancel under the RLock, deadlocking a starter that joins an appending producer. Cancel now runs after the reservation release, outside the lock.",
+        "fix_commit": "uncommitted-s9a-r2",
+        "re_review": "pass_after_round_3"
+      },
+      {
+        "id": "N4",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/jobs/registry.py kill/_cancel_for_teardown",
+        "evidence": "stopping could be emitted after settled when a settlement landed between the status set and the emit. kill and teardown now publish stopping inside the status lock.",
+        "fix_commit": "uncommitted-s9a-r2",
+        "re_review": "pass_after_round_3"
+      },
+      {
+        "id": "N5",
+        "severity": "nit",
+        "file_line": "src/bookfriend/harness/jobs/notify.py _pending",
+        "evidence": "A claimed/logged inline notice leaves _pending; a later job_output replays the held body once. Documented in §12 as an accepted deviation from DSH's logged-notice purge (claimed notices cannot be withdrawn anyway).",
+        "fix_commit": null,
+        "re_review": "documented"
+      },
+      {
+        "id": "N6",
+        "severity": "nit",
+        "file_line": "docs/harness-v1/V1-09-job-registry.md / V1-09a-evidence.json",
+        "evidence": "Doc: register_job_tools signature omitted notifier. Evidence anchors: teardown 660-720 missed stopping emit 724 and force-fail 728-731; dedupe missed released redelivery 346-355. Corrected.",
+        "fix_commit": "uncommitted-s9a-r2",
+        "re_review": "pass_after_round_3"
+      }
+    ],
+    "round_summary": "zero_blocking on the round-1 fixes (mutation matrix a-g all CAUGHT; suite 901 passed); 4 non-blocking races/lock-order notes (N1-N4) fixed with 2 additional mutation-verified pins; N5 documented, N6 corrected. Suite now 903 passed."
+  },
+  {
+    "round": 3,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-11",
+    "implementation_commit": "uncommitted-v1-09a",
+    "fix_commit_under_review": "uncommitted-s9a-r2",
+    "verdict": "zero_blocking",
+    "findings": [
+      {
+        "id": "R3-F1",
+        "severity": "non-blocking",
+        "file_line": "tests/test_harness_v1_09a_registry.py reservation pin",
+        "evidence": "The N1 test only parked starters inside run(), so the release-before-commit mutant survived the shipped pin. Replaced with test_reservation_held_at_commit_entry (commit entry observes a live reservation) and test_dispose_all_marks_disposed_before_waiting; both mutants CAUGHT.",
+        "fix_commit": "uncommitted-s9a-r3",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "R3-F2",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/jobs/registry.py dispose_all",
+        "evidence": "dispose_all snapshotted before setting _disposed, so a commit racing the snapshot survived disposal (probe: job listed after service disposal). _disposed is now set in the first lock, before the snapshot; mutant CAUGHT.",
+        "fix_commit": "uncommitted-s9a-r3",
+        "re_review": "fixed_in_round"
+      },
+      {
+        "id": "R3-F3",
+        "severity": "nit",
+        "file_line": "src/bookfriend/harness/jobs/registry.py _cancel_for_teardown",
+        "evidence": "Force-fail / inline-settle teardown emits no stopping (DSH would emit in the inline case). The N4 ordering invariant holds: stopping never follows settled. Accepted: force-fail means cancel raised before any status change.",
+        "fix_commit": null,
+        "re_review": "accepted"
+      }
+    ],
+    "round_summary": "N1-N6 verified closed (kill/settle hammer 200 iterations: 0 ordering violations, 0 duplicate settlements; start-vs-dispose x25 all rejected; starter-join no deadlock). zero_blocking; R3-F1/R3-F2 pins fixed with mutation-verified tests, R3-F3 accepted as nit. Suite 905 passed."
+  }
+]

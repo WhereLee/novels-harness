@@ -6,7 +6,7 @@ import math
 import threading
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, Callable, Literal, Sequence
 
 from ..session.session import Session
 from ..session.types import SessionEvent
@@ -140,7 +140,21 @@ class AgentInbox:
         self._lock = threading.RLock()
         self._cache: InboxState | None = None
         self._cache_seq = -1
+        self._claim_listener: Callable[[Sequence[dict]], None] | None = None
         self.claim_discarded = False
+
+    def set_claim_listener(
+        self, listener: Callable[[Sequence[dict]], None] | None
+    ) -> Callable[[], None]:
+        """Observe claimed next-step/next-turn messages after each claim."""
+
+        self._claim_listener = listener
+
+        def remove() -> None:
+            if self._claim_listener is listener:
+                self._claim_listener = None
+
+        return remove
 
     def _state(self) -> InboxState:
         with self._session.lock:
@@ -243,7 +257,27 @@ class AgentInbox:
                 claimed.extend(
                     self.splice("next-turn", 0, 1, [], discard_removed=False)
                 )
-            return claimed
+            listener = self._claim_listener
+        if listener is not None:
+            try:
+                listener(tuple(claimed))
+            except Exception:
+                pass
+        return claimed
+
+    def remove(self, message_id: str) -> bool:
+        """Drop one queued message by id; returns whether it was queued."""
+
+        with self._lock:
+            for target in _TARGETS:
+                queue = self._state().queues[target]
+                for index, message in enumerate(queue):
+                    if _message_id(message) == message_id:
+                        self.splice(
+                            target, index, 1, [], discard_removed=False
+                        )
+                        return True
+            return False
 
     def return_claims(self) -> None:
         with self._lock:

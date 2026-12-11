@@ -116,6 +116,9 @@ KNOWN_SESSION_EVENT_TYPES = frozenset(
         "subagent/descriptor",
         "subagent/start",
         "subagent/end",
+        # V1-09 job durable vocabulary (log-only).
+        "job/registered",
+        "job/settled",
     }
 )
 

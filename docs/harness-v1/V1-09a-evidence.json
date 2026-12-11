@@ -1,0 +1,263 @@
+[
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "JobSpec.owner 是可选 Session id；有 owner 的 job 只属于该 session，owner 的 Agent 销毁时取消并等待；无 owner 对任何 caller 开放",
+    "wiki_evidence": "packages/jobs/jobs/src/types.ts:185-196",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "job 生命周期 running → 可选 stopping → 恰好一个终态 completed/killed/failed",
+    "wiki_evidence": "packages/jobs/jobs/src/view.ts:14-19",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "JobSettledData 含 finishedAt/status/cause/producerReported/detail",
+    "wiki_evidence": "packages/jobs/jobs/src/types.ts:40-51",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "settle 只接受第一次终态；killed 合并 killReason 进 detail（producer 事实在前）",
+    "wiki_evidence": "packages/jobs/jobs-local/src/index.ts:619-633",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "结算先释放全部 live waiter，再发 settled 事件并携带 awaited",
+    "wiki_evidence": "packages/jobs/jobs-local/src/index.ts:646-654",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "ring append 以绝对 UTF-8 字节偏移推进 total，并按 live cap 裁剪头部",
+    "wiki_evidence": "packages/jobs/jobs-local/src/ring.ts:55-69",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "裁剪丢最老整块；单块超 cap 保留 UTF-8 安全尾部并置 gapBefore",
+    "wiki_evidence": "packages/jobs/jobs-local/src/ring.ts:76-93",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "readFrom 返回相交 retained chunks，next=total，from 低于 earliest 时 lossy",
+    "wiki_evidence": "packages/jobs/jobs-local/src/ring.ts:100-112",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "模型消费走独立 cursor；终态后第一次 read 一次性交付 result 并 trim 到 settled cap",
+    "wiki_evidence": "packages/jobs/jobs-local/src/index.ts:486-498",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "结算 trim 保留 max(settledRetain, total - modelCursor)，不吞未读字节",
+    "wiki_evidence": "packages/jobs/jobs-local/src/index.ts:641-645",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "默认每 owner 活跃上限 10、live 256KiB、settled 16KiB、pump 150ms",
+    "wiki_evidence": "packages/jobs/jobs-local/src/index.ts:34-44",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "start 校验 kind/label/outputLimitBytes 并执行每 owner 活跃上限 JOB_LIMIT_REACHED",
+    "wiki_evidence": "packages/jobs/jobs-local/src/index.ts:217-237",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "owner 在 start 时解析为当前注册的 live Agent，否则 JOB_OWNER_NOT_LIVE / JOB_OWNER_REGISTRY_UNAVAILABLE",
+    "wiki_evidence": "packages/jobs/jobs-local/src/index.ts:376-387",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "访问隔离以 owner Session id 做 fence，owner 不匹配抛 JOB_FOREIGN_SESSION",
+    "wiki_evidence": "packages/jobs/jobs-local/src/index.ts:425-429",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "无 attached controller 服务 owner 时拒绝注册 JOB_CONTROLLER_UNAVAILABLE",
+    "wiki_evidence": "packages/jobs/jobs-local/src/index.ts:397-401",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "killJob 先 cancel 再置 stopping；killReason 后写覆盖；终态返回 already-finished",
+    "wiki_evidence": "packages/jobs/jobs-local/src/index.ts:500-520",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "teardown：批量 cancel（cause=teardown）、等待结算、drop 并发 removed；cancel 抛错时 force-fail",
+    "wiki_evidence": "packages/jobs/jobs-local/src/index.ts:660-731",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "durable 生命周期写 owner session：job/registered 与 job/settled；写失败只 warning",
+    "wiki_evidence": "packages/jobs/jobs-local/src/index.ts:460-474",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "pump 按 poll 间隔逐 source 数组序 drain，结算前最后 drain 一次；lossy 读带 gapBefore",
+    "wiki_evidence": "packages/jobs/jobs-local/src/pump.ts:36-106",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "pull source 抛错被包含：首次记录后按 exhausted 读完，不冻结 job",
+    "wiki_evidence": "packages/jobs/jobs-local/src/index.ts:568-590",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "完成通知：teardown/无 owner 跳过；idle 默认 followup 唤醒，running inject；预算耗尽降级 inject",
+    "wiki_evidence": "packages/jobs/tool-jobs/src/index.ts:372-413",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "inline 通知上限 2048 且不超过 producer outputLimitBytes；四档摘要 + job_list 恢复行",
+    "wiki_evidence": "packages/jobs/tool-jobs/src/index.ts:49-66/160-190",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "去重：模型自身 job_kill 的结算不通知；awaited 不通知；released read 暂存至读取提交或补发",
+    "wiki_evidence": "packages/jobs/tool-jobs/src/index.ts:346-355/415-432",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "job_output 覆盖 pending notice 时从 inbox 移除该消息并以 held 读取补全正文",
+    "wiki_evidence": "packages/jobs/tool-jobs/src/index.ts:527-536",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "工具面 job_output/job_list/job_kill：wait 默认 30s 上限 600s；超时返回状态；用户 steer 释放 wait 并标注",
+    "wiki_evidence": "packages/jobs/tool-jobs/src/index.ts:435-570",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "job_list 读取快照，不消费 cursor 或通知",
+    "wiki_evidence": "packages/jobs/tool-jobs/src/index.ts:551-573",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "publicJob 去掉 owner/offset/limit；statusLine [status: …, detail]；renderModelDelta 汇总 stderr 并排除 log",
+    "wiki_evidence": "packages/jobs/tool-jobs/src/render.ts:38-84",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "producer 只能在 controller attach 后 start；tool-jobs 加载时 attach",
+    "wiki_evidence": "packages/jobs/tool-jobs/src/index.ts:313-314",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "DSH registry 纯内存、无重启恢复；本地以 durable job/registered 无配对 job/settled 补孤儿结算（failed/teardown/detail 前缀 orphaned:），满足 404 退出标准",
+    "wiki_evidence": "docs/开发404.md §2.10 退出标准 + packages/jobs/jobs-local/src/index.ts:460-474",
+    "source_verified": true,
+    "drift": "本阶段新增恢复语义（D-40）；DSH 无对应实现",
+    "verifier": "implementer",
+    "date": "2026-12-11"
+  }
+]

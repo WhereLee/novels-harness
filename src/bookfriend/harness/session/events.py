@@ -263,6 +263,14 @@ def _validate_user_message_source(source: Any) -> None:
                     f"unsupported subagent stop reason: {stop_reason!r}"
                 )
         return
+    if kind == "tool-jobs":
+        form = _require_str(source.get("form"), "message.source.form")
+        if form != "notice":
+            raise SessionValidationError(
+                "tool-jobs source.form must be 'notice'"
+            )
+        _require_str(source.get("summary"), "message.source.summary")
+        return
     raise SessionValidationError(
         f"unsupported user message source kind: {kind!r}"
     )
@@ -564,6 +572,39 @@ def validate_event_data(event_type: str, data: dict[str, Any]) -> None:
         _validate_subagent_run(data, ended=False)
     elif event_type == "subagent/end":
         _validate_subagent_run(data, ended=True)
+    elif event_type == "job/registered":
+        _validate_job_registered(data)
+    elif event_type == "job/settled":
+        _validate_job_settled(data)
+
+
+def _validate_job_registered(data: dict[str, Any]) -> None:
+    _require_str(data.get("jobId"), "jobId")
+    _require_str(data.get("owner"), "owner")
+    _require_str(data.get("kind"), "kind")
+    _require_str(data.get("label"), "label", allow_empty=True)
+    _require_int(data.get("startedAt"), "startedAt")
+    if data.get("toolCall") is not None and not isinstance(
+        data.get("toolCall"), dict
+    ):
+        raise SessionValidationError("toolCall must be an object")
+
+
+def _validate_job_settled(data: dict[str, Any]) -> None:
+    _validate_job_registered(data)
+    _require_int(data.get("finishedAt"), "finishedAt")
+    if data.get("status") not in ("completed", "killed", "failed"):
+        raise SessionValidationError(
+            "job/settled status must be completed, killed, or failed"
+        )
+    if data.get("cause") not in ("producer", "kill", "teardown"):
+        raise SessionValidationError(
+            "job/settled cause must be producer, kill, or teardown"
+        )
+    if not isinstance(data.get("producerReported"), bool):
+        raise SessionValidationError("producerReported must be a boolean")
+    if data.get("detail") is not None:
+        _require_str(data.get("detail"), "detail", allow_empty=True)
 
 
 _AGENT_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9-]{0,31}$")

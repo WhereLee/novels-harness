@@ -1,0 +1,103 @@
+{
+  "suite": "v1-09a",
+  "dsh_commit": "da0d9842537f4ce472691d53ad9467eaa5a0b0a8",
+  "date": "2026-12-11",
+  "checks": [
+    {
+      "name": "start returns while the job runs",
+      "pass": true,
+      "detail": "0.9 ms"
+    },
+    {
+      "name": "durable registration with owner and label",
+      "pass": true,
+      "detail": "{\"jobId\": \"stats-fd37cf4de1184e46\", \"owner\": \"demo-root\", \"kind\": \"stats\", \"label\": \"count chapter 3 lines\", \"startedAt\""
+    },
+    {
+      "name": "progress and output are live",
+      "pass": true,
+      "detail": "progress=1/3 total=20"
+    },
+    {
+      "name": "wait timeout leaves the job running",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "user steer releases the wait",
+      "pass": true,
+      "detail": "1/3; user steered"
+    },
+    {
+      "name": "idle completion wakes a turn with a notice",
+      "pass": true,
+      "detail": "stats count chapter 3 lines [status: completed]"
+    },
+    {
+      "name": "job_output delivers the producer result once",
+      "pass": true,
+      "detail": "chapter 3: 42 lines"
+    },
+    {
+      "name": "second read yields no result",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "kill reports cancellation and merges the reason",
+      "pass": true,
+      "detail": "exit code: 130; not needed"
+    },
+    {
+      "name": "model kill is not re-delivered as a notice",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "kill after settlement is already-finished",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "concurrency limit rejects the third job",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "foreign session is fenced",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "owner teardown settles and removes the job",
+      "pass": true,
+      "detail": "signal: SIGTERM"
+    },
+    {
+      "name": "pull source drains before settlement",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "second idle completion degrades to inject",
+      "pass": true,
+      "detail": "wakes=1 injects=1"
+    },
+    {
+      "name": "recovery marks running jobs orphaned",
+      "pass": true,
+      "detail": "orphaned: no live job after restart"
+    },
+    {
+      "name": "settled retention keeps unread bytes then reports loss",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "control tools registered",
+      "pass": true,
+      "detail": "['job_kill', 'job_list', 'job_output']"
+    }
+  ],
+  "verdict": "pass"
+}
