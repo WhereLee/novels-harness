@@ -1,0 +1,48 @@
+# 历史审查记录（HISTORY）
+
+> **仅作历史参考，不作为当前事实依据。** 当前唯一计划入口是 `docs/开发404.md`（修订版）。
+>
+> 本文件从原 `开发404.md` §9 迁入，避免长篇历史叙述稀释 agent 注意力。原文档中的完成程度声称未经本次审查全盘采信；代码事实以当前仓库与 DSH 源码 `da0d9842...` 为准。
+>
+> **编号说明**：本文件中的 V1-08 = JobRegistry、V1-09 = Subagent activation 为**旧编号**。修订版 404 已对调：V1-08 = Subagent activation、V1-09 = JobRegistry。
+
+## 1. 四件事（V1-01 复盘）
+
+1. wiki 不一定是错的，旧实现更可能是错的；每个 V1 文档必须写清"wiki 主张 vs 源码核对结果"。
+2. 验收必须包含真实边界，不只是 happy path（torn tail、未知事件、两种 repair、只读打开、lease 竞争、surface replace、source 引用完整性）。
+3. 文档中的源码证据要写精确行号并记录漂移。
+4. V1 完成不等于下一个 V1 自动开始。
+
+## 2. V1-01 审查发现（初始提交 `6a11177`，修复 `f2c4f9f`）
+
+6 个问题已修复：只读 cold read 内存补 closers；surfaceOp 编码对齐（append 字符串 / replace `{op,startSeq,endSeq}` / `sourceEventSeqs` 顶层）；`append_committed` 先 probe 再写；FrozenDict/FrozenList 深层冻结并拒绝非 JSON；sourceEventSeqs 完整性统一校验；handle 关闭检查与负参数拒绝。
+
+本次独立审查补充的非阻塞项：`Session.read_events()`/`event_at()` 关闭后仍可读（修复只在 handle 层）；预冻结 `FrozenDict` 可绕过 JSON 校验；`from_record` 静默 `int()` seq；source 引用"存在性"无测试断言；torn tail 遇尾随空行退化为 fail-closed；`list()` 遇单个坏会话整体失败。
+
+## 3. V1-02a 审查发现
+
+自审 10 项 + 独立审查阻塞项（**文档写"6 项"但实际列出 7 条——计数错误**），全部可在源码定位并有测试断言：chunk yield from、read1、idle timeout、provider_info、空 replace、retry 取消、stream serializer、空 key fail-closed、关闭内层 iterator、SSE 边界；usage 合成与去重、connect 取消 worker thread、attempt framing 等。
+
+非阻塞/文档问题：`CallFrame` 类型标注与契约漂移；`read1` 回退分支仍是缓冲 `read`；文档计数 6/7 矛盾；恢复快照全量数混用 577 vs 508。
+
+## 4. V1-02b 审查发现
+
+第一轮 4 项、第二轮 4 项阻塞项均已修复，第三轮无阻塞项；本地 `RUN_LIVE_LLM=1` 实跑真实端点 4 passed。
+
+非阻塞/流程问题：`common.py` 错误分类行为变更缺 02a 在带内回归；"三轮独立审查"在 git 里只有一个 feat 提交 `eee3029`，无逐轮 fix commit；live smoke 默认 skip、CI 不覆盖；live 断言偏弱；MiMo 默认 base URL 为陈旧值；§13.3 自承 9 条代码级残留，未见后续 V1 承接。
+
+## 5. V1-03 审查发现
+
+六轮共 22 个阻塞项（7+3+2+4+4+2，加总自洽）均已修复，69 passed、全量 646+4、ruff clean。
+
+非阻塞/流程问题：`test_schema.py:132-135` 深层 JSON 测试为 `try/except: pass` 无断言（**测试假阳性，代码本身正确**）；六轮全在单个提交 `e62f5f7`，过程不可从 VCS 复核；`failure_result` 的 name 未 exact-str 化；presenter 可能被调用两次；Python 3.10 路径无测试。文档自身矛盾：§12.5 把某 timeout 测试列为已测，§12.6 又说实际不存在。
+
+## 6. 证据链问题（本次审查新增）
+
+- wiki Evidence 逐条核对（约 800 条）：**无事实造假**，但有约 16 处行号区间漂移（集中在 `04-persistence.md` 11 处，`13-security-runtime.md` 1 处，09/10/12/06 若干散文措辞错位）。
+- `verify_evidence.py:96-107` 用 `any(candidate in window_lines)`，"0/0/0/0"不能证明行号精确；脚本只扫 wiki 不扫 `docs/harness-v1/*.md`；`page_without_evidence` 不进退出码。
+- 审查轮次、阻塞项数量、复审收敛均只能靠文档自述（02b/03 尤其明显）；全量测试数 401→508→577→646 增量自洽，但恢复快照混用阶段时点。
+
+## 7. 接线状态（本次审查确认）
+
+V1-01~03 的 harness 代码只被自身测试 import；生产路径 `server.py → agent.py → turns.py / novel_harness → web-next` 完全绕开。旧系统已有 compaction、SSE/Last-Event-ID、临时 job dict，所以"未开始"只指新 harness 侧。当前最大架构风险是**双轨并存**：新骨架已写、旧骨架仍在收功能，而删除清单在修订前无 V1 承接（现由 `DELETE-LIST.md` + V1-10b 承接）。
