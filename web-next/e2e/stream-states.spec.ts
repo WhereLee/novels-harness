@@ -77,15 +77,37 @@ test("cancelled turn renders stopped state and keeps partial text", async ({
     list: { id: picked.session.id },
   });
   await mux.install(page);
-  mockSubmit(page, async (body) => {
+  mockSubmit(page, async (body, call) => {
+    if (call === 1) {
+      mux.emitTranscript(
+        [
+          userEntry(body.clientMessageId ?? "u1", body.text ?? "", 1),
+          assistantEntry("先说到这里", 2, "cancelled"),
+        ],
+        {
+          latest: mux.turn("cancelled", "先说到这里"),
+          list: { id: picked.session.id, message_count: 2 },
+        },
+      );
+      return;
+    }
     mux.emitTranscript(
       [
-        userEntry(body.clientMessageId ?? "u1", body.text ?? "", 1),
-        assistantEntry("先说到这里", 2, "cancelled"),
+        ...mux.state.transcript,
+        userEntry(body.clientMessageId ?? "u2", body.text ?? "", 3),
+        {
+          seq: 4,
+          type: "assistant/message",
+          message: {
+            role: "assistant",
+            content: [{ type: "tool-call", text: "" }],
+          },
+          turnStatus: "cancelled",
+        },
       ],
       {
-        latest: mux.turn("cancelled", "先说到这里"),
-        list: { id: picked.session.id, message_count: 2 },
+        latest: mux.turn("cancelled", ""),
+        list: { id: picked.session.id, message_count: 4 },
       },
     );
   });
@@ -97,6 +119,13 @@ test("cancelled turn renders stopped state and keeps partial text", async ({
 
   await expect(page.getByText("先说到这里")).toBeVisible();
   await expect(page.getByText("这次已停止。")).toBeVisible();
+
+  // A stop during the tool-call phase has no text at all: the note must still
+  // render and the empty placeholder must not leak.
+  await composer.fill("换个说法");
+  await composer.press("Enter");
+  await expect(page.getByText("这次已停止。")).toHaveCount(2);
+  await expect(page.getByText("（没有返回内容）")).toHaveCount(0);
 
   expect(errors).toEqual([]);
 });

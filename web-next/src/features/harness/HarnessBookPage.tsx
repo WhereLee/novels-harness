@@ -391,7 +391,6 @@ function readerMessages(state: ReturnType<typeof useSessionRuntime>["state"]): C
     if (!message) continue;
     const role = message.role === "assistant" ? "assistant" : "user";
     const text = textOfMessage(message as never).trim();
-    if (!text) continue;
     const citations = (message as { citations?: Citation[] }).citations ?? [];
     const observed = (message as { observedSpans?: number }).observedSpans;
     const turnStatus = (entry as { turnStatus?: string }).turnStatus;
@@ -406,6 +405,14 @@ function readerMessages(state: ReturnType<typeof useSessionRuntime>["state"]): C
             : isLatestAssistant && latest?.status
               ? latest.status
               : "completed");
+    // A turn stopped before any text exists (tool-call phase) still needs a
+    // visible stopped/failed note; tool-only messages mid-turn stay hidden.
+    const terminal =
+      status === "cancelled" ||
+      status === "interrupted" ||
+      status === "failed" ||
+      status === "error";
+    if (!text && !terminal) continue;
     out.push({
       id: String(entry.seq),
       role,

@@ -30,7 +30,9 @@ export function MessageRow({ message, onCitations }: Props) {
         书
       </div>
       <div className="assistant-content">
-        <RichText text={message.content || "（没有返回内容）"} />
+        {message.content.trim() ? (
+          <RichText text={message.content} />
+        ) : null}
 
         {visible.length > 0 && (
           <button
