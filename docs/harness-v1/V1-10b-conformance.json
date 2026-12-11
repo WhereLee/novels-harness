@@ -1,0 +1,141 @@
+{
+  "generatedAt": "2026-12-11T21:32:46.048108+00:00",
+  "provenance": {
+    "commit": "b4bae93ffef6e4cb73e3db12650ec261aee54120",
+    "dirty": true,
+    "dirtyCode": true,
+    "codePaths": [
+      "src",
+      "scripts",
+      "tests",
+      "web-next/src",
+      "pyproject.toml"
+    ]
+  },
+  "status": "passed",
+  "total": 4,
+  "passed": 4,
+  "cases": [
+    {
+      "case": "C2-hidden-classes",
+      "checks": {
+        "parity": true,
+        "legacyTurnCount": true,
+        "noHiddenUser": true,
+        "noHiddenAsk": true,
+        "visibleMessages": true
+      },
+      "status": "passed",
+      "diffs": []
+    },
+    {
+      "case": "C3-history-anchor",
+      "checks": {
+        "parity": true,
+        "preAnchorOnlyLegacy": true,
+        "systemVisible": true,
+        "developerVisible": true,
+        "oldMessagesIncludeHistory": true,
+        "uiTranscriptOnlyChat": true
+      },
+      "sequence": [
+        {
+          "seq": 0,
+          "type": "turn/start",
+          "ignorable": false
+        },
+        {
+          "seq": 2,
+          "type": "legacy/turn",
+          "ignorable": true
+        },
+        {
+          "seq": 3,
+          "type": "turn/end",
+          "ignorable": false
+        },
+        {
+          "seq": 4,
+          "type": "turn/start",
+          "ignorable": false
+        },
+        {
+          "seq": 6,
+          "type": "legacy/turn",
+          "ignorable": true
+        },
+        {
+          "seq": 7,
+          "type": "turn/end",
+          "ignorable": false
+        },
+        {
+          "seq": 8,
+          "type": "turn/start",
+          "ignorable": false
+        },
+        {
+          "seq": 10,
+          "type": "legacy/turn",
+          "ignorable": true
+        },
+        {
+          "seq": 11,
+          "type": "turn/end",
+          "ignorable": false
+        },
+        {
+          "seq": 12,
+          "type": "system/message",
+          "ignorable": false
+        },
+        {
+          "seq": 13,
+          "type": "developer/message",
+          "ignorable": false
+        },
+        {
+          "seq": 14,
+          "type": "user/message",
+          "ignorable": false
+        },
+        {
+          "seq": 15,
+          "type": "assistant/message",
+          "ignorable": false
+        }
+      ],
+      "uiEventTypes": [
+        "assistant/message",
+        "user/message"
+      ],
+      "status": "passed",
+      "diffs": []
+    },
+    {
+      "case": "C4-compaction-roundtrip",
+      "checks": {
+        "noMissingFields": true,
+        "noMismatchedFields": true,
+        "orderPreserved": true,
+        "reimportParity": true
+      },
+      "missingFields": [],
+      "mismatchedFields": [],
+      "digest": "e22531524b0bf703",
+      "status": "passed"
+    },
+    {
+      "case": "C5-pending-snapshot",
+      "checks": {
+        "noForgedTurnStart": true,
+        "snapshotFields": true,
+        "exportTypes": true,
+        "exportSnapshot": true,
+        "metaActive": true
+      },
+      "status": "passed",
+      "digest": "418941961b900f3b"
+    }
+  ]
+}
