@@ -149,7 +149,7 @@ def measure_first_frame(base: str) -> dict:
         )
         best = (books[0]["id"], created["id"], 0)
     book_id, session_id, message_count = best
-    path = f"/books/{book_id}/sessions/{session_id}"
+    path = f"/books/<book>/sessions/{session_id}"
     result: dict = {
         "budgetMs": BUDGETS["firstFrameMs"],
         "path": path,

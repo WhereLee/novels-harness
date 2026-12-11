@@ -103,7 +103,7 @@ test("cancelled turn renders stopped state and keeps partial text", async ({
             role: "assistant",
             content: [{ type: "tool-call", text: "" }],
           },
-          turnStatus: "cancelled",
+          turnStatus: "interrupted",
         },
         {
           seq: 5,
@@ -113,7 +113,7 @@ test("cancelled turn renders stopped state and keeps partial text", async ({
             role: "assistant",
             content: [{ type: "reasoning", text: "" }],
           },
-          turnStatus: "cancelled",
+          turnStatus: "interrupted",
         },
       ],
       {

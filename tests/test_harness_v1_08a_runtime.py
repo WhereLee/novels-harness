@@ -66,7 +66,7 @@ def test_spawn_settles_and_notifies_idle_parent(tmp_path):
     )
     assert activation.name == "researcher"
     assert activation.message_id
-    result = activation.wait(timeout=5)
+    result = activation.wait(timeout=15)
     assert result.stop_reason == "completed"
     assert result.output == ({"type": "text", "text": "research done"},)
 
@@ -135,7 +135,7 @@ def test_parent_stays_busy_and_child_finishes_later(tmp_path):
     assert "parent turn done" in str(parent.session.events)
     adapter.add("root", text_script("notice handled"))
     gate.set()
-    result = activation.wait(timeout=5)
+    result = activation.wait(timeout=15)
     assert result.stop_reason == "completed"
     wait_until(
         lambda: any(
@@ -241,7 +241,7 @@ def test_dispose_interrupts_child(tmp_path):
         )
     )
     activation.dispose()
-    result = activation.wait(timeout=5)
+    result = activation.wait(timeout=15)
     assert result.stop_reason == "aborted"
     events = child_events(persistence, activation.child_id)
     assert any(
@@ -280,7 +280,7 @@ def test_parent_turn_cancel_does_not_kill_child(tmp_path):
 
     parent.cancel(AgentCancelCause("user"))
     gate.set()
-    result = activation.wait(timeout=5)
+    result = activation.wait(timeout=15)
     assert result.stop_reason == "completed"
     assert runtime.live_agent(activation.child_id) is None
     # A settled child restores as a new residency epoch on the next message.

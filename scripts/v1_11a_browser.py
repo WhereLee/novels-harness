@@ -157,7 +157,7 @@ def run_flow(port: int) -> dict:
     frames_in = 0
     frames_out = 0
     result: dict = {
-        "bookId": book_id,
+        "bookId": "<redacted>",
         "sessionId": session_id,
         "turn1": {},
         "turn2": {},

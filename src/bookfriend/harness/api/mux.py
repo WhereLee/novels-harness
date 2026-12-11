@@ -199,6 +199,18 @@ class MuxConnection:
                         self._end_session(session_id, "session-ended")
                     )
                     return frames
+                if error.code == "STALE_CURSOR":
+                    # The read model shrank under an accepted stream (e.g. a
+                    # re-registered session). End it so the client reconnects
+                    # with a fresh baseline instead of a terminal error.
+                    handle.accepted = False
+                    self._streams.pop(handle.stream_id, None)
+                    frames.append(
+                        end_frame(
+                            handle.stream_id, self.generation, "resync"
+                        )
+                    )
+                    continue
                 frames.append(
                     self._fail(handle.stream_id, error.code, error.message)
                 )

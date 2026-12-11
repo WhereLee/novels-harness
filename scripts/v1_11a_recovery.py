@@ -161,7 +161,9 @@ def probe_restart_tombstone() -> dict:
             (row["id"], row["status"]) for row in harness.book_sessions(record.id)
         )
         tombstone = harness._tombstone_path(doomed)
-        checks.append(("tombstone_written", tombstone.is_file(), str(tombstone)))
+        checks.append(
+            ("tombstone_written", tombstone.is_file(), "<session>.deleted")
+        )
         harness.close()
 
         revived, _ = make_harness(tmp)
@@ -198,7 +200,7 @@ def probe_restart_tombstone() -> dict:
             (
                 "tombstone_file_still_present",
                 tombstone.is_file(),
-                str(tombstone),
+                "<session>.deleted",
             )
         )
         revived.close()
@@ -251,7 +253,7 @@ def probe_multi_tab() -> dict:
                     frame = ws.receive_json()
                     checks.append(
                         (
-                            f"open_frame_{id(ws)}",
+                            f"open_frame_tab_{len(snapshots)}",
                             frame.get("type") == "open",
                             str(frame.get("type")),
                         )
@@ -273,7 +275,7 @@ def probe_multi_tab() -> dict:
                         ask_a == ask_b
                         and ask_a
                         and ask_a["question"] == "你想聊谁？",
-                        json.dumps(ask_a, ensure_ascii=False),
+                        "<pending ask present>",
                     )
                 )
 
@@ -352,7 +354,7 @@ def probe_multi_tab() -> dict:
                         "snapshot_transcript_equal",
                         transcript_a == transcript_b
                         and len(transcript_a["messages"]) == 1,
-                        json.dumps(transcript_a, ensure_ascii=False)[:300],
+                        f"messages={len(transcript_a['messages'])}",
                     )
                 )
                 reader.join(timeout=0.6)

@@ -229,3 +229,33 @@ def test_close_ends_streams() -> None:
     assert frames[0]["type"] == "end"
     assert frames[0]["reason"] == "carrier-lost"
     assert connection.streams == ()
+
+
+def test_stale_cursor_ends_stream_for_resync() -> None:
+    session = live_session()
+    service = HarnessSessionService()
+    service.register(session)
+    connection = MuxConnection(service)
+    opened = _open(connection)
+    _accept(connection, opened)
+    session.append(
+        "assistant/message",
+        {
+            "turn": 1,
+            "step": 1,
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "ok"}],
+                "source": {"kind": "model", "provider": "p", "model": "m"},
+            },
+            "stream": [],
+        },
+    )
+    assert connection.emit("s1")[0]["type"] == "item"
+    # A re-registered read model can shrink (e.g. torn tail trimmed). The
+    # stream must end for a resync instead of a terminal error frame.
+    service.register(Session(session.header, list(session.events)[:1]))
+    frames = connection.emit("s1")
+    assert [frame["type"] for frame in frames] == ["end"]
+    assert frames[0]["reason"] == "resync"
+    assert connection.streams == ()

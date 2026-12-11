@@ -58,7 +58,9 @@ export function MessageRow({ message, onCitations }: Props) {
             这条回答基于旧正文，替换后仅作历史保留。
           </div>
         )}
-        {message.status === "cancelled" &&
+        {(message.status === "cancelled" ||
+          message.status === "interrupted" ||
+          message.status === "aborted") &&
           !message.content.includes("（已停止") && (
             <div className="message-note">这次已停止。</div>
           )}

@@ -85,20 +85,23 @@ def run_pytest(seed: str, patterns: list[str]) -> dict:
     if not files:
         return {"seed": seed, "kind": "pytest", "files": [], "status": "missing"}
     started = time.perf_counter()
+    env = {**os.environ, "NO_COLOR": "1", "FORCE_COLOR": "0"}
     proc = subprocess.run(
         [sys.executable, "-m", "pytest", "-q", "-rs", "--no-header",
-         "-p", "no:cacheprovider", *files],
+         "-p", "no:cacheprovider", "-p", "no:color", *files],
         cwd=ROOT,
         capture_output=True,
         text=True,
         encoding="utf-8",
         errors="replace",
+        env=env,
     )
     elapsed = int((time.perf_counter() - started) * 1000)
-    tail = proc.stdout.strip().splitlines()[-1] if proc.stdout.strip() else ""
+    clean = re.sub(r"\x1b\[[0-9;]*m", "", proc.stdout)
+    tail = clean.strip().splitlines()[-1] if clean.strip() else ""
     skip_reasons = [
         line.split(":", 1)[1].strip()
-        for line in proc.stdout.splitlines()
+        for line in clean.splitlines()
         if line.startswith("SKIPPED [") and ":" in line
     ]
     counts = {"passed": 0, "failed": 0, "skipped": 0, "errors": 0, "xfailed": 0}
@@ -156,7 +159,7 @@ def run_vitest() -> dict:
         env=env,
     )
     elapsed = int((time.perf_counter() - started) * 1000)
-    clean = re.sub(r"\[[0-9;]*m", "", proc.stdout)
+    clean = re.sub(r"\x1b\[[0-9;]*m", "", proc.stdout)
     tests = files = 0
     for line in clean.splitlines():
         m = re.search(r"Tests\s+(\d+) failed \| (\d+) passed", line)
@@ -239,7 +242,10 @@ def main() -> int:
 
     seeds.append(run_vitest())
     print(f"C08: {seeds[-1]['status']}", flush=True)
-    seeds.append(check_artifacts("C13", ARTIFACT_CHECKS["C13"]))
+    if not any(
+        item["kind"] == "artifact" and item["seed"] == "C13" for item in seeds
+    ):
+        seeds.append(check_artifacts("C13", ARTIFACT_CHECKS["C13"]))
     print(f"C13: {seeds[-1]['status']}", flush=True)
 
     failed = [s for s in seeds if s["status"] != "passed"]
