@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 from bookfriend.harness.api import HarnessSessionService, ServiceError
+from bookfriend.harness.session import Session, SessionHeader
 
 from v1_06_helpers import live_session, service_with
 
@@ -106,6 +107,35 @@ def test_patches_since_yields_one_frame_per_committed_seq() -> None:
     } == {
         key: entry["value"] for key, entry in current.items()
     }
+
+
+def test_reregistering_a_session_invalidates_the_fold_cache() -> None:
+    service = HarnessSessionService()
+    service.register(live_session())
+    snapshot = service.snapshot("s1")
+    service.patches_since(
+        "s1", snapshot["seq"], snapshot["projections"]
+    )
+    replacement = Session(SessionHeader(id="s1", created_at=0))
+    replacement.append("turn/start", {"turn": 2})
+    replacement.append(
+        "user/message",
+        {"role": "user", "content": [{"type": "text", "text": "other"}]},
+    )
+    service.register(replacement)
+    current = service.snapshot("s1")
+    applied: dict = {}
+    for _seq, patches in service.patches_since("s1", 0, {}):
+        for patch in patches:
+            applied[patch["key"]] = patch["value"]
+    assert (
+        applied["transcript"]
+        == current["projections"]["transcript"]["value"]
+    )
+    assert (
+        applied["sessionList"]
+        == current["projections"]["sessionList"]["value"]
+    )
 
 
 def test_session_list_filters_by_principal() -> None:

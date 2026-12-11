@@ -69,7 +69,7 @@ docs/harness-v1/V1-06-contract.json
 - server→client：`open{streamId,generation,seq,snapshot}`、`item{streamId,generation,seq,patches}`、`end{streamId,generation,reason}`、`error{streamId,generation,error:{code,message,details?}}`。
 - 校验：streamId 非空、generation/seq 非负 int、patch 必须是对象且 key 在五类内并携带 `value`、`open.keys` 必须是五类 key 列表、未知 frame type 返回 `PROTOCOL_ERROR`，不崩溃连接。
 - `accept.seq` 必须等于 open baseline（`STALE_CURSOR`）；同一 stream 重复 accept 返回 `PROTOCOL_ERROR`。
-- repair page：`GET /api/harness/sessions/{id}/pages?streamId=&generation=&afterSeq=&keys=` 返回与 item 同形状的帧（附 `repair:true`），可直接喂给 `ProjectionStream.repair`；负/非法参数 400/422，afterSeq 超前 409，未知会话 404。
+- repair page：`GET /api/harness/sessions/{id}/pages?streamId=&generation=&afterSeq=&keys=` 返回与 item 同形状的帧（附 `repair:true`），可直接喂给 `ProjectionStream.repair`；**repair 页必须覆盖客户端已应用的全部 projection key**，keys 过滤页若造成缺 key 会被客户端以 `PROTOCOL_ERROR` 拒绝（MuxConnection.read_page 同样带 `repair:true`）；负/非法参数 400/422，afterSeq 超前 409，未知会话 404。
 
 ## 5. Server 语义
 
@@ -98,7 +98,8 @@ docs/harness-v1/V1-06-contract.json
 - `open`：校验 snapshot 形状（`seq` 非负 int、`projections` 对象、key 属五类、entry 带 `value`）；若 generation < 当前 → `STALE_GENERATION`；若等于当前且非 `idle` → `PROTOCOL_ERROR`（重开必须产生新代次）；若 > 当前 → 进入 awaiting_accept，baseline 暂存 `pending_snapshot`，旧值继续对 UI 可见。
 - `accept`：把 pending_snapshot 提升为 applied；缺 baseline、代次不符或 seq 不等于 baseline 均报协议错误。
 - `item`：generation 与 `max(当前代次, pending 代次)` 比较（awaiting_accept 期间旧代次 item 返回 `stale_generation`，更高代次报协议错误）；`idle`/`ended`/`error` 状态拒绝；`seq == last+1` 应用（含空 patches）；`seq <= last` 忽略（higher-seq-wins）；`seq > last+1` 进入 `gap` 并返回 repair 请求（`GET /pages?afterSeq=last`），在 repair 返回前不得应用后续 item。
-- `repair`：只在 `gap` 状态接受当前代次、seq ≥ last 的完整 page；page 由 unary endpoint 产出（带 streamId/generation），可直接 `repair`；patch 契约与 item 相同。
+- `repair`：只在 `gap` 状态接受当前代次、seq ≥ last 且覆盖 `applied` 全部 key 的完整 page；page 由 unary endpoint 或 `MuxConnection.read_page` 产出（带 streamId/generation/`repair:true`）；patch 契约与 item 相同。
+- `end`/`error`：与 `max(当前代次, pending 代次)` 比较，旧代次帧被忽略，不得在新 baseline 待接受期间把流冻结或清空 pending。
 - `end`/`cancel`：冻结 stream；重新 open 必须使用新 generation。
 - API 只暴露 `applied`、`pending_snapshot`、`last_seq`、`generation`、`state`；不向调用方抛网络细节，协议错误以 `StreamProtocolError(code)` 暴露。
 
@@ -129,8 +130,10 @@ docs/harness-v1/V1-06-contract.json
 | 工具展示视图 durable 且可达 API | `test_harness_v1_06_presentation.py` |
 | unary 读取授权 403 | `test_api_fastapi.py` |
 | unary page 产出可直接 repair 的帧 | `test_api_fastapi.py::test_unary_page_repairs_a_gapped_stream` |
+| 缺 key 的 repair 页被拒绝 | `test_api_client_stream.py::test_repair_page_must_cover_applied_projections` |
+| 旧代次 end/error 保留 pending baseline | `test_api_client_stream.py::test_stale_end_and_error_keep_the_pending_baseline` |
 | 契约 fixture 客户端可应用 | `test_api_contract.py::test_fixture_frames_are_client_applicable` |
-| 注销会话结束残留 stream | `test_api_mux.py::test_unregister_ends_streams` |
+| 注销会话结束残留 stream（经订阅推送） | `test_api_mux.py::test_unregister_notifies_subscribers_and_ends_streams` |
 | WS 打开/取消/错误 frame | `test_api_fastapi.py` |
 | 刷新/重连状态一致 | `test_api_reconnect.py` |
 

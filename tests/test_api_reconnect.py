@@ -49,6 +49,21 @@ def test_protocol_server_frame_validation() -> None:
         decode_server_frame(
             {"type": "open", "streamId": "st1", "generation": 1, "seq": 1}
         )
+    for error in (
+        {
+            "type": "error",
+            "streamId": "st1",
+            "generation": "1",
+            "error": {"code": "ACCESS_DENIED", "message": "x"},
+        },
+        {
+            "type": "error",
+            "streamId": "st1",
+            "error": {"code": "ACCESS_DENIED", "message": "x"},
+        },
+    ):
+        with pytest.raises(ProtocolError):
+            decode_server_frame(error)
 
 
 def test_reconnect_generation_switch_preserves_and_refreshes_state() -> None:

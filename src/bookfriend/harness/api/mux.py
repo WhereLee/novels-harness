@@ -194,6 +194,11 @@ class MuxConnection:
                     keys=handle.keys,
                 )
             except ServiceError as error:
+                if error.code == "NOT_FOUND":
+                    frames.extend(
+                        self._end_session(session_id, "session-ended")
+                    )
+                    return frames
                 frames.append(
                     self._fail(handle.stream_id, error.code, error.message)
                 )
@@ -235,14 +240,14 @@ class MuxConnection:
             )
         except ServiceError as error:
             return [self._fail(stream_id, error.code, error.message)]
-        return [
-            item_frame(
-                stream_id,
-                self.generation,
-                page["seq"],
-                page["patches"],
-            )
-        ]
+        frame = item_frame(
+            stream_id,
+            self.generation,
+            page["seq"],
+            page["patches"],
+        )
+        frame["repair"] = True
+        return [frame]
 
     def close(self, reason: str = "carrier-lost") -> list[dict[str, Any]]:
         frames = [

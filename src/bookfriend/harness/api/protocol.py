@@ -140,10 +140,27 @@ def decode_server_frame(frame: Any) -> dict[str, Any]:
     code = error.get("code")
     if code not in ERROR_CODES:
         raise ProtocolError("PROTOCOL_ERROR", f"unknown error code: {code!r}")
+    stream_id = data.get("streamId")
+    if stream_id is None:
+        stream_id = ""
+    elif not isinstance(stream_id, str):
+        raise ProtocolError(
+            "PROTOCOL_ERROR", "error.streamId must be a string"
+        )
+    generation = data.get("generation")
+    if (
+        isinstance(generation, bool)
+        or not isinstance(generation, int)
+        or generation < 0
+    ):
+        raise ProtocolError(
+            "PROTOCOL_ERROR",
+            "error.generation must be a non-negative integer",
+        )
     return {
         "type": "error",
-        "streamId": data.get("streamId") or "",
-        "generation": int(data.get("generation") or 0),
+        "streamId": stream_id,
+        "generation": generation,
         "error": {
             "code": code,
             "message": str(error.get("message") or ""),

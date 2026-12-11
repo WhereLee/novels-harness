@@ -8,6 +8,7 @@ from bookfriend.harness.api import (
     EXTENSIONS,
     HarnessSessionService,
     ProjectionStream,
+    build_contract_fixture,
     decode_client_frame,
     decode_server_frame,
 )
@@ -27,7 +28,7 @@ def test_fixture_matches_generated_snapshot() -> None:
     snapshot = service.snapshot("contract-session")
     fixture = _fixture()
     assert fixture["contractVersion"] == CONTRACT_VERSION
-    assert fixture["snapshot"] == snapshot
+    assert fixture == build_contract_fixture(snapshot)
     assert fixture["snapshot"]["seq"] == 4
 
 

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
 
 from bookfriend.harness.api import (
     HarnessSessionService,
     MuxConnection,
     ProjectionStream,
+    StreamProtocolError,
     decode_server_frame,
 )
 from bookfriend.harness.api.fastapi import create_app
@@ -97,7 +99,7 @@ def test_unary_page_repairs_a_gapped_stream() -> None:
     items = connection.emit("s1")
     assert [item["seq"] for item in items] == [3, 4]
     assert stream.item(items[1]) == "repair:2"
-    response = client.get(
+    partial = client.get(
         "/api/harness/sessions/s1/pages",
         params={
             "streamId": "st1",
@@ -106,8 +108,22 @@ def test_unary_page_repairs_a_gapped_stream() -> None:
             "keys": "transcript",
         },
     )
+    assert partial.status_code == 200
+    with pytest.raises(StreamProtocolError) as error:
+        stream.repair(decode_server_frame(partial.json()))
+    assert error.value.code == "PROTOCOL_ERROR"
+    assert stream.state == "gap"
+    response = client.get(
+        "/api/harness/sessions/s1/pages",
+        params={
+            "streamId": "st1",
+            "generation": opened["generation"],
+            "afterSeq": stream.last_seq,
+        },
+    )
     assert response.status_code == 200
     frame = decode_server_frame(response.json())
+    assert len(frame["patches"]) == 5
     stream.repair(frame)
     assert stream.state == "live"
     assert stream.last_seq == session.seq

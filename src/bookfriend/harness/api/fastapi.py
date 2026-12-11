@@ -108,11 +108,18 @@ def create_router(
         unsubscribe = service.subscribe(on_session_event)
 
         async def sender() -> None:
-            while True:
-                item = await outbox.get()
-                if item is None:
-                    return
-                await websocket.send_json(item)
+            try:
+                while True:
+                    item = await outbox.get()
+                    if item is None:
+                        return
+                    await websocket.send_json(item)
+            except Exception:
+                try:
+                    await websocket.close()
+                except Exception:
+                    pass
+                raise
 
         sender_task = asyncio.create_task(sender())
         try:

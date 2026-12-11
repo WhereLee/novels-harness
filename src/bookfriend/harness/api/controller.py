@@ -41,6 +41,7 @@ class HarnessSessionService:
         self._session_listeners: dict[str, Callable[[], None]] = {}
         self._cache_lock = threading.Lock()
         self._fold_cache: dict[str, tuple[int, dict[str, Any]]] = {}
+        self._cache_epochs: dict[str, int] = {}
 
     def register(self, session: Session) -> None:
         with self._lock:
@@ -50,6 +51,9 @@ class HarnessSessionService:
             previous()
         with self._cache_lock:
             self._fold_cache.pop(session.id, None)
+            self._cache_epochs[session.id] = (
+                self._cache_epochs.get(session.id, 0) + 1
+            )
         unsubscribe = session.add_listener(
             lambda _events, session_id=session.id: self._notify(session_id)
         )
@@ -64,6 +68,9 @@ class HarnessSessionService:
             unsubscribe()
         with self._cache_lock:
             self._fold_cache.pop(session_id, None)
+            self._cache_epochs[session_id] = (
+                self._cache_epochs.get(session_id, 0) + 1
+            )
         self._notify(session_id)
 
     def subscribe(self, listener: Callable[[str], None]) -> Callable[[], None]:
@@ -85,7 +92,10 @@ class HarnessSessionService:
         with self._lock:
             listeners = tuple(self._listeners)
         for listener in listeners:
-            listener(session_id)
+            try:
+                listener(session_id)
+            except Exception:
+                continue
 
     def session(self, session_id: str) -> Session:
         with self._lock:
@@ -161,6 +171,7 @@ class HarnessSessionService:
         current_keys = {projection.key for projection in projections}
         with self._cache_lock:
             cached = self._fold_cache.get(session_id)
+            epoch = self._cache_epochs.get(session_id, 0)
         states: dict[str, Any]
         start = 0
         if (
@@ -213,9 +224,10 @@ class HarnessSessionService:
                 emitted[key] = entry
             frames.append((cut, patches))
         with self._cache_lock:
-            existing = self._fold_cache.get(session_id)
-            if existing is None or existing[0] <= total:
-                self._fold_cache[session_id] = (total, dict(states))
+            if self._cache_epochs.get(session_id, 0) == epoch:
+                existing = self._fold_cache.get(session_id)
+                if existing is None or existing[0] <= total:
+                    self._fold_cache[session_id] = (total, dict(states))
         return frames
 
     def read_page(

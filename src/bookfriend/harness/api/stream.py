@@ -149,7 +149,12 @@ class ProjectionStream:
             self.state = "gap"
             self.gap_after = self.last_seq
             return f"repair:{self.last_seq}"
-        self._apply(frame["patches"])
+        patches = frame.get("patches")
+        if not isinstance(patches, list):
+            raise StreamProtocolError(
+                "PROTOCOL_ERROR", "item.patches must be an array"
+            )
+        self._apply(patches)
         self.last_seq = seq
         return "applied"
 
@@ -168,20 +173,39 @@ class ProjectionStream:
             raise StreamProtocolError(
                 "STALE_CURSOR", "repair page is older than applied state"
             )
-        self._apply(frame["patches"])
+        patches = frame.get("patches")
+        if not isinstance(patches, list):
+            raise StreamProtocolError(
+                "PROTOCOL_ERROR", "repair.patches must be an array"
+            )
+        covered = {
+            patch.get("key")
+            for patch in patches
+            if isinstance(patch, dict)
+        }
+        missing = set(self.applied) - covered
+        if missing:
+            raise StreamProtocolError(
+                "PROTOCOL_ERROR",
+                "repair page does not cover applied projections: "
+                + ", ".join(sorted(missing)),
+            )
+        self._apply(patches)
         self.last_seq = seq
         self.gap_after = None
         self.state = "live"
 
     def end(self, frame: dict[str, Any]) -> None:
         self._check_stream(frame)
-        if int(frame["generation"]) < self.generation:
+        generation = self._frame_int(frame, "generation")
+        if generation < max(self.generation, self.pending_generation):
             return
         self.state = "ended"
 
     def error(self, frame: dict[str, Any]) -> None:
         self._check_stream(frame)
-        if int(frame.get("generation") or 0) < self.generation:
+        generation = self._frame_int(frame, "generation")
+        if generation < max(self.generation, self.pending_generation):
             return
         self.state = "error"
         raise StreamProtocolError(

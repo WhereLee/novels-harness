@@ -124,6 +124,7 @@ def test_read_page_and_stale_cursor() -> None:
     _accept(connection, opened)
     page = connection.read_page("st1", 0)[0]
     assert page["type"] == "item"
+    assert page["repair"] is True
     assert page["seq"] == 2
     stale = connection.read_page("st1", 99)[0]
     assert stale["type"] == "error"
@@ -201,17 +202,21 @@ def test_open_keys_filter_snapshot_and_patches() -> None:
     assert {patch["key"] for patch in items[0]["patches"]} == {"sessionList"}
 
 
-def test_unregister_ends_streams() -> None:
+def test_unregister_notifies_subscribers_and_ends_streams() -> None:
     service = HarnessSessionService()
     service.register(live_session())
     connection = MuxConnection(service)
     opened = _open(connection)
     _accept(connection, opened)
+    pushed: list[dict] = []
+    unsubscribe = service.subscribe(
+        lambda _session_id: pushed.extend(connection.emit_all())
+    )
     service.unregister("s1")
-    frames = connection.emit_all()
-    assert frames
-    assert frames[0]["type"] == "end"
-    assert frames[0]["reason"] == "session-ended"
+    unsubscribe()
+    assert pushed
+    assert pushed[0]["type"] == "end"
+    assert pushed[0]["reason"] == "session-ended"
     assert connection.streams == ()
 
 

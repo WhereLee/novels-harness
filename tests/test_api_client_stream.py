@@ -180,12 +180,61 @@ def test_seq_gap_requires_repair_before_more_items() -> None:
             "streamId": "st1",
             "generation": 1,
             "seq": 6,
-            "patches": [{"key": "transcript", "value": ["repair"]}],
+            "patches": [
+                {"key": "transcript", "value": ["repair"]},
+                {"key": "sessionList", "value": {}},
+                {"key": "activeTurn", "value": None},
+                {"key": "latestTurn", "value": None},
+                {"key": "pendingAsk", "value": None},
+            ],
         }
     )
     assert stream.state == "live"
     assert stream.last_seq == 6
     assert stream.applied["transcript"] == ["repair"]
+
+
+def test_repair_page_must_cover_applied_projections() -> None:
+    stream = ProjectionStream("st1")
+    _open(stream, 1, 4)
+    _accept(stream, 1, 4)
+    assert stream.item(item_frame("st1", 1, 6, [])) == "repair:4"
+    with pytest.raises(StreamProtocolError) as error:
+        stream.repair(
+            {
+                "type": "item",
+                "streamId": "st1",
+                "generation": 1,
+                "seq": 6,
+                "patches": [{"key": "transcript", "value": ["partial"]}],
+            }
+        )
+    assert error.value.code == "PROTOCOL_ERROR"
+    assert stream.state == "gap"
+    assert stream.last_seq == 4
+
+
+def test_stale_end_and_error_keep_the_pending_baseline() -> None:
+    stream = ProjectionStream("st1")
+    _open(stream, 1, 4)
+    _accept(stream, 1, 4)
+    _open(stream, 2, 9)
+    stream.end(
+        {"type": "end", "streamId": "st1", "generation": 1, "reason": "old"}
+    )
+    assert stream.state == "awaiting_accept"
+    stream.error(
+        {
+            "type": "error",
+            "streamId": "st1",
+            "generation": 1,
+            "error": {"code": "ACCESS_DENIED", "message": "old"},
+        }
+    )
+    assert stream.state == "awaiting_accept"
+    _accept(stream, 2, 9)
+    assert stream.state == "live"
+    assert stream.last_seq == 9
 
 
 def test_higher_seq_wins_over_late_items() -> None:
