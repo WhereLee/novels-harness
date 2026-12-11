@@ -60,6 +60,25 @@ class ToolOutput:
 
 
 @dataclass(frozen=True)
+class ToolGuidance:
+    """Prompt section registered while a mounted tool stays visible."""
+
+    text: str
+    order: int = 0
+    section: str | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.text, str) or not self.text.strip():
+            raise ValueError("tool guidance text must be a non-empty string")
+        if not isinstance(self.order, int) or isinstance(self.order, bool):
+            raise TypeError("tool guidance order must be an integer")
+        if self.section is not None and (
+            not isinstance(self.section, str) or not self.section
+        ):
+            raise ValueError("tool guidance section must be a non-empty string")
+
+
+@dataclass(frozen=True)
 class ToolDefinition:
     name: str
     description: str
@@ -72,6 +91,7 @@ class ToolDefinition:
     present_result: Callable[
         [Mapping[str, Any], "ToolResult"], ToolResultView | None
     ] | None = None
+    guidance: ToolGuidance | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not self.name:
@@ -103,6 +123,8 @@ class ToolDefinition:
             raise TypeError("tool present_call must be callable")
         if self.present_result is not None and not callable(self.present_result):
             raise TypeError("tool present_result must be callable")
+        if self.guidance is not None and not isinstance(self.guidance, ToolGuidance):
+            raise TypeError("tool guidance must be a ToolGuidance")
         object.__setattr__(
             self,
             "parameters",
@@ -326,6 +348,7 @@ __all__ = [
     "ToolDefinition",
     "ToolExecution",
     "ToolFailure",
+    "ToolGuidance",
     "ToolOutput",
     "ToolResult",
     "ToolRunContext",

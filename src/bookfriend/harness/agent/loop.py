@@ -447,6 +447,7 @@ class Agent:
             turn=turn,
             step=step,
             tools=tool_step.tool_schemas(),
+            known_names=tuple(tool.name for tool in self.registry.get_all()),
         )
         if assembly.contexts:
             context = self._runtime_projection.project(

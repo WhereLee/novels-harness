@@ -14,6 +14,7 @@ APPROVAL_REJECTED = "APPROVAL_REJECTED"
 APPROVAL_CANCELLED = "APPROVAL_CANCELLED"
 APPROVAL_UNAVAILABLE = "APPROVAL_UNAVAILABLE"
 TOOL_COMPOSITION_ERROR = "TOOL_COMPOSITION_ERROR"
+DOMAIN_COMPOSITION_ERROR = "DOMAIN_COMPOSITION_ERROR"
 UNSUPPORTED_SCHEMA = "UNSUPPORTED_SCHEMA"
 
 
@@ -47,6 +48,20 @@ class ToolCompositionError(ToolRuntimeError):
         super().__init__(message, TOOL_COMPOSITION_ERROR, name="ToolCompositionError")
 
 
+class DomainCompositionError(ToolRuntimeError):
+    def __init__(self, message: str) -> None:
+        super().__init__(
+            message, DOMAIN_COMPOSITION_ERROR, name="DomainCompositionError"
+        )
+
+
+class ToolInputError(ToolRuntimeError):
+    """Invalid tool arguments raised by a domain executor."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, INVALID_ARGS, name="ToolInputError")
+
+
 class JsonSnapshotError(ToolRuntimeError):
     def __init__(self, message: str) -> None:
         super().__init__(message, INVALID_ARGS, name="JsonSnapshotError")
@@ -56,6 +71,7 @@ __all__ = [
     "APPROVAL_CANCELLED",
     "APPROVAL_REJECTED",
     "APPROVAL_UNAVAILABLE",
+    "DOMAIN_COMPOSITION_ERROR",
     "INVALID_ARGS",
     "INVALID_TOOL_OUTPUT",
     "JsonSnapshotError",
@@ -65,7 +81,9 @@ __all__ = [
     "TOOL_DENIED",
     "TOOL_ERROR",
     "TOOL_TIMEOUT",
+    "DomainCompositionError",
     "ToolCompositionError",
+    "ToolInputError",
     "ToolRuntimeError",
     "ToolSchemaError",
     "UNKNOWN_TOOL",

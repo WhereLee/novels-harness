@@ -48,6 +48,7 @@ class PromptAssembler(Protocol):
         turn: int,
         step: int,
         tools: Sequence[ToolSchema],
+        known_names: Sequence[str] | None = None,
     ) -> PromptAssembly: ...
 
 
@@ -64,6 +65,7 @@ class StaticSystemPrompt:
         turn: int,
         step: int,
         tools: Sequence[ToolSchema],
+        known_names: Sequence[str] | None = None,
     ) -> PromptAssembly:
         if not self.text:
             return PromptAssembly()

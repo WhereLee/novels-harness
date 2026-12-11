@@ -136,8 +136,35 @@ class SystemPrompt:
 
         return dispose
 
-    def tool_order(self, names: Sequence[str]) -> None:
-        self._tool_order = [str(name) for name in names]
+    def tool_order(self, names: Sequence[str]) -> Callable[[], None]:
+        ordered = [str(name) for name in names]
+        seen: set[str] = set()
+        for name in ordered:
+            if not name:
+                raise ValueError("toolOrder names must be non-empty strings")
+            if name in seen:
+                raise ValueError(f'toolOrder lists "{name}" more than once')
+            seen.add(name)
+        previous = self._tool_order
+        self._tool_order = ordered
+        active = True
+
+        def dispose() -> None:
+            nonlocal active
+            if not active:
+                return
+            active = False
+            self._tool_order = previous
+
+        return dispose
+
+    def section_names(self) -> tuple[str, ...]:
+        return tuple(section.name for section in self._registered_sections())
+
+    def context_names(self) -> tuple[str, ...]:
+        return tuple(
+            dict.fromkeys(context.name for _key, context in self._contexts)
+        )
 
     def _registered_sections(self) -> list[PromptSection]:
         latest: dict[str, tuple[int, PromptSection]] = {}
@@ -148,16 +175,25 @@ class SystemPrompt:
         ordered = sorted(latest.values(), key=lambda item: (item[1].order, item[0]))
         return [section for _key, section in ordered]
 
-    def _ordered_tools(self, tools: Sequence[ToolSchema]) -> tuple[ToolSchema, ...]:
+    def _ordered_tools(
+        self,
+        tools: Sequence[ToolSchema],
+        known_names: Sequence[str] | None = None,
+    ) -> tuple[ToolSchema, ...]:
         if not self._tool_order:
             return tuple(sorted(tools, key=lambda tool: tool.name))
         by_name = {tool.name: tool for tool in tools}
-        missing = [name for name in self._tool_order if name not in by_name]
+        known = set(by_name)
+        if known_names is not None:
+            known.update(known_names)
+        missing = [name for name in self._tool_order if name not in known]
         if missing:
             raise ValueError(
                 "toolOrder names unknown tools: " + ", ".join(missing)
             )
-        ordered = [by_name[name] for name in self._tool_order]
+        ordered = [
+            by_name[name] for name in self._tool_order if name in by_name
+        ]
         used = set(self._tool_order)
         ordered.extend(
             sorted(
@@ -186,8 +222,9 @@ class SystemPrompt:
         tools: Sequence[ToolSchema],
         variables: dict[str, str] | None = None,
         suppress: bool = False,
+        known_names: Sequence[str] | None = None,
     ) -> PromptAssembly:
-        ordered_tools = self._ordered_tools(tools)
+        ordered_tools = self._ordered_tools(tools, known_names)
         values = {
             "sessionId": session.id,
             "turn": str(turn),

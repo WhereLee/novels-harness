@@ -1,0 +1,117 @@
+{
+  "stage": "V1-10a",
+  "generated_at": "2026-12-11",
+  "dsh_commit": "da0d9842537f4ce472691d53ad9467eaa5a0b0a8",
+  "session": "v1-10a-domain",
+  "seq": 32,
+  "pack": {
+    "id": "smoke-notes",
+    "visible_tools": [
+      "notes_list",
+      "notes_search",
+      "notes_read"
+    ],
+    "denied_tools": [
+      "notes_private"
+    ],
+    "sections": [
+      "base",
+      "tool:notes_search",
+      "smoke-domain"
+    ]
+  },
+  "model_calls": 5,
+  "checks": [
+    {
+      "name": "smoke pack registers",
+      "pass": true,
+      "detail": "['smoke-notes']"
+    },
+    {
+      "name": "mount registers the policy-visible tools in order",
+      "pass": true,
+      "detail": "['notes_list', 'notes_search', 'notes_read']"
+    },
+    {
+      "name": "deny policy hides notes_private",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "pack prompt section and tool guidance render",
+      "pass": true,
+      "detail": "['base', 'tool:notes_search', 'smoke-domain']"
+    },
+    {
+      "name": "pack prompt context renders at assemble time",
+      "pass": true,
+      "detail": "(('smoke-session', 'domain=smoke session=v1-10a-domain turn=1'),)"
+    },
+    {
+      "name": "model receives the mounted tool schemas in policy order",
+      "pass": true,
+      "detail": "['notes_list', 'notes_search', 'notes_read']"
+    },
+    {
+      "name": "system admission logs the pack prose and guidance",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "runtime context carries the pack context at turn time",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "four tool calls reach the pipeline",
+      "pass": true,
+      "detail": "['notes_list', 'notes_search', 'notes_read', 'notes_private']"
+    },
+    {
+      "name": "visible tools execute successfully",
+      "pass": true,
+      "detail": "[(False, None), (False, None), (False, None)]"
+    },
+    {
+      "name": "denied tool is unknown to the pipeline",
+      "pass": true,
+      "detail": "(True, 'UNKNOWN_TOOL')"
+    },
+    {
+      "name": "agent answers from the smoke corpus",
+      "pass": true,
+      "detail": "Huygens applied the pendulum to clocks in 1656, cutting the daily error from min"
+    },
+    {
+      "name": "request header logs the offered tool names",
+      "pass": true,
+      "detail": "['notes_list', 'notes_search', 'notes_read']"
+    },
+    {
+      "name": "agent completes the turn",
+      "pass": true,
+      "detail": "{'kind': 'completed'}"
+    },
+    {
+      "name": "unmount removes tools, sections, and contexts",
+      "pass": true,
+      "detail": "('base',)"
+    },
+    {
+      "name": "unresolved policy references fail closed",
+      "pass": true,
+      "detail": "tool_allow names unknown composed tools: missing"
+    },
+    {
+      "name": "novel pack carries the production tool contracts",
+      "pass": true,
+      "detail": "['list_chapters', 'search_text', 'read_chapter', 'stats', 'book_memory', 'wiki_search', 'wiki_get', 'update_reading_profile', 'ask_user', 'research', 'web_search']"
+    },
+    {
+      "name": "BookTools preserves the legacy error contract through the shim",
+      "pass": true,
+      "detail": "{'error': '未知工具：ghost'}"
+    }
+  ],
+  "verdict": "pass"
+}
