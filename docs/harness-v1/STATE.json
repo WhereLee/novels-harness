@@ -3,9 +3,9 @@
   "plan": "docs/开发404.md",
   "dsh_path": "C:\\Users\\lrs\\Desktop\\btxt\\dsh-src",
   "dsh_commit": "da0d9842537f4ce472691d53ad9467eaa5a0b0a8",
-  "current_v1": "V1-10b",
-  "step": "S11",
-  "status": "complete",
+  "current_v1": "V1-11a",
+  "step": "S0",
+  "status": "in_progress",
   "scope_rulings": [
     {
       "v1": "V1-08",
@@ -36,10 +36,20 @@
         "V1-10b": "旧数据迁移 + cutover/删除：新旧日志影子写与 shadow-diff、全部保留会话 transcript parity 快照、分阶段删除清单（旧 endpoint/BookPage/useTurnStream/TurnRuntime/SessionMeta/novel_harness.llm）、生产 cutover gate（浏览器真实问题穿透新 harness）"
       },
       "note": "拆分依据 404 §2.11；全部原范围保留，同 V1-02a/02b、V1-08a/08b、V1-09a/09b 先例"
+    },
+    {
+      "v1": "V1-11",
+      "date": "2026-12-12",
+      "ruling": "split",
+      "parts": {
+        "V1-11a": "全量 conformance 矩阵（C01-C13）+ 17 个 harness E2E 重写/运行 + 崩溃/重启/多标签 + 首帧/首 token/长会话性能 + 真实浏览器与后端 trace",
+        "V1-11b": "knowledge 路径 policy 拆分：旧 agent.py 聊天循环删除、eval/prior/knowledge 任务改走 harness 兼容 LLM 或拆 policy、PriorSelectionRunner 工厂替换、D-57/D-65 关闭与 DELETE-LIST 清空"
+      },
+      "note": "范围过大（验证矩阵 + E2E 迁移 + 性能 + 旧 agent 迁移），按 S0 规则拆分；全部原定范围保留，同 V1-08/09/10 先例"
     }
   ],
   "workflow": "S0 范围裁决 -> S1 取证 -> S2 设计 -> S3 确认 -> S4 实现 -> S5 回归 -> S6 自审 -> S7 独立审查 -> S8 修复复审 -> S9 接线 -> S10 文档同步 -> S11 提交 -> S12 下一阶段；Gate G0-G6 见 docs/开发404.md §5",
-  "last_commit": "7b8d90a",
+  "last_commit": "db5bb58",
   "updated_at": "2026-12-12",
   "user_authorization": {
     "date": "2026-12-11",
@@ -112,9 +122,9 @@
       "note": "domain pack seam（tools+prompts+policies registry）+ 11 novel 工具迁移（BookTools if/else 删除，registry 派发 + 旧错误契约）+ smoke 非小说 domain；956 passed / 4 skipped，ruff clean，证据 1351 条 0 漂移，demo 18 checks；三轮回审查 zero_blocking；commit 96cdf9f"
     },
     "V1-10b": {
-      "module": "in_progress",
-      "wired": "partial",
-      "note": "Round 7 A/B/C 收敛：C1–C9 PASS；journal 逐 turn 指纹修复（D-86）、探针重冻 v2（D-88）、C6 增加 clear-vs-import 屏障；全部执行 artifact 在代码 commit dc63ba3 干净树重生成，trace 由 sidecar 绑定；945 passed/4 skipped；待 C10 复核后写 gate/ledger 并 S11 提交推送。"
+      "module": "complete",
+      "wired": "browser",
+      "note": "完成；Round 7 A/B/C + C2 zero_blocking；945 passed/4 skipped；证据在 dc63ba3 干净树重生成；gate/ledger 落盘；S11 commit db5bb58 已推送。"
     },
     "V1-11": {
       "module": "not_started",
@@ -129,6 +139,16 @@
       "module": "complete",
       "wired": "browser",
       "note": "三轮回审查 zero_blocking（round1 blocking_open F1-F7 → round2 修复+新钉 → round3 收口仅 nit）；925 passed/4 skipped；前端 73 tests；demo 16 checks；浏览器 9 checks；commit be4907e"
+    },
+    "V1-11a": {
+      "module": "in_progress",
+      "wired": "none",
+      "note": "全量 conformance 矩阵 C01-C13 + 17 个 harness E2E 重写/运行 + 崩溃/重启/多标签 + 首帧/首 token/长会话性能。"
+    },
+    "V1-11b": {
+      "module": "not_started",
+      "wired": "none",
+      "note": "knowledge 路径 policy 拆分、旧 agent.py 删除、D-57/D-65 关闭与 DELETE-LIST 清空。"
     }
   },
   "todos": [
@@ -195,7 +215,7 @@
     {
       "id": "V1-10b-T11",
       "desc": "S9 浏览器 cutover + 后端 Journal/usage/trace 证据；S10 文档同步；S11 commit+push",
-      "status": "in_progress",
+      "status": "done",
       "step": "S9-S11"
     },
     {
@@ -203,6 +223,48 @@
       "desc": "V1-11 全量 conformance/E2E/性能：17 E2E、崩溃重启、多标签、首帧/首 token/长会话",
       "status": "pending",
       "step": "V1-11"
+    },
+    {
+      "id": "V1-11a-T1",
+      "desc": "S0/S2：STATE 拆分 + V1-11a 设计文档（E2E 矩阵、conformance 映射、恢复矩阵、性能预算）",
+      "status": "in_progress",
+      "step": "S0-S2"
+    },
+    {
+      "id": "V1-11a-T2",
+      "desc": "重写 web-next/e2e/{mobile,reader,stream-states}.spec.ts 到 harness 控制面与 mux mock，保持 17 个 E2E；运行 npm run test:e2e",
+      "status": "pending",
+      "step": "S4"
+    },
+    {
+      "id": "V1-11a-T3",
+      "desc": "scripts/v1_11a_conformance.py：C01-C13 全矩阵聚合（pytest 子集 + demo/探针脚本），0 skip/collection error",
+      "status": "pending",
+      "step": "S4"
+    },
+    {
+      "id": "V1-11a-T4",
+      "desc": "scripts/v1_11a_recovery.py：崩溃/重启（冷读 interrupted closer）、墓碑、双标签 mux 同步",
+      "status": "pending",
+      "step": "S4"
+    },
+    {
+      "id": "V1-11a-T5",
+      "desc": "scripts/v1_11a_perf.py：首帧、首 token（live）、300 turn 长会话 snapshot/journal/list 预算",
+      "status": "pending",
+      "step": "S4"
+    },
+    {
+      "id": "V1-11a-T6",
+      "desc": "S5-S11：全量回归 + 3 轮独立审查 + 证据重生成 + 浏览器/后端 trace + gate/ledger + commit/push",
+      "status": "pending",
+      "step": "S5-S11"
+    },
+    {
+      "id": "V1-11b-T1",
+      "desc": "knowledge policy 拆分与旧 agent.py 删除；D-57/D-65 关闭与 DELETE-LIST 清空",
+      "status": "pending",
+      "step": "V1-11b"
     }
   ],
   "goal_definition": {
