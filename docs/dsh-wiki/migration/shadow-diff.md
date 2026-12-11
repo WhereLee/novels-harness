@@ -1,16 +1,16 @@
 # Shadow diff（V1-10b）
 
-- 时间：2026-12-11T20:52:20.929927+00:00
+- 时间：2026-12-11T21:01:08.303775+00:00
 - 问题 sha256：`508e38241eb510e7`
 - provider/model：old `mimo/mimo-v2.6-flash`，new `mimo/mimo-v2.6-flash`
 
 | 维度 | 旧 BookFriendAgent | 新 harness | 判定 |
 |---|---|---|---|
 | status | ok | ok | 一致 |
-| answer | 390 chars / `ca08ddfa472ebc47` | 214 chars / `9c05470180b84403` | D-52 质量差异记录 |
-| citations | 12 | 12 | 存在性一致；数量差异按 D-52 记录 |
-| usage | `{"prompt_tokens": 1835, "completion_tokens": 438, "reasoning_tokens": 0, "cached_tokens": 14208, "cache_miss_tokens": 0, "llm_calls": 3, "tool_calls": 2, "web_calls": 0}` | `{"inputTokens": 5269, "outputTokens": 423, "totalTokens": 26748, "cacheReadTokens": 21056, "reasoningTokens": 0}` | 双方均有记录 |
-| tools | search_text, read_chapter | search_text, book_memory, search_text, read_chapter | 交集 read_chapter, search_text |
+| answer | 210 chars / `0d0acb563f4f4039` | 207 chars / `d613bbb33e2d6755` | D-52 质量差异记录 |
+| citations | 11 | 12 | 存在性一致；数量差异按 D-52 记录 |
+| usage | `{"prompt_tokens": 5733, "completion_tokens": 637, "reasoning_tokens": 0, "cached_tokens": 22592, "cache_miss_tokens": 0, "llm_calls": 4, "tool_calls": 3, "web_calls": 0}` | `{"inputTokens": 13404, "outputTokens": 383, "totalTokens": 51803, "cacheReadTokens": 38016, "reasoningTokens": 0}` | 双方均有记录 |
+| tools | search_text, search_text, read_chapter | search_text, search_text, search_text, read_chapter | 交集 read_chapter, search_text |
 
 ## 解释
 

@@ -1,11 +1,18 @@
 {
   "stage": "V1-10b",
   "mode": "script-ws",
-  "generated_at": "2026-12-11T20:52:46.850765+00:00",
+  "generated_at": "2026-12-11T21:01:19.628833+00:00",
   "provenance": {
-    "commit": "b7ff4ae0616ead55612db377366f311f3c27d768",
+    "commit": "8433387b7069975e8ddd1a62f21c47ebd6c6d6d6",
     "dirty": true,
-    "command": "python scripts/v1_10b_browser.py"
+    "dirtyCode": false,
+    "codePaths": [
+      "src",
+      "scripts",
+      "tests",
+      "web-next/src",
+      "pyproject.toml"
+    ]
   },
   "page": "http://127.0.0.1:8767",
   "health": {
@@ -15,7 +22,7 @@
     "protocol": "responses"
   },
   "bookId": "射雕英雄传-20261207190821",
-  "sessionId": "4bc87855d62f",
+  "sessionId": "feee4f81b727",
   "questionSha256": "508e38241eb510e7",
   "status": "passed",
   "checks": {
@@ -27,17 +34,17 @@
     "journalStatusOk": true,
     "citationsAttached": true,
     "toolsUsed": true,
-    "frames": 30
+    "frames": 25
   },
   "transcript": {
-    "messages": 9,
-    "answerChars": 301,
-    "citations": 12,
+    "messages": 7,
+    "answerChars": 182,
+    "citations": 11,
     "statusObserved": "completed"
   },
   "sessionRow": {
     "status": "completed",
-    "messageCount": 10,
+    "messageCount": 8,
     "answeredCount": 1
   },
   "journal": {
@@ -45,24 +52,23 @@
     "status": "ok",
     "tools": [
       "search_text",
-      "book_memory",
       "read_chapter"
     ],
     "citations": 11,
     "digest": [
-      "- 第 8 章 第 87 行：87 张家口是南北通道，塞外皮毛集散之地，人烟稠密，市肆繁盛。郭靖手牵红马，东张西望，他从未到…",
-      "- 第 8 章 第 89 行：89 那少年约莫十五六岁年纪，头上歪戴着一顶黑黝黝的破皮帽，脸上手上全是黑煤，早已瞧不出本来面…",
       "- 第 8 章 第 95 行：95 郭靖见他可怜，知他饿得急了，忙抢上去拦住，道：“别动粗，算在我帐上。”捡起馒头，递给少年…",
       "- 第 8 章 第 3 行：这天离张家口己不在远。郭靖初履中土，所有景物均是生平从所未见，心情甚是舒畅，双腿一夹，纵马疾驰…",
       "- 第 8 章 第 85 行：他把银梭收入衣囊，生怕另外四个白衣女子在前拦阻，当即纵马疾驰，不到一个时辰，已奔出七八十里，幸…",
+      "- 第 8 章 第 87 行：张家口是南北通道，塞外皮毛集散之地，人烟稠密，市肆繁盛。郭靖手牵红马，东张西望，他从未到过这般…",
       "- 第 8 章 第 123 行：再过半个时辰，酒菜摆满了两张拼起来的桌子。那少年酒量甚浅，吃菜也只拣清淡的夹了几筷，忽然叫店小…",
       "- 第 8 章 第 147 行：这次黄蓉领着他到了张家口最大的酒楼长庆楼，铺陈全是仿照大宋旧京汴梁大酒楼的格局。黄蓉不再大点酒…",
-      "- 第 8 章 第 401 行：郭靖看了黄蓉身法，惊喜交集：“原来他身怀绝技，日前在张家口黑松林中引走侯通海、把黄河四鬼吊在树…"
+      "- 第 8 章 第 401 行：郭靖看了黄蓉身法，惊喜交集：“原来他身怀绝技，日前在张家口黑松林中引走侯通海、把黄河四鬼吊在树…",
+      "- 第 11 章 第 305 行：“不料在张家口无意间遇到郭靖，初时她在酒楼胡乱花钱，原是将心中对父亲的怨气出在郭靖头上。哪知他…"
     ]
   },
   "trace": {
     "path": "docs\\harness-v1\\V1-10b-trace.jsonl",
-    "frames": 30,
-    "bytes": 206122
+    "frames": 25,
+    "bytes": 116679
   }
 }

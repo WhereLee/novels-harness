@@ -1,9 +1,16 @@
 {
-  "generatedAt": "2026-12-11T20:53:10.155149+00:00",
+  "generatedAt": "2026-12-11T21:01:39.535712+00:00",
   "provenance": {
-    "commit": "b7ff4ae0616ead55612db377366f311f3c27d768",
+    "commit": "8433387b7069975e8ddd1a62f21c47ebd6c6d6d6",
     "dirty": true,
-    "command": "python scripts/v1_10b_concurrency.py"
+    "dirtyCode": false,
+    "codePaths": [
+      "src",
+      "scripts",
+      "tests",
+      "web-next/src",
+      "pyproject.toml"
+    ]
   },
   "status": "passed",
   "total": 11,
@@ -12,68 +19,68 @@
     {
       "case": "test_submit_rejected_while_delete_closes_runtime",
       "status": "passed",
-      "durationMs": 1741,
-      "detail": "1 passed in 0.43s"
+      "durationMs": 1763,
+      "detail": "1 passed in 0.41s"
     },
     {
       "case": "test_deleting_gate_blocks_writers_and_clear",
       "status": "passed",
-      "durationMs": 1869,
-      "detail": "1 passed in 0.57s"
+      "durationMs": 1763,
+      "detail": "1 passed in 0.43s"
     },
     {
       "case": "test_clear_pending_asks_appends_resolution",
       "status": "passed",
-      "durationMs": 2157,
-      "detail": "1 passed in 0.88s"
+      "durationMs": 1777,
+      "detail": "1 passed in 0.44s"
     },
     {
       "case": "test_end_replace_keeps_guard_until_close",
       "status": "passed",
-      "durationMs": 1661,
-      "detail": "1 passed in 0.41s"
+      "durationMs": 1742,
+      "detail": "1 passed in 0.42s"
     },
     {
       "case": "test_submit_rejected_while_replace_guard_held",
       "status": "passed",
-      "durationMs": 1686,
+      "durationMs": 1776,
       "detail": "1 passed in 0.41s"
     },
     {
       "case": "test_concurrent_journal_import_of_legacy",
       "status": "passed",
-      "durationMs": 1709,
+      "durationMs": 1744,
       "detail": "1 passed in 0.42s"
     },
     {
       "case": "test_delete_refuses_running_turn",
       "status": "passed",
-      "durationMs": 1707,
-      "detail": "1 passed in 0.40s"
+      "durationMs": 1761,
+      "detail": "1 passed in 0.43s"
     },
     {
       "case": "test_delete_is_tombstoned_and_survives_bootstrap",
       "status": "passed",
-      "durationMs": 1698,
-      "detail": "1 passed in 0.42s"
+      "durationMs": 1751,
+      "detail": "1 passed in 0.43s"
     },
     {
       "case": "test_tombstone_hides_unlinked_session_row",
       "status": "passed",
-      "durationMs": 1674,
+      "durationMs": 1756,
       "detail": "1 passed in 0.41s"
     },
     {
       "case": "test_book_sessions_skips_session_removed_during_read",
       "status": "passed",
-      "durationMs": 1717,
+      "durationMs": 1767,
       "detail": "1 passed in 0.44s"
     },
     {
       "case": "test_journal_missing_after_delete_race_raises_keyerror",
       "status": "passed",
-      "durationMs": 1695,
-      "detail": "1 passed in 0.40s"
+      "durationMs": 1745,
+      "detail": "1 passed in 0.42s"
     }
   ]
 }

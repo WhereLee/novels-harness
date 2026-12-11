@@ -1,9 +1,16 @@
 {
-  "generatedAt": "2026-12-11T20:51:09.860538+00:00",
+  "generatedAt": "2026-12-11T21:00:36.206304+00:00",
   "provenance": {
-    "commit": "b7ff4ae0616ead55612db377366f311f3c27d768",
+    "commit": "8433387b7069975e8ddd1a62f21c47ebd6c6d6d6",
     "dirty": true,
-    "command": "python scripts/v1_10b_parity.py"
+    "dirtyCode": false,
+    "codePaths": [
+      "src",
+      "scripts",
+      "tests",
+      "web-next/src",
+      "pyproject.toml"
+    ]
   },
   "historyRoles": {},
   "total": 98,
