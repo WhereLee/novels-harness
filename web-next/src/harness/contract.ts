@@ -14,6 +14,7 @@ export const BASE_PROJECTION_KEYS = [
 export const EXTENSION_PROJECTION_KEYS = [
   "subagentCatalog",
   "subagentRun",
+  "jobCatalog",
 ] as const;
 
 export const PROJECTION_KEYS = [
@@ -110,6 +111,20 @@ export type SubagentCatalogEntry = {
 
 export type SubagentCatalogView = { children: SubagentCatalogEntry[] };
 
+export type JobCatalogEntry = {
+  jobId: string;
+  kind: string;
+  label: string;
+  startedAt: number;
+  status: string;
+  finishedAt?: number | null;
+  cause?: string | null;
+  detail?: string | null;
+  producerReported?: boolean | null;
+};
+
+export type JobCatalogView = { jobs: JobCatalogEntry[] };
+
 export type SubagentRunView = {
   name: string | null;
   runId: string | null;
@@ -132,6 +147,7 @@ export type ProjectionViewMap = {
   pendingAsk: PendingAskView | null;
   subagentCatalog: SubagentCatalogView;
   subagentRun: SubagentRunView;
+  jobCatalog: JobCatalogView;
 };
 
 export type ProjectionEntry<K extends ProjectionKey = ProjectionKey> = {

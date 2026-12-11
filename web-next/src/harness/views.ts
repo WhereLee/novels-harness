@@ -1,4 +1,6 @@
 import type {
+  JobCatalogEntry,
+  JobCatalogView,
   PendingAskView,
   SessionListView,
   SubagentCatalogEntry,
@@ -8,6 +10,7 @@ import type {
   TranscriptView,
   TurnView,
 } from "./contract";
+import type { JobList, JobRow } from "./jobsApi";
 import type { ProjectionState } from "./store";
 
 export type ConversationMessage = {
@@ -65,6 +68,56 @@ export function subagentChildren(state: ProjectionState): SubagentCatalogEntry[]
     | SubagentCatalogView
     | undefined;
   return view && Array.isArray(view.children) ? view.children : [];
+}
+
+export function jobCatalogEntries(state: ProjectionState): JobCatalogEntry[] {
+  const view = state.rows.jobCatalog?.value as JobCatalogView | undefined;
+  return view && Array.isArray(view.jobs) ? view.jobs : [];
+}
+
+export function jobCatalogSignature(entries: JobCatalogEntry[]): string {
+  return entries.map((job) => `${job.jobId}:${job.status}`).join(",");
+}
+
+export function jobRowObservable(row: JobRow): boolean {
+  return (
+    row.source === "live" &&
+    (row.status === "running" ||
+      row.status === "stopping" ||
+      (row.output !== undefined && row.output.total > 0))
+  );
+}
+
+export function jobRowKillable(row: JobRow): boolean {
+  return (
+    row.source === "live" &&
+    (row.status === "running" || row.status === "stopping")
+  );
+}
+
+export function mergeJobRows(
+  durable: JobCatalogEntry[],
+  list: JobList | null,
+): JobRow[] {
+  const live = list?.jobs ?? [];
+  const liveIds = new Set(live.map((row) => row.id));
+  const durableRows: JobRow[] = durable
+    .filter((job) => !liveIds.has(job.jobId))
+    .map((job) => ({
+      id: job.jobId,
+      kind: job.kind,
+      label: job.label,
+      status: job.status,
+      startedAt: job.startedAt,
+      source: "durable" as const,
+      ...(job.finishedAt != null ? { finishedAt: job.finishedAt } : {}),
+      ...(job.cause != null ? { cause: job.cause } : {}),
+      ...(job.detail != null ? { detail: job.detail } : {}),
+      ...(job.producerReported != null
+        ? { producerReported: job.producerReported }
+        : {}),
+    }));
+  return [...live, ...durableRows];
 }
 
 export function subagentRunView(state: ProjectionState): SubagentRunView | null {

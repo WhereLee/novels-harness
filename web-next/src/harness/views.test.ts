@@ -4,12 +4,17 @@ import {
   activeTurn,
   assistantDraft,
   conversation,
+  jobCatalogEntries,
+  jobCatalogSignature,
+  jobRowKillable,
+  jobRowObservable,
+  mergeJobRows,
   pendingAsk,
   renderWindow,
   sessionSummary,
   textOfMessage,
 } from "./views";
-import { assistantEntry, makeSnapshot, userEntry } from "./testing";
+import { assistantEntry, makeItem, makeSnapshot, userEntry } from "./testing";
 
 function storeWith(options: {
   messages?: Parameters<typeof makeSnapshot>[0]["messages"];
@@ -203,5 +208,128 @@ describe("projection views", () => {
         ],
       }),
     ).toBe("answer body");
+  });
+});
+
+describe("job catalog view", () => {
+  const durable = [
+    {
+      jobId: "stats-1",
+      kind: "stats",
+      label: "count chapter 3",
+      startedAt: 1,
+      status: "running",
+    },
+    {
+      jobId: "stats-2",
+      kind: "stats",
+      label: "count chapter 4",
+      startedAt: 2,
+      status: "failed",
+      finishedAt: 9,
+      cause: "teardown",
+      detail: "orphaned: process restart",
+      producerReported: false,
+    },
+  ];
+
+  it("shows durable rows until the live roster arrives", () => {
+    const rows = mergeJobRows(durable, null);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({ id: "stats-1", source: "durable", status: "running" });
+    expect(rows[1]).toMatchObject({
+      id: "stats-2",
+      source: "durable",
+      cause: "teardown",
+      detail: "orphaned: process restart",
+    });
+  });
+
+  it("prefers live rows and keeps durable-only history", () => {
+    const rows = mergeJobRows(durable, {
+      jobs: [
+        {
+          id: "stats-1",
+          kind: "stats",
+          label: "count chapter 3",
+          status: "completed",
+          startedAt: 1,
+          source: "live",
+          output: { total: 10, earliest: 0 },
+        },
+      ],
+    });
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({
+      id: "stats-1",
+      source: "live",
+      status: "completed",
+      output: { total: 10, earliest: 0 },
+    });
+    expect(rows[1].id).toBe("stats-2");
+  });
+
+  it("builds a signature over job lifecycle", () => {
+    const store = new ProjectionStore("s1");
+    store.proposeBaseline(makeSnapshot({ seq: 4 }));
+    store.acceptBaseline();
+    store.applyItem(
+      makeItem(5, [
+        {
+          key: "jobCatalog",
+          stateVersion: 1,
+          viewSchema: "jobCatalog.v1",
+          value: { jobs: durable },
+        },
+      ]),
+    );
+    const entries = jobCatalogEntries(store.getState());
+    expect(entries).toHaveLength(2);
+    expect(jobCatalogSignature(entries)).toBe(
+      "stats-1:running,stats-2:failed",
+    );
+  });
+});
+
+
+describe("job row capabilities", () => {
+  const liveRunning = {
+    id: "a",
+    kind: "stats",
+    label: "x",
+    status: "running",
+    startedAt: 1,
+    source: "live" as const,
+    output: { total: 0, earliest: 0 },
+  };
+  const liveSettled = {
+    ...liveRunning,
+    id: "b",
+    status: "completed",
+    output: { total: 10, earliest: 0 },
+  };
+  const durableRunning = {
+    ...liveRunning,
+    id: "c",
+    source: "durable" as const,
+    output: undefined,
+  };
+
+  it("offers output and kill only for live rows", () => {
+    expect(jobRowObservable(liveRunning)).toBe(true);
+    expect(jobRowObservable(liveSettled)).toBe(true);
+    expect(jobRowObservable(durableRunning)).toBe(false);
+    expect(jobRowKillable(liveRunning)).toBe(true);
+    expect(jobRowKillable(liveSettled)).toBe(false);
+    expect(jobRowKillable(durableRunning)).toBe(false);
+  });
+
+  it("does not offer output to a live row with nothing retained", () => {
+    const empty = {
+      ...liveRunning,
+      status: "completed",
+      output: { total: 0, earliest: 0 },
+    };
+    expect(jobRowObservable(empty)).toBe(false);
   });
 });

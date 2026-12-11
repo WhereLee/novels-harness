@@ -1,0 +1,94 @@
+{
+  "stage": "V1-09b",
+  "generated_at": "2026-12-11T14:24:06Z",
+  "dsh_commit": "da0d9842537f4ce472691d53ad9467eaa5a0b0a8",
+  "session_id": "v1-09b-root",
+  "jobs": {
+    "stats": "stats-e2f4fd9d1d524689",
+    "quick": "format-4bbd0c58d3184af5",
+    "foreign": "t-ec2e0da1356a4b94"
+  },
+  "checks": [
+    {
+      "name": "contract advertises jobCatalog v1",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "snapshot carries the running registration",
+      "pass": true,
+      "detail": "[\"completed\", \"running\"]"
+    },
+    {
+      "name": "roster exposes live progress and output totals",
+      "pass": true,
+      "detail": "{\"status\": \"running\", \"progress\": \"1/3\", \"source\": \"live\"}"
+    },
+    {
+      "name": "detail reads the same live row",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "output reads are non-consuming and repeatable",
+      "pass": true,
+      "detail": "chunks=2 next=43"
+    },
+    {
+      "name": "human kill stops the job with its reason recorded",
+      "pass": true,
+      "detail": "exit code: 143; cancelled by the user"
+    },
+    {
+      "name": "human kill still wakes the owner (not a model kill)",
+      "pass": true,
+      "detail": "stats count chapter lines [status: killed, exit code: 143; cancelled by the user]"
+    },
+    {
+      "name": "projection patches replace the roster on settlement",
+      "pass": true,
+      "detail": "frames=9"
+    },
+    {
+      "name": "kill after settlement is already-finished",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "foreign jobs are fenced while their own session reads them",
+      "pass": true,
+      "detail": "404"
+    },
+    {
+      "name": "unowned jobs are visible to the session roster",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "status filter narrows the roster",
+      "pass": true,
+      "detail": "['stats-e2f4fd9d1d524689']"
+    },
+    {
+      "name": "restart keeps the roster and refuses vanished output",
+      "pass": true,
+      "detail": "durable/404"
+    },
+    {
+      "name": "restart recovery surfaces orphaned jobs",
+      "pass": true,
+      "detail": "orphaned: no live job after restart"
+    },
+    {
+      "name": "non-owner principals are denied",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "absent control plane reports NOT_CONFIGURED",
+      "pass": true,
+      "detail": ""
+    }
+  ],
+  "verdict": "pass"
+}

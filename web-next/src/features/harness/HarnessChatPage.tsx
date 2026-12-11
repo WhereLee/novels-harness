@@ -6,11 +6,13 @@ import {
   activeTurn,
   assistantDraft,
   conversation,
+  jobCatalogEntries,
   pendingAsk,
   renderWindow,
   sessionSummary,
   subagentChildren,
 } from "../../harness/views";
+import { JobsPanel } from "./JobsPanel";
 import { SubagentPanel } from "./SubagentPanel";
 
 const STATUS_LABEL: Record<ConnectionStatus, string> = {
@@ -38,6 +40,7 @@ export function HarnessChatPage() {
   const messages = useMemo(() => conversation(state), [state]);
   const windowed = useMemo(() => renderWindow(messages), [messages]);
   const children = useMemo(() => subagentChildren(state), [state]);
+  const jobs = useMemo(() => jobCatalogEntries(state), [state]);
   const draftTurn = assistantDraft(state);
   const ask = pendingAsk(state);
   const summary = sessionSummary(state);
@@ -222,11 +225,18 @@ export function HarnessChatPage() {
           {summary?.message_count ?? messages.length}
         </footer>
         </main>
-        <SubagentPanel
-          sessionId={sessionId}
-          cursor={state.cursor}
-          children={children}
-        />
+        <div className="harness-asides">
+          <SubagentPanel
+            sessionId={sessionId}
+            cursor={state.cursor}
+            children={children}
+          />
+          <JobsPanel
+            sessionId={sessionId}
+            cursor={state.cursor}
+            entries={jobs}
+          />
+        </div>
       </div>
     </div>
   );

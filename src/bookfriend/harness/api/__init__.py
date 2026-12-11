@@ -11,6 +11,7 @@ from .contract import (
     write_contract_fixture,
 )
 from .controller import HarnessSessionService, ServiceError
+from .jobs import JobControlService, register_job_routes
 from .mux import MuxConnection, StreamHandle
 from .protocol import (
     BASE_PROJECTION_KEYS,
@@ -42,6 +43,7 @@ __all__ = [
     "EXTENSION_PROJECTION_KEYS",
     "EXTENSIONS",
     "HarnessSessionService",
+    "JobControlService",
     "MuxConnection",
     "PROJECTION_KEYS",
     "ProjectionStream",
@@ -60,6 +62,7 @@ __all__ = [
     "open_frame",
     "patch_entries",
     "projection_entries",
+    "register_job_routes",
     "register_subagent_routes",
     "snapshot_contract",
     "tree_authorizer",

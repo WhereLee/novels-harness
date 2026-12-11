@@ -7,6 +7,7 @@ from .notify import (
     render_model_delta,
     status_line,
 )
+from .projection import JobCatalogProjection, jobs_registry
 from .registry import JobHandle, JobRegistry
 from .types import (
     ACTIVE_STATUSES,
@@ -31,6 +32,7 @@ __all__ = [
     "ACTIVE_STATUSES",
     "JOBS_PROMPT_TEXT",
     "JobChannel",
+    "JobCatalogProjection",
     "JobChunk",
     "JobError",
     "JobHandle",
@@ -49,6 +51,7 @@ __all__ = [
     "PUBLIC_JOB_SCHEMA",
     "TERMINAL_STATUSES",
     "is_terminal",
+    "jobs_registry",
     "public_job",
     "register_job_tools",
     "render_model_delta",

@@ -10,7 +10,13 @@ from .protocol import ERROR_CODES
 
 CONTRACT_VERSION = 1
 EXTENSIONS = {
-    "jobs": {"owner": "V1-09", "stateVersion": 0},
+    "jobs": {
+        "owner": "V1-09",
+        "stateVersion": 1,
+        "keys": ["jobCatalog"],
+        "viewSchemas": {"jobCatalog": "jobCatalog.v1"},
+        "implementedIn": "V1-09b",
+    },
     "activations": {
         "owner": "V1-08",
         "stateVersion": 1,

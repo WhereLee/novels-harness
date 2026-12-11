@@ -8,7 +8,9 @@ CLIENT_FRAME_TYPES = frozenset({"open", "accept", "cancel"})
 BASE_PROJECTION_KEYS = frozenset(
     {"transcript", "sessionList", "activeTurn", "latestTurn", "pendingAsk"}
 )
-EXTENSION_PROJECTION_KEYS = frozenset({"subagentCatalog", "subagentRun"})
+EXTENSION_PROJECTION_KEYS = frozenset(
+    {"subagentCatalog", "subagentRun", "jobCatalog"}
+)
 PROJECTION_KEYS = BASE_PROJECTION_KEYS | EXTENSION_PROJECTION_KEYS
 SERVER_FRAME_TYPES = frozenset({"open", "item", "end", "error"})
 ERROR_CODES = frozenset(

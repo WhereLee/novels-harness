@@ -352,3 +352,132 @@
     max-height: 30vh;
   }
 }
+
+.harness-asides {
+  width: min(400px, 38vw);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--line-soft);
+  background: var(--surface);
+  overflow-y: auto;
+}
+
+.harness-asides .harness-subagents {
+  width: 100%;
+  border-left: none;
+  background: transparent;
+  overflow: visible;
+}
+
+.harness-jobs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border-top: 1px solid var(--line-soft);
+}
+
+.harness-job-filters {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.harness-job-filter-active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.harness-job-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.harness-job-row {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-1);
+}
+
+.harness-job-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.harness-job-row-active {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-soft);
+}
+
+.harness-job-detail {
+  grid-column: 1 / -1;
+  color: var(--faint);
+  font-size: var(--text-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.harness-job-kill-armed {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.harness-job-output {
+  margin-top: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+}
+
+.harness-job-output-text {
+  margin: 0;
+  max-height: 16vh;
+  overflow: auto;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-xs);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.harness-job-output-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+.harness-job-output-actions button {
+  margin-left: auto;
+}
+
+@media (max-width: 900px) {
+  .harness-asides {
+    width: 100%;
+    border-left: none;
+    border-top: 1px solid var(--line-soft);
+    overflow: visible;
+  }
+
+  .harness-asides .harness-jobs {
+    border-top: 1px solid var(--line-soft);
+  }
+}
