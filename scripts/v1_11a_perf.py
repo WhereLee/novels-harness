@@ -149,10 +149,11 @@ def measure_first_frame(base: str) -> dict:
         )
         best = (books[0]["id"], created["id"], 0)
     book_id, session_id, message_count = best
-    path = f"/books/<book>/sessions/{session_id}"
+    nav_path = f"/books/{book_id}/sessions/{session_id}"
+    display_path = f"/books/<book>/sessions/{session_id}"
     result: dict = {
         "budgetMs": BUDGETS["firstFrameMs"],
-        "path": path,
+        "path": display_path,
         "messageCount": message_count,
     }
     samples: list[int] = []
@@ -163,7 +164,7 @@ def measure_first_frame(base: str) -> dict:
                 "node",
                 "web-next/e2e/perf-first-frame.mjs",
                 base,
-                path,
+                nav_path,
                 os.environ.get("PLAYWRIGHT_CHANNEL", "chrome"),
             ],
             cwd=ROOT,
