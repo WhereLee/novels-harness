@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-12-11T21:33:53.364077+00:00",
+  "generatedAt": "2026-12-11T21:35:48.003533+00:00",
   "provenance": {
-    "commit": "b4bae93ffef6e4cb73e3db12650ec261aee54120",
-    "codeCommit": "8433387b7069975e8ddd1a62f21c47ebd6c6d6d6",
-    "dirty": true,
-    "dirtyCode": true,
+    "commit": "9d552cfbfc8f7e6ed1e211b041be9d190791d5a0",
+    "codeCommit": "a945ff13552a937723824cb156af36cae946cd53",
+    "dirty": false,
+    "dirtyCode": false,
     "codePaths": [
       "src",
       "scripts",
