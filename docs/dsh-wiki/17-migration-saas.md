@@ -166,6 +166,10 @@ bookfriend-harness project <session.jsonl> --key transcript
 >
 > V1-02b 新增共享的 `AnthropicMessagesAdapter`，同时服务 DeepSeek 和 MiMo 的 Messages 路由。官方端点：DeepSeek `https://api.deepseek.com/anthropic`，MiMo 当前 token-plan 为 `https://token-plan-cn.xiaomimimo.com/anthropic`；两家都支持 text/thinking/tool_use/tool_result、streaming、signature。关键差异：DeepSeek 支持 `output_config.effort`、`refusal`、忽略 tool_result `is_error`；MiMo 不发 `output_config`、有 `content_filter` / `repetition_truncation`。02b 先以 `message_start.usage` 初始化，再按字段合并 `message_delta.usage`，不累加；replay 校验 provider+model+block 类型/数量/signature，避免共享 adapter 串 signature。真实 smoke 两家均通过 text/thinking/tool_use/replay 第二轮；V1-02b 子集 69 passed + 4 skipped，全量后端 577 passed + 4 skipped；三轮独立审查完成，第三轮无阻塞项。files/images/betas/extensions、deferred tools、tool update、in-history system 均后置。
 
+> **V1-03 实施注记（2026-12-11）**
+>
+> V1-03 在 `src/bookfriend/harness/tools/` 落地工具运行时：`ToolDefinition` + `ToolOutput`、扁平 `ToolRegistry`（register/include/dispose/model_schemas）、受支持 JSON Schema 子集（object/array/scalar、properties/required/additionalProperties/items/enum/const/oneOf、有限 double 数字域）、`ToolPipeline`（无损参数 snapshot/freeze、approval fail-closed、协作式 timeout drain、输出 schema/render/presentation_meta）、`execute_tool_batch`（concurrency-safe 并行、exclusive 屏障、按模型顺序提交、abort 合成结果）、card-tagged view 词汇。与 DSH 的差异：V1-03 用扁平 registry，不实现 scope/restriction/shadow/`ToolStep`、PTC、environment、MCP、sandbox、Session 写入和 post-execute waterfall；timeout 用 Python `CancelToken` + deadline，deadline 触发后先 drain 协作式 body 再返回 `TOOL_TIMEOUT`；batch 在 group 形成时 prepare，早于 DSH 的 rolling prepare；跨 include 重名 fail-closed。`ToolResult.to_message()` 和 `ToolRegistry.model_schemas()` 接 V1-02a/V1-04；当前注册业务工具数量为 0（本 V1 只做运行时）。测试：V1-03 子集 69 passed，全量后端 646 passed + 4 skipped；ruff clean；wiki 证据审计 0/0/0/0；六轮独立审查完成，第六轮完成条件已满足。
+
 ### Phase 2：Agent loop + LLM + tools
 
 新增：
