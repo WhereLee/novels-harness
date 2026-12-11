@@ -1,0 +1,41 @@
+{
+  "stage": "V1-10b",
+  "mode": "in-app-browser",
+  "generatedAt": "2026-12-11T21:03:39.615704+00:00",
+  "provenance": {
+    "commit": "210a18e352b86495cae4dfcd54bd3e4ab83fe372",
+    "dirty": false,
+    "dirtyCode": false,
+    "codePaths": [
+      "src",
+      "scripts",
+      "tests",
+      "web-next/src",
+      "pyproject.toml"
+    ]
+  },
+  "command": "RUN_LIVE_LLM=1 python scripts/v1_10b_browser.py --serve --port 8767 + in-app browser agent gate",
+  "page": "http://127.0.0.1:8767/books/射雕英雄传-20261207190821/sessions/4a41ebba458f",
+  "status": "passed",
+  "checks": {
+    "bookOpened": true,
+    "submitted": true,
+    "streamCompleted": true,
+    "answerVisible": true,
+    "citationsVisible": 2,
+    "reloadRestored": true,
+    "secondTabParity": true,
+    "stopWorked": true,
+    "stopGone": true
+  },
+  "observed": {
+    "answerExcerpt": "是第08章 各显神通——郭靖按字条来到城外湖边，见“船尾一个女子持桨荡舟，长发披肩，全身白衣”，黄蓉以女装现身。",
+    "journalCount": 7,
+    "journalLastStatus": "cancelled",
+    "journalLastQuestion": "请用五百字分析郭靖的性格变化。",
+    "sessionRowStatus": "aborted",
+    "answeredCount": 4,
+    "turnCount": 7
+  },
+  "notes": "AX/DOM snapshot + backend journal/sessionList cross-check; screenshots unavailable on hidden surface, interactions done through DOM evaluateScript."
+}

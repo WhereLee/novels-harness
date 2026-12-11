@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-11T21:02:08.083482+00:00",
+  "generatedAt": "2026-12-11T21:03:43.581677+00:00",
   "provenance": {
-    "commit": "8433387b7069975e8ddd1a62f21c47ebd6c6d6d6",
+    "commit": "210a18e352b86495cae4dfcd54bd3e4ab83fe372",
     "dirty": true,
     "dirtyCode": false,
     "codePaths": [
@@ -22,7 +22,8 @@
     "docs\\harness-v1\\V1-10b-parity.json",
     "docs\\harness-v1\\V1-10b-rollback.json",
     "docs\\harness-v1\\V1-10b-shadow.json",
-    "docs\\harness-v1\\V1-10b-trace.jsonl"
+    "docs\\harness-v1\\V1-10b-trace.jsonl",
+    "docs\\harness-v1\\V1-10b-ui-gate.json"
   ],
   "hits": []
 }
