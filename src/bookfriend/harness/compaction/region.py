@@ -6,7 +6,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from ..meter.estimate import estimate_message, estimate_text
+from ..meter.estimate import estimate_message
 from ..session.session import Session
 from ..session.types import SurfaceOp
 from .pairing import (
@@ -55,13 +55,13 @@ def inspect_open_turn(session: Session) -> int | None:
 
 def unmatched_compaction_start(session: Session) -> str | None:
     waiting: dict[str, int] = {}
-    last_seed_seq = -1
     for event in session.events:
         if event.type == "session/end-seed":
-            last_seed_seq = event.seq
+            waiting = {
+                key: seq for key, seq in waiting.items() if seq > event.seq
+            }
         elif event.type == "compaction/start":
-            if event.seq > last_seed_seq:
-                waiting[str(event.data.get("compactionId"))] = event.seq
+            waiting[str(event.data.get("compactionId"))] = event.seq
         elif event.type == "compaction/end":
             waiting.pop(str(event.data.get("compactionId")), None)
     if not waiting:
@@ -103,10 +103,10 @@ def select_range(
         and end_index >= system_index
     ):
         end_index = system_index - 1
-    while end_index + 1 < len(entries) and profile[end_index] != 0:
-        end_index += 1
-        if system_index is not None and end_index >= system_index:
-            return None
+    while end_index >= first_index and profile[end_index] != 0:
+        end_index -= 1
+    if end_index < first_index:
+        return None
     start_index = balanced_cut_before(profile, first_index)
     if start_index < 0 or start_index > end_index:
         return None
@@ -235,9 +235,15 @@ def compact_region(
 
     if stability not in {"whole-surface", "selected-span"}:
         raise ValueError("stability must be whole-surface or selected-span")
-    if owner is None and inspect_open_turn(session) is not None:
+    open_turn = inspect_open_turn(session)
+    if owner is None and open_turn is not None:
         raise ManualCompactionError(
             "manual compaction requires no open turn", code="busy"
+        )
+    if owner is not None and open_turn != owner:
+        raise ManualCompactionError(
+            "automatic compaction owner does not match the open turn",
+            code="busy",
         )
     entries = surface_entries(session)
     positions = {entry.seq: index for index, entry in enumerate(entries)}
@@ -272,9 +278,9 @@ def compact_region(
         )
         output = summarize(input_)
         framed = frame_summary(output.blocks)
-        framed_tokens = estimate_text(
-            str(framed[0].get("text") or "")
-        ) + 4
+        framed_tokens = estimate_message(
+            {"role": "user", "content": list(framed)}
+        )
         if framed_tokens >= range_.shadowed_token_count:
             raise CompactionError(
                 "summary is not smaller than the shadowed span", code="summary"

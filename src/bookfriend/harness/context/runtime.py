@@ -84,6 +84,7 @@ class RuntimeContextProjection:
                 self._seq = seq
                 self._sections = state
         self._known_seq = self.session.seq
+        self._pending: tuple[tuple[str, str], ...] | None = None
 
     def catch_up(self) -> None:
         for event in self.session.events[self._known_seq:]:
@@ -104,11 +105,16 @@ class RuntimeContextProjection:
 
     def project(self, sections: tuple[tuple[str, str], ...]) -> dict | None:
         self.catch_up()
-        if sections == self._sections:
+        if sections == self._sections or sections == self._pending:
             return None
-        message = context_message(sections)
-        self._sections = sections
-        return message
+        self._pending = sections
+        return context_message(sections)
+
+    def commit(self) -> None:
+        if self._pending is not None:
+            self._sections = self._pending
+            self._pending = None
+        self.catch_up()
 
     @property
     def retained(self) -> tuple[int | None, tuple[tuple[str, str], ...]]:

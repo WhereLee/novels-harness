@@ -46,12 +46,7 @@ def read_admission(session: Session) -> AdmissionState:
         if source is None:
             continue
         last_admission_seq = event.seq
-        if (
-            source.get("reset")
-            or source.get("complete") is True
-            or state.complete
-        ):
-            state.sections = {}
+        state.sections = {}
         if source.get("reset"):
             state.complete = False
         for section in source.get("sections") or ():

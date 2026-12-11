@@ -140,11 +140,11 @@ class SystemPrompt:
         self._tool_order = [str(name) for name in names]
 
     def _registered_sections(self) -> list[PromptSection]:
-        if not self._sections and self.default_text:
-            return [PromptSection("base", self.default_text)]
         latest: dict[str, tuple[int, PromptSection]] = {}
         for key, section in self._sections:
             latest[section.name] = (key, section)
+        if self.default_text and "base" not in latest:
+            latest["base"] = (-1_000_000, PromptSection("base", self.default_text))
         ordered = sorted(latest.values(), key=lambda item: (item[1].order, item[0]))
         return [section for _key, section in ordered]
 
@@ -199,6 +199,8 @@ class SystemPrompt:
 
         raw_sections = self._registered_sections()
         complete_sections = [section for section in raw_sections if section.complete]
+        if len(complete_sections) > 1:
+            raise ValueError("only one prompt section may set complete=True")
         if complete_sections:
             raw_sections = complete_sections
         rendered_sections: list[dict[str, Any]] = []

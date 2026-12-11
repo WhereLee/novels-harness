@@ -291,10 +291,7 @@ def _validate_shadowed_ref(prefix: str, data: dict[str, Any]) -> None:
     end = _require_int(
         shadow_range.get("end"), f"{prefix}shadowedRange.end"
     )
-    if start > end:
-        raise SessionValidationError(
-            f"{prefix}shadowedRange.start must be <= end"
-        )
+    low, high = (start, end) if start <= end else (end, start)
     seqs = _require_list(data.get("shadowedSeqs"), f"{prefix}shadowedSeqs")
     if not seqs:
         raise SessionValidationError(f"{prefix}shadowedSeqs must not be empty")
@@ -306,7 +303,7 @@ def _validate_shadowed_ref(prefix: str, data: dict[str, Any]) -> None:
                 f"{prefix}shadowedSeqs must be unique"
             )
         seen.add(value)
-        if value < start or value > end:
+        if value < low or value > high:
             raise SessionValidationError(
                 f"{prefix}shadowedSeqs[{index}] must fall inside shadowedRange"
             )

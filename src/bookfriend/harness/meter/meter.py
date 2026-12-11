@@ -86,8 +86,8 @@ class TokenMeter:
         usable = anchor is not None and (
             header is None
             or (
-                latest_header is not None
-                and _canonical(latest_header) == _canonical(header)
+                anchor["header"] is not None
+                and _canonical(anchor["header"]) == _canonical(header)
             )
         )
         if usable and anchor is not None:

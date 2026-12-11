@@ -454,6 +454,7 @@ class Agent:
                 owner=turn,
                 header=self._header if switch else None,
                 require_below_threshold=switch,
+                tools=self.loop.tool_registry.model_schemas(),
             )
         except CompactionError:
             if switch:
@@ -481,50 +482,55 @@ class Agent:
         step: int,
         token: CancelToken,
     ) -> dict | None:
-        try:
-            return self._step_attempts(
-                messages, assembly, tool_step, turn, step, token
-            )
-        except LlmError as error:
-            engine = self.loop.compaction
-            if (
-                error.failure.code != CONTEXT_WINDOW_EXCEEDED
-                or engine is None
-                or getattr(engine.spec, "max_overflow_retries", 1) < 1
-            ):
-                raise
-            generation = self.session.surface_generation
-            hooked = False
-            if self.loop.request_error_hook is not None:
-                try:
-                    hooked = bool(
-                        self.loop.request_error_hook(
-                            error, self.session, turn, step
+        engine = self.loop.compaction
+        max_overflow = (
+            max(0, int(getattr(engine.spec, "max_overflow_retries", 1)))
+            if engine is not None
+            else 0
+        )
+        retries = 0
+        while True:
+            try:
+                return self._step_attempts(
+                    messages,
+                    assembly,
+                    tool_step,
+                    turn,
+                    step,
+                    token,
+                    retry=retries > 0,
+                    append_messages=retries == 0,
+                )
+            except LlmError as error:
+                if (
+                    error.failure.code != CONTEXT_WINDOW_EXCEEDED
+                    or retries >= max_overflow
+                ):
+                    raise
+                generation = self.session.surface_generation
+                hooked = False
+                if self.loop.request_error_hook is not None:
+                    try:
+                        hooked = bool(
+                            self.loop.request_error_hook(
+                                error, self.session, turn, step
+                            )
                         )
-                    )
-                except Exception:
-                    hooked = False
-            if not hooked:
-                try:
-                    engine.compact_if_needed(
-                        self.session,
-                        trigger="context-overflow",
-                        owner=turn,
-                    )
-                except Exception:
-                    raise error
-            if self.session.surface_generation <= generation:
-                raise
-            return self._step_attempts(
-                messages,
-                assembly,
-                tool_step,
-                turn,
-                step,
-                token,
-                retry=True,
-                append_messages=False,
-            )
+                    except Exception:
+                        hooked = False
+                if not hooked:
+                    try:
+                        engine.compact_if_needed(
+                            self.session,
+                            trigger="context-overflow",
+                            owner=turn,
+                            tools=tool_step.tool_schemas(),
+                        )
+                    except Exception:
+                        raise error
+                if self.session.surface_generation <= generation:
+                    raise
+                retries += 1
 
     def _step_attempts(
         self,
@@ -540,9 +546,17 @@ class Agent:
     ) -> dict | None:
         if assembly.system_updates is None and not retry:
             self._admit_system(assembly.system_messages, turn, step)
+        if assembly.system_updates is not None and not retry:
+            self._apply_system_update(assembly.system_updates(False), turn, step)
         if append_messages:
             for message in messages:
                 self.session.append("user/message", message)
+                source = message.get("source")
+                if (
+                    isinstance(source, dict)
+                    and source.get("kind") == "runtime-context"
+                ):
+                    self._runtime_projection.commit()
         first_attempt = not retry
         plan = self._plan()
         policy = self.loop.llm.provider_retry_policy(self.options.provider)
@@ -552,9 +566,9 @@ class Agent:
         def attempt_factory(route: Route):
             def make(_state: RetryState) -> AttemptRun:
                 nonlocal first_attempt
-                if assembly.system_updates is not None:
+                if assembly.system_updates is not None and not first_attempt:
                     self._apply_system_update(
-                        assembly.system_updates(not first_attempt), turn, step
+                        assembly.system_updates(True), turn, step
                     )
                 first_attempt = False
                 config = LlmCallConfig(
@@ -1042,10 +1056,13 @@ def _error_record(error: BaseException) -> dict[str, Any]:
         record = error.failure.to_record()
         record["message"] = record.get("message") or str(error)
         return record
+    code = getattr(error, "code", None)
+    if not isinstance(code, str) or not code:
+        code = normalize_failure(error).code or "UNKNOWN"
     failure = normalize_failure(error)
     return {
-        "message": failure.message or str(error),
-        "code": failure.code or "UNKNOWN",
+        "message": str(error) or failure.message,
+        "code": code,
     }
 
 

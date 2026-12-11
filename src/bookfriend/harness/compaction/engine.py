@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Callable
+import inspect
+from typing import Any, Callable
 
 from ..llm.cancel import CancelToken
 from ..meter.meter import TokenMeter
 from ..session.session import Session
 from .pruner import PruneConfig, prune_session
+from .pairing import surface_entries
 from .region import (
     RangeChangedError,
     SelectedRange,
@@ -39,26 +41,45 @@ class BasicCompactionEngine:
         prune_config: PruneConfig = PruneConfig(),
         provider: str | None = None,
         model: str | None = None,
+        summary_error_recover: Callable[[BaseException], bool] | None = None,
     ) -> None:
         self.ask_model = ask_model
+        self.summary_error_recover = summary_error_recover
+        parameters = inspect.signature(ask_model).parameters
+        self._ask_supports_signal = "signal" in parameters
         self.meter = meter
         self.spec = spec
         self.prune_config = prune_config
         self.provider = provider
         self.model = model
 
-    def _summarize(self, range_: SelectedRange, session: Session) -> SummaryOutput:
+    def _summarize(
+        self,
+        range_: SelectedRange,
+        session: Session,
+        signal: CancelToken | None = None,
+    ) -> SummaryOutput:
         provider, model = self._route(session)
+        system_message: dict[str, Any] | None = None
+        probes = surface_entries(session)
+        if probes and probes[0].is_system and isinstance(probes[0].message, dict):
+            system_message = probes[0].message
+        messages: list[dict[str, Any]] = []
+        if system_message is not None:
+            messages.append(system_message)
+        messages.extend(
+            entry.message
+            for entry in range_.entries
+            if isinstance(entry.message, dict) and not entry.is_system
+        )
         input_ = SummaryInput(
-            messages=tuple(
-                entry.message
-                for entry in range_.entries
-                if isinstance(entry.message, dict)
-            ),
+            messages=tuple(messages),
             provider=provider,
             model=model,
             max_tokens=self.spec.summary_max_tokens,
         )
+        if self._ask_supports_signal:
+            return self.ask_model(input_, signal=signal)
         return self.ask_model(input_)
 
     def _route(self, session: Session) -> tuple[str | None, str | None]:
@@ -90,10 +111,12 @@ class BasicCompactionEngine:
         require_below_threshold: bool,
         trigger: str,
         header: dict | None = None,
+        tools: tuple[Any, ...] | None = None,
+        signal: CancelToken | None = None,
     ) -> CompactionResult | None:
-        measurement = self.meter.measure(session, header=header)
+        measurement = self.meter.measure(session, header=header, tools=tools)
         prune_session(session, self.prune_config)
-        measurement = self.meter.measure(session, header=header)
+        measurement = self.meter.measure(session, header=header, tools=tools)
         if measurement.total < self.spec.threshold and trigger == "pre-step":
             return None
         range_ = select_range(
@@ -107,10 +130,22 @@ class BasicCompactionEngine:
                     code=MODEL_SWITCH_COMPACTION_FAILED,
                 )
             return None
+        def summarize(_input) -> SummaryOutput:
+            try:
+                return self._summarize(range_, session, signal)
+            except BaseException as error:
+                if (
+                    self.summary_error_recover is not None
+                    and (signal is None or not signal.cancelled)
+                    and self.summary_error_recover(error)
+                ):
+                    return self._summarize(range_, session, signal)
+                raise
+
         return compact_region(
             session,
             range_,
-            lambda input_: self._summarize(range_, session),
+            summarize,
             owner=owner,
             stability="whole-surface",
         )
@@ -123,12 +158,15 @@ class BasicCompactionEngine:
         owner: int | None = None,
         header: dict | None = None,
         require_below_threshold: bool = False,
+        tools: tuple[Any, ...] | None = None,
         signal: CancelToken | None = None,
     ) -> CompactionResult | None:
         if signal is not None:
             signal.raise_if_cancelled()
         if trigger == "pre-step":
-            measurement = self.meter.measure(session, header=header)
+            measurement = self.meter.measure(
+                session, header=header, tools=tools
+            )
             if measurement.total < self.spec.threshold:
                 return None
         elif trigger == "context-overflow":
@@ -147,6 +185,8 @@ class BasicCompactionEngine:
                     require_below_threshold=require_below_threshold,
                     trigger=trigger,
                     header=header,
+                    tools=tools,
+                    signal=signal,
                 )
             except ManualCompactionError as error:
                 if error.code == "busy":
@@ -188,10 +228,22 @@ class BasicCompactionEngine:
             return None
         try:
             validate_region(session, range_.start_seq, range_.end_seq)
+            def summarize(_input) -> SummaryOutput:
+                try:
+                    return self._summarize(range_, session, signal)
+                except BaseException as error:
+                    if (
+                        self.summary_error_recover is not None
+                        and (signal is None or not signal.cancelled)
+                        and self.summary_error_recover(error)
+                    ):
+                        return self._summarize(range_, session, signal)
+                    raise
+
             return compact_region(
                 session,
                 range_,
-                lambda input_: self._summarize(range_, session),
+                summarize,
                 owner=None,
                 stability="selected-span",
                 flush=session.flush,
