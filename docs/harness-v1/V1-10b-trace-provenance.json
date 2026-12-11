@@ -1,0 +1,24 @@
+{
+  "stage": "V1-10b",
+  "artifact": "docs/harness-v1/V1-10b-trace.jsonl",
+  "frames": 26,
+  "bytes": 156347,
+  "sha256": "7dae9fd7dc4c2ecea8cf2337262d3637f5e23f3ce750300970e3f3359e19a8f4",
+  "boundBy": "docs/harness-v1/V1-10b-browser.json (mode script-ws, trace path/frames/bytes)",
+  "provenance": {
+    "commit": "1b5c426a530fa378ce65dc4150c54bca8281cf13",
+    "codeCommit": "dc63ba30a89c28e6d5105edd6c62cda9a11637b3",
+    "dirty": false,
+    "dirtyCode": false,
+    "codePaths": [
+      "src",
+      "scripts",
+      "tests",
+      "web-next/src",
+      "pyproject.toml"
+    ],
+    "command": "RUN_LIVE_LLM=1 python scripts/v1_10b_browser.py --port 8767"
+  },
+  "generatedAt": "2026-12-11T22:27:36.113766+00:00",
+  "command": "RUN_LIVE_LLM=1 python scripts/v1_10b_browser.py --port 8767"
+}
