@@ -10,7 +10,7 @@ from bookfriend.context import ContextBudget, TokenEstimator
 from bookfriend.usage import Usage
 from novel_harness.book import Book
 from novel_harness.config import ModelSpec, ProviderConfig
-from novel_harness.llm import LLMResponse
+from bookfriend.harness.llm.compat import LLMResponse
 
 
 class FakeClient:

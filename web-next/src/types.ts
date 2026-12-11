@@ -202,7 +202,7 @@ export type Ask = {
   options?: string[];
 };
 
-export type SessionMeta = {
+export type SessionSummary = {
   id: string;
   book_id: string;
   title: string;
@@ -211,6 +211,7 @@ export type SessionMeta = {
   pending_ask: Ask | null;
   message_count: number;
   answered_count?: number;
+  turn_count?: number;
   active_turn_id?: string;
   active_question?: string;
   active_started_at?: string;

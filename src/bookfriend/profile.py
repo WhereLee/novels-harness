@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from novel_harness.book import Book
-from novel_harness.llm import ChatClient
+from .harness.llm.compat import ChatClient
 
 from .atomic import write_json_atomic
 from .usage import Usage

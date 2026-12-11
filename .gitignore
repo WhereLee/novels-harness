@@ -9,9 +9,11 @@ __pycache__/
 .venv/
 data/library/
 data/backups/
+data/harness/
 web/node_modules/
 web/dist/
 web-next/node_modules/
 web-next/dist/
 
 *.egg-info/
+*.tsbuildinfo

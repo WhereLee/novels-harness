@@ -4,7 +4,7 @@ from typing import Any
 
 from bookfriend.knowledge import ProbeCase
 from bookfriend.probe_judge import ProbeJudge
-from novel_harness.llm import LLMResponse
+from bookfriend.harness.llm.compat import LLMResponse
 
 
 class FakeJudgeClient:

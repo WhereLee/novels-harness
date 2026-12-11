@@ -318,6 +318,22 @@ def _run_research(host: NovelToolHost, args: Mapping[str, Any]) -> Any:
     return host.research_runner(question, focus)
 
 
+def _dispatch(
+    host: NovelToolHost,
+    spec: NovelToolSpec,
+    args: Mapping[str, Any],
+    context: Any,
+) -> Any:
+    research = getattr(host, "research_with_context", None)
+    if spec.name == "research" and research is not None:
+        question = str(args.get("question", "")).strip()
+        if not question:
+            raise ToolInputError("question 不能为空")
+        focus = str(args.get("focus", "")).strip()
+        return research(question, focus, context)
+    return spec.run(host, args)
+
+
 def _run_web_search(host: NovelToolHost, args: Mapping[str, Any]) -> Any:
     query = str(args.get("query", "")).strip()
     if not query:
@@ -746,7 +762,7 @@ def _tool_definition(host: NovelToolHost, spec: NovelToolSpec) -> ToolDefinition
         description=spec.description,
         parameters=spec.parameters,
         output=ToolOutput(schema=spec.output, render=_render_output),
-        execute=lambda args, _ctx, _spec=spec: _spec.run(host, args),
+        execute=lambda args, ctx, _spec=spec: _dispatch(host, _spec, args, ctx),
         guidance=spec.guidance,
     )
 

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from bookfriend.usage import Usage
-from novel_harness.llm import LLMResponse
+from bookfriend.harness.llm.compat import LLMResponse
 
 
 def test_usage_accumulates_cached_tokens_and_miss() -> None:

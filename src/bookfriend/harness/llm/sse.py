@@ -21,7 +21,7 @@ class SseEvent:
     retry_ms: int | None = None
 
 
-def parse_sse(
+def parse_event_stream(
     chunks: Iterable[bytes],
     *,
     on_activity: Callable[[], None] | None = None,
@@ -98,4 +98,4 @@ def parse_sse(
     decoder.decode(b"", final=True)
 
 
-__all__ = ["DEFAULT_MAX_FRAME_BYTES", "SseEvent", "parse_sse"]
+__all__ = ["DEFAULT_MAX_FRAME_BYTES", "SseEvent", "parse_event_stream"]

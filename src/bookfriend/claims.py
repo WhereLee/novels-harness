@@ -7,7 +7,7 @@ from typing import Any
 from pathlib import Path
 
 from novel_harness.book import Book
-from novel_harness.llm import ChatClient
+from .harness.llm.compat import ChatClient
 
 from .memory import BookMemory
 from .usage import Usage

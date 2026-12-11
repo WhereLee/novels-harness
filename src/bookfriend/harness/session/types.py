@@ -119,6 +119,8 @@ KNOWN_SESSION_EVENT_TYPES = frozenset(
         # V1-09 job durable vocabulary (log-only).
         "job/registered",
         "job/settled",
+        # V1-10b domain citation attachment (log-only, merged by transcript view).
+        "citation/attached",
     }
 )
 

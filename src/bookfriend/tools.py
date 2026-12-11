@@ -1,20 +1,18 @@
 from __future__ import annotations
 
+import inspect
 import json
 import os
-import time
 from typing import Any, Callable
 
 from novel_harness.book import Book
-from novel_harness.config import ModelSpec, ProviderConfig
-from novel_harness.llm import ChatClient, web_search_tools
 
 from .book_map import BookMap
 from .domains.novel.pack import (
     book_tool_schemas,
     build_novel_pack,
-    extract_sources,
 )
+from .domains.web import WebSearcher
 from .harness.llm.cancel import CancelToken
 from .harness.tools import ToolInputError, ToolRegistry, ToolRunContext
 from .knowledge import KnowledgeStore
@@ -24,48 +22,24 @@ from .usage import Usage
 BOOK_TOOL_SCHEMAS: list[dict[str, Any]] = book_tool_schemas()
 
 
-class WebSearcher:
-    def __init__(
-        self,
-        provider: ProviderConfig,
-        model: ModelSpec,
-        usage: Usage,
-    ):
-        self.provider = provider
-        self.model = model
-        self.usage = usage
-        self.client = ChatClient(provider, model)
-
-    def search(self, query: str) -> dict[str, Any]:
-        started = time.monotonic()
-        messages = [
-            {
-                "role": "system",
-                "content": (
-                    "你是搜索助手。只用联网搜索工具查公开资料，"
-                    "返回简洁的研究简报和来源；不要给小说情节的最终结论。"
-                ),
-            },
-            {"role": "user", "content": f"搜索：{query}"},
-        ]
-        response = self.client.chat(
-            messages,
-            tools=web_search_tools(self.provider.name),
-            tool_choice="auto",
-            temperature=0.2,
+def _accepts_context(runner: Callable[..., Any]) -> bool:
+    try:
+        parameters = inspect.signature(runner).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    positional = [
+        item
+        for item in parameters
+        if item.kind
+        in (
+            inspect.Parameter.POSITIONAL_ONLY,
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
         )
-        self.usage.add(response)
-        sources = extract_sources(response.annotations, response.content)
-        return {
-            "query": query,
-            "brief": response.content or "（联网搜索未返回正文）",
-            "sources": sources,
-            "web_usage": {
-                "prompt_tokens": response.prompt_tokens,
-                "completion_tokens": response.completion_tokens,
-                "latency_ms": int((time.monotonic() - started) * 1000),
-            },
-        }
+    ]
+    has_varargs = any(
+        item.kind == inspect.Parameter.VAR_POSITIONAL for item in parameters
+    )
+    return has_varargs or len(positional) >= 3
 
 
 class BookTools:
@@ -89,6 +63,9 @@ class BookTools:
         self.book_map = book_map
         self.knowledge = knowledge
         self.research_runner = research_runner
+        self._research_takes_context = (
+            research_runner is not None and _accepts_context(research_runner)
+        )
         self.profile_update = profile_update
         self.search_max_hits = int(
             os.environ.get("BOOKFRIEND_SEARCH_MAX_HITS", "24")
@@ -125,6 +102,21 @@ class BookTools:
             return {"error": f"参数错误：{exc}"}
         except Exception as exc:
             return {"error": f"{type(exc).__name__}: {exc}"}
+
+    def research_with_context(
+        self,
+        question: str,
+        focus: str,
+        context: Any,
+    ) -> dict[str, Any]:
+        if self.research_runner is None:
+            return {
+                "available": False,
+                "note": "当前层级不能派研究子 Agent；请自己用 search_text/read_chapter。",
+            }
+        if self._research_takes_context:
+            return self.research_runner(question, focus, context)
+        return self.research_runner(question, focus)
 
 
 def parse_tool_arguments(raw: str) -> dict[str, Any]:

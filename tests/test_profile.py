@@ -14,7 +14,7 @@ from bookfriend.profile import (
     save_profile,
 )
 from novel_harness.book import Book
-from novel_harness.llm import LLMResponse
+from bookfriend.harness.llm.compat import LLMResponse
 
 
 class FakeClient:

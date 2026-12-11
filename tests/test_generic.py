@@ -16,7 +16,7 @@ from bookfriend.tools import BookTools
 from bookfriend.usage import Usage
 from novel_harness.book import Book
 from novel_harness.config import ModelSpec, ProviderConfig
-from novel_harness.llm import LLMResponse
+from bookfriend.harness.llm.compat import LLMResponse
 
 
 def test_prompt_uses_book_title_without_legacy_names() -> None:

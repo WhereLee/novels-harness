@@ -2,134 +2,90 @@
 
 > 本页只描述当前仓库的事实，不评价 DSH。所有结论都引用本仓库源码；对 DSH 的对照放在 `15-current-gap.md`。
 > 目标：回答“我们现在的 harness 实际是什么形状、状态归谁、为什么继续加功能会变成补丁”。
+>
+> **V1-10b cutover（2026-12-12）**：聊天主路径已切到 harness；旧 `TurnRuntime`/`SessionMeta`/`BookPage`/`useTurnStream`/`novel_harness.llm`/旧 SSE 路由已删除或只读保留。本页保留 pre-cutover 考古结论，删除项以新 harness 路径替代并标注；`agent.py` 仅 knowledge eval/prior selection 仍在使用（D-57）。
 
 ## 1. 结论摘要
 
 | # | 结论 | 证据 |
 |---|---|---|
-| CUR-01 | 当前运行时是“FastAPI 单体 + 模块级全局状态”，不是独立的 agent runtime | `src/bookfriend/server.py:173-203` |
-| CUR-02 | 一个 turn 的生命周期由 `TurnRuntime` 的内存事件日志驱动，SSE 只是它的读取端 | `src/bookfriend/turns.py:16-123` |
-| CUR-03 | 会话持久化是 turn 级 JSONL；`turn_start`/`turn_snapshot` 是恢复锚点，不是 step 级事件日志 | `src/bookfriend/session.py:79-135` |
-| CUR-04 | 同一个会话的状态至少分散在 4 个地方：`SessionMeta` JSON、会话 JSONL、进程内 `TurnRuntime`、React 本地 state | `sessions.py:19-34`, `server.py:173-203`, `BookPage.tsx:243-306` |
-| CUR-05 | Agent 是一个 120KB 的单类，`run_question` 一个方法承担 step loop、重试、质量检查、引文校验和工具分发 | `agent.py:450-466`, `agent.py:951-...` |
-| CUR-06 | 工具分发已迁到 domain pack registry（V1-10a）：`BookTools.execute` 只做 registry 查询与旧错误契约适配，不再按工具名分支 | `src/bookfriend/tools.py:110-126`, `src/bookfriend/domains/novel/pack.py` |
-| CUR-07 | LLM 是具体客户端类 + 内嵌 retry/circuit breaker，没有 adapter seam | `novel_harness/llm.py:383-434`, `987-1155` |
-| CUR-08 | 前端把服务端 transcript 复制进本地 `messages`，再用 effect/ref 补 active turn、停止、重试、引用 | `BookPage.tsx:243-306`, `useTurnStream.ts:130-381` |
-| CUR-09 | 后台任务只有知识库构建用的临时 dict/thread，不是统一 job registry | `server.py:608-647` |
+| CUR-01 | 聊天运行时是 `ProductionHarness` + harness projection API；旧 server 仅保留 book/knowledge/ingest/journal | `src/bookfriend/app/runtime.py:109-180` |
+| CUR-02 | 一个 turn 的生命周期由 `AgentLoop` + durable event log 驱动；浏览器经 mux 读 projection | `src/bookfriend/harness/agent/loop.py:99-140` |
+| CUR-03 | 会话持久化是 append-only JSONL 事件日志；turn/step/assistant/tool 都是 durable 事件 | `src/bookfriend/harness/session/session.py:37-80` |
+| CUR-04 | 会话状态归 event log + projection registry；前端只读 projection store | `src/bookfriend/harness/api/controller.py:27-60`, `web-next/src/harness/store.ts:45-70` |
+| CUR-05 | knowledge agent 仍是单类 `BookFriendAgent`，`run_question` 承担知识评测/prior selection（D-57） | `agent.py:450-466` |
+| CUR-06 | 工具分发在 domain pack registry（V1-10a）：`BookTools.execute` 只做 registry 查询与旧错误契约适配 | `src/bookfriend/tools.py:87-104`, `src/bookfriend/domains/novel/pack.py` |
+| CUR-07 | LLM 唯一路径 = `LlmRuntime` + compat 门面；旧 `novel_harness.llm` 已删除 | `src/bookfriend/harness/llm/runtime.py:144-170`, `src/bookfriend/harness/llm/compat.py:343-352` |
+| CUR-08 | 前端消费 harness projection store/mux；旧 `BookPage`/`useTurnStream` 已删除 | `web-next/src/features/harness/HarnessBookPage.tsx:36-60`, `web-next/src/harness/useSessionRuntime.ts:12-40` |
+| CUR-09 | 后台任务已迁到 `JobRegistry`；knowledge job 仍使用 server 侧 job 轮询端点 | `src/bookfriend/harness/jobs/registry.py:110-125` |
 | CUR-10 | 鉴权是 Java→Python 的 HMAC 中间件，不是用户/租户身份体系 | `internal_auth.py:98-184` |
 | CUR-11 | 当前仍有值得保留的领域资产：turn 恢复、引用校验、book map、检索工具、阅读档案 | `agent.py`, `tools.py`, `book_map.py`, `evidence.py` |
 
 ## 2. 运行时拓扑
 
-### 2.1 模块级全局状态
+### 2.1 进程级运行时
 
-【实现事实】server 模块直接持有 turn runtime、活跃会话、活跃书、job 和 book cache。所有 HTTP handler 共享这些对象。
+【实现事实】`ProductionHarness` 持有 LlmRuntime、JsonlSessionPersistence、HarnessSessionService、session→book 索引与每会话 `BookSessionRuntime`；旧 server 的 turn runtime/SSE 全局已删除。
 
-**Evidence** `src/bookfriend/server.py:173-203`
+**Evidence** `src/bookfriend/app/runtime.py:109-130`
 
 ```python
-_turn_runtime_lock = threading.Lock()
-_turn_runtimes: OrderedDict[str, TurnRuntime] = OrderedDict()
-_active_turn_by_session: dict[str, str] = {}
-_send_lock = threading.Lock()
-...
-_active_sessions: set[str] = set()
-_active_knowledge: set[str] = set()
-_active_book_counts: dict[str, int] = {}
-...
-_jobs: dict[str, dict[str, Any]] = {}
+class ProductionHarness:
+    """Process-wide session registry, projection service, and LLM routes."""
+
+    def __init__(
+        self,
+        library: Library,
+        *,
 ```
 
-【判断】这意味着进程就是运行时边界：重启即丢失 live turn；多进程部署需要重新设计所有全局状态的归属。当前没有 `SessionStore`/`AgentRegistry`/`JobRegistry` 这类可替换 seam。
+【判断】进程仍是运行时边界，但 live 状态已收敛到 harness；`Session`/`ProjectionRegistry`/`JobRegistry` 都是可替换 seam，重启恢复靠 durable 日志。
 
 ### 2.2 一个 turn 如何运行
 
-【实现事实】`send_message` 先做 session/turn 幂等检查，写 `turn_start`，创建 `TurnRuntime`，然后用后台线程运行 agent；HTTP 返回 SSE，SSE 只是 attach 到 runtime。
+【实现事实】`POST /api/harness/sessions/{id}/messages` 校验后调用 `ProductionHarness.submit` → `AgentLoop.followup`；turn 生命周期由 AgentLoop 写成 session 级 durable 事件，浏览器经 mux 读 projection，不再有 SSE attach。
 
-**Evidence** `src/bookfriend/server.py:2320-2396`
-
-```python
-with _send_lock:
-    runtime = _get_turn(turn_id)
-    ...
-    _ensure_session_turn_state(record, meta, manager, store)
-    if not _begin_session_work(session_id, record.id):
-        raise HTTPException(status_code=409, detail="这个会话正在处理中")
-    try:
-        start_record = store.append_turn_start(...)
-        ...
-    runtime = TurnRuntime(turn_id, session_id, text)
-    _remember_turn(runtime)
-    _set_active_turn(session_id, turn_id)
-    _start_turn_snapshotter(store, runtime)
-```
-
-【实现事实】`TurnRuntime` 是内存 append-only 事件日志，`publish` 写事件、终止事件关闭 runtime、`snapshot` 折叠出可见草稿。
-
-**Evidence** `src/bookfriend/turns.py:16-60`
+**Evidence** `src/bookfriend/app/routes.py:14-29`
 
 ```python
-class TurnRuntime:
-    TERMINAL = frozenset({"done", "cancelled", "error"})
-    ...
-    def publish(self, kind: str, data: Any) -> int:
-        with self._condition:
-            if self._closed:
-                return self._events[-1].seq if self._events else 0
-            seq = len(self._events) + 1
-            self._events.append(TurnEvent(seq, kind, data))
-            if kind in self.TERMINAL:
-                self._closed = True
-                self.status = kind
-                self.done_event.set()
+    @router.post("/api/harness/sessions/{session_id}/messages")
+    def submit_message(session_id: str, body: dict) -> JSONResponse:
+        text = str(body.get("text") or "").strip()
+        if not text:
+            raise HTTPException(status_code=400, detail="text must not be empty")
+        try:
+            harness.submit(session_id, text)
+        except SessionBusy as error:
+            raise HTTPException(status_code=409, detail=str(error)) from None
 ```
 
-【判断】这和 DSH 的 per-session event log 很像，但作用域是**一个 turn**，不是整个 session；事件也没有写入持久层，只有快照每 750ms 落盘。
+【判断】turn 状态是 session append-only log 的一部分；重启恢复不依赖草稿快照，reader 只读 projection。
 
 ### 2.3 会话持久化
 
-【实现事实】SessionStore 的写入单位是 turn：最终 `type:"turn"` 记录包含 question/answer/trace/tool_trace/citations/process；`turn_start` 和 `turn_snapshot` 只是恢复锚点。
+【实现事实】会话日志是 append-only JSONL；每个 turn/step/assistant/tool 事件都持久化并在 checkpoint 前 flush；旧 `SessionStore` 与 750ms `turn_snapshot` 已删除（V1-10b）。
 
-**Evidence** `src/bookfriend/session.py:47-77`
-
-```python
-record = {
-    "ts": ...,
-    "type": "turn",
-    "turn_id": result.turn_id,
-    "question": result.question,
-    "answer": result.answer,
-    "status": result.status,
-    ...
-    "tool_trace": result.tool_trace,
-    "citations": result.citations,
-    ...
-    "trace": result.trace,
-}
-...
-self._append_record(record)
-```
-
-【实现事实】`turn_snapshot` 只保存可见草稿、process、cursor、elapsed，不保存 step/assistant/tool call 事件。
-
-**Evidence** `src/bookfriend/session.py:103-135`
+**Evidence** `src/bookfriend/harness/session/session.py:37-60`
 
 ```python
-def append_turn_snapshot(
-    self,
-    turn_id: str,
-    *,
-    status: str,
-    status_text: str,
-    text: str,
-    reasoning: str,
-    process: list[dict[str, Any]],
-    last_event_seq: int,
-    elapsed_ms: int,
-) -> dict[str, Any]:
+class Session:
+    """An event-sourced session.
+
+    ``append`` validates the complete batch, writes it through the optional
+    sink, and only then commits it to memory. This local JSONL implementation
+    chooses a transactional append instead of DSH's asynchronous best-effort
+    observer; durability still belongs to ``flush``.
+    """
+
+    def __init__(
+        self,
+        header: SessionHeader,
+        events: Iterable[SessionEvent] = (),
+        *,
+        inherited_event_count: int = 0,
 ```
 
-【判断】当前日志足以“刷新后渲染草稿”，但不足以“回放每个 step、fork 会话、恢复 tool call 配对、做投影缓存”。这是和 DSH 最大的结构性差距之一。
+【判断】崩溃恢复由 `open_turn_closers` 补齐未闭合 tail；reader 从投影派生，不再依赖草稿快照。
 
 ## 3. Agent 与工具
 
@@ -171,7 +127,7 @@ def run_question(
 
 【实现事实】V1-10a 把 `BookTools.execute` 的 if/else 链迁到 domain pack 的 `ToolDefinition` registry（定义在 `src/bookfriend/domains/novel/pack.py`）；`execute` 只做 registry 查找、构造 `ToolRunContext` 并还原旧错误文本契约，不再按工具名分支；`BOOK_TOOL_SCHEMAS` 由 pack 规格派生。
 
-**Evidence** `src/bookfriend/tools.py:110-126`
+**Evidence** `src/bookfriend/tools.py:87-104`
 
 ```python
     def execute(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
@@ -194,118 +150,113 @@ def run_question(
 
 ### 3.3 LLM 客户端
 
-【实现事实】`ResponsesClient` 直接实现协议；`ResilientClient`/`FallbackClient` 在同一个文件里做 retry、circuit breaker、协议回退。
+【实现事实】聊天与知识任务都走 `LlmRuntime`；旧调用方通过 `harness/llm/compat.py` 的 `ChatClient` 门面调用，底层仍是 runtime 的 Responses/Chat adapter；`novel_harness/llm.py` 已删除。
 
-**Evidence** `src/novel_harness/llm.py:383-434`
+**Evidence** `src/bookfriend/harness/llm/compat.py:380-403`
 
 ```python
-class ResponsesClient:
-    """Stateless OpenAI Responses client with reasoning and tool streaming."""
-    protocol = "responses"
+class ChatClient(_Client):
+    """Legacy-shaped client used by non-agent knowledge tasks."""
 
-    def chat(
-        self,
-        messages: list[dict[str, Any]],
-        *,
-        tools: list[dict[str, Any]] | None = None,
-        ...
-    ) -> LLMResponse:
+    protocol = "chat_completions"
+
+
+def make_client(
+    provider: _Provider,
+    model: _Model,
+    protocol: str | None = None,
+    *,
+    fallback: bool | None = None,
+) -> ChatClient:
+    del protocol, fallback
+    return ChatClient(provider, model)
+```
 ```
 
-【判断】没有 `LlmAdapter` 接口、没有 prepared call、没有 adapter 注册表；未来多 provider/多模型选择、usage 归一化、错误 taxonomy 都要继续加 if。
+【判断】compat 只保留旧方法形状；协议选择、retry/fallback、usage 归一化都在 harness runtime。
 
 ## 4. API 与前端状态
 
 ### 4.1 API 是手工组装读模型
 
-【实现事实】`GET /api/sessions/{id}` 直接从 `SessionMeta` + `SessionStore.turns()` 拼出 messages/turns/active_turn/pending_ask；没有 projection registry。
+【实现事实】会话读取面是 harness projection API：`HarnessSessionService` 拥有 session、fold cache 与 listener；旧 `GET /api/sessions/{id}` 手工组装已删除。
 
-**Evidence** `src/bookfriend/server.py:1874-1909`
+**Evidence** `src/bookfriend/harness/api/controller.py:27-45`
 
 ```python
-@app.get("/api/sessions/{session_id}")
-def get_session(session_id: str) -> dict[str, Any]:
-    ...
-    return {
-        "session": meta.to_dict(),
-        "book": record.to_dict(),
-        "messages": store.messages(...),
-        "turns": [ {...} for turn in turns ],
-        "active_turn": _active_turn_payload(record, meta, store),
-        "pending_ask": meta.pending_ask,
-    }
+class HarnessSessionService:
+    """Read model owner. One instance owns one process's sessions."""
+
+    def __init__(
+        self,
+        registry: ProjectionRegistry | None = None,
+        authorizer: Authorizer | None = None,
+    ) -> None:
+        self.registry = registry or default_registry()
+        self.authorizer = authorizer
+        self._sessions: dict[str, Session] = {}
+        self._generation = 0
 ```
 
-【判断】读模型和存储直接耦合；每加一个 UI 状态就要改 server payload 和前端类型。
+【判断】读模型由 projection registry 派生，API 不再手工拼 payload；新增 UI 状态走 projection key，不改 server 路由形状。
 
-### 4.2 前端复制 transcript
+### 4.2 前端只读 projection
 
-【实现事实】`BookPage` 把 `sessionQuery.data.turns` 转成 `messages` 存进本地 state；active turn 再 push 一条 user/assistant 消息；onSettled 再手动 append。
+【实现事实】`HarnessBookPage` 不再把 transcript 复制进本地 messages；消息由 `useSessionRuntime` 的 projection store 提供，提交走 `runtime.submit`，引用/停止/ask 都从同一状态派生。
 
-**Evidence** `web-next/src/features/chat/BookPage.tsx:243-306`
+**Evidence** `web-next/src/features/harness/HarnessBookPage.tsx:36-50`
 
 ```tsx
-useEffect(() => {
-  if (!sessionQuery.data) return;
-  const turns = sessionQuery.data.turns ?? [];
-  const active = sessionQuery.data.active_turn;
-  const base = turnsToMessages(turns);
-  if (active) {
-    base.push({ id: `u-active-${active.turn_id}`, role: "user", content: active.question });
-    ...
-  }
-  setMessages(base);
-  ...
-  if (active && active.status === "running") {
-    void attachTurnRef.current(sessionId, active.turn_id, active.question, {...});
-  }
-}, [sessionQuery.data, sessionId]);
+export function HarnessBookPage() {
+  const { bookId = "", sessionId } = useParams();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const creatingRef = useRef(false);
+  const [errorBanner, setErrorBanner] = useState("");
 ```
 
-【判断】服务端 session 和前端 `messages` 是两套状态；刷新、active attach、settle、重试之间靠 effect/ref 补。用户看到的行为问题不是单点 bug，而是状态所有权混乱的症状。
+【判断】服务端事件日志是唯一 transcript；没有 effect 同步本地 messages，刷新/重连由 projection runtime 处理。
 
-### 4.3 useTurnStream 是 turn-scoped 状态机
+### 4.3 projection runtime 是状态机
 
-【实现事实】`useTurnStream` 用 `useReducer` + 多个 ref 管理流式状态；`start` 里包含重连、TURN_NOT_FOUND 回退、terminal snapshot 和 clear。
+【实现事实】`useSessionRuntime` 用 `useSyncExternalStore` 订阅 `SessionRuntime.store`；`connect/dispose` 管理 mux 生命周期，`submit/cancelTurn` 是唯一写入口。
 
-**Evidence** `web-next/src/features/chat/useTurnStream.ts:61-102`
+**Evidence** `web-next/src/harness/useSessionRuntime.ts:12-30`
 
 ```ts
-function reducer(state: State, action: Action): State {
-  switch (action.type) {
-    case "start":
-      return { ...initial, streaming: true, question: action.question, turnId: action.turnId, status: "在翻书" };
-    ...
-    case "delta":
-      return { ...state, text: state.text + action.text };
-    ...
-  }
-}
+export function useSessionRuntime(sessionId: string): SessionRuntimeHandle {
+  const runtime = useMemo(() => new SessionRuntime(sessionId), [sessionId]);
+  const subscribe = useCallback(
+    (listener: () => void) => runtime.store.subscribe(listener),
+    [runtime],
+  );
+  const getSnapshot = useCallback(() => runtime.store.getState(), [runtime]);
+  const state = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 ```
 
-【判断】这个 hook 本身可以保留为“transport adapter”，但它不该同时承担 session 读模型、pending ask、citation、session list 等职责；这些应该在 projection 层。
+【判断】store 只消费 projection；不再承担 turn-scoped SSE 重连/TURN_NOT_FOUND 回退等旧逻辑。
 
 ## 5. 后台任务与鉴权
 
-### 5.1 知识库 job 是临时实现
+### 5.1 后台 job 已统一
 
-【实现事实】`_jobs` 是 dict，`_submit_job` 用后台线程和轮询；它不是通用的 job registry，也没有 owner、输出 ring、完成通知或取消协议。
+【实现事实】通用后台任务走 `JobRegistry`（状态机/owner fence/output ring/完成通知/取消）；知识库构建仍使用 server 侧 knowledge job 轮询端点。
 
-**Evidence** `src/bookfriend/server.py:624-666`
+**Evidence** `src/bookfriend/harness/jobs/registry.py:110-125`
 
 ```python
-_jobs: dict[str, dict[str, Any]] = {}
-...
-def _submit_job(book_id, kind, busy_detail, work):
-    ...
-    job = {
-        "job_id": job_id,
-        "book_id": book_id,
-        "kind": kind,
-        "status": "running",
-        ...
-    }
+class JobRegistry:
+    """Process-wide in-memory registry serving one composition."""
+
+    def __init__(
+        self,
+        *,
+        agents: Callable[[str], Any | None] | None = None,
+        retain_bytes: int = DEFAULT_RETAIN_BYTES,
+        settled_retain_bytes: int = DEFAULT_SETTLED_RETAIN_BYTES,
 ```
+
+【判断】job 状态与输出已有 durable 投影；旧 `_jobs` dict + thread 只余 knowledge job 轮询路径。
 
 ### 5.2 鉴权不是用户体系
 
@@ -336,7 +287,7 @@ class InternalAuthMiddleware:
 - `_active_turn_payload` 的 active attach 语义
 - 引用抽取/校验、observed spans、stale corpus 判定
 - 章节检索、read_chapter、book map、knowledge、reader profile
-- SSE `Last-Event-ID` 断线续流
+- mux generation/seq repair 断线恢复（替代 SSE `Last-Event-ID`）
 - Playwright/Vitest/pytest 的验收资产
 
 ## 7. 结构性问题清单（不是 bug 列表）
@@ -346,11 +297,11 @@ class InternalAuthMiddleware:
 | CUR-P1 | 四个状态源 | meta JSON + JSONL + TurnRuntime + React state | 刷新/重试/多标签行为靠补丁 |
 | CUR-P2 | turn 级日志 | 没有 step/assistant/tool 事件 | 不能真正 replay/fork/投影 |
 | CUR-P3 | 单体 Agent | `run_question` 承担所有策略 | 新能力只能加分支 |
-| CUR-P4 | 生产工具管线未接线 | 有 domain pack registry（V1-10a），但生产 turn 仍直连 `BookTools` | timeout/并行/审批只在 harness 侧，尚未进入生产 |
-| CUR-P5 | LLM 具体类 | 没有 adapter seam | provider/模型选择难扩展 |
-| CUR-P6 | 读模型手拼 | 没有 projection | API 与 UI 强耦合 |
-| CUR-P7 | 进程内状态 | 没有 store/registry 接口 | 不能多进程/SaaS |
-| CUR-P8 | job 临时实现 | 没有 JobRegistry | 后台任务不可观察/不可恢复 |
+| CUR-P4 | 已解决（V1-10b） | 生产 turn 经 domain pack registry 派发，旧 if/else 已删 | timeout/并行/审批由 harness 工具管线承担 |
+| CUR-P5 | 已解决（V1-10b） | LLM 唯一路径 `LlmRuntime` + compat 门面 | provider/模型路由由 route plan 承担 |
+| CUR-P6 | 已解决（V1-10b） | projection registry + harness API | API/UI 只读投影 |
+| CUR-P7 | 部分解决 | Session/Projection/Job seam 已存在；多进程 lease 仍后置 | 单进程部署仍由 git revert + 日志恢复兜底 |
+| CUR-P8 | 已解决（V1-09/10b） | `JobRegistry` + `jobCatalog` 投影 | 后台任务可观察/可取消/可恢复 |
 
 ## 8. 本页读过的文件
 
@@ -361,6 +312,6 @@ class InternalAuthMiddleware:
 - `src/bookfriend/agent.py`（`run_question`、`_run_research`、工具/质量分支）
 - `src/bookfriend/tools.py`
 - `src/bookfriend/internal_auth.py`
-- `src/novel_harness/llm.py`
-- `web-next/src/features/chat/BookPage.tsx`
-- `web-next/src/features/chat/useTurnStream.ts`
+- `src/novel_harness/llm.py`（已删除）
+- `web-next/src/features/chat/BookPage.tsx`（已删除）
+- `web-next/src/features/chat/useTurnStream.ts`（已删除）

@@ -5,7 +5,7 @@ from typing import Any
 
 from bookfriend.usage import Usage
 from bookfriend.verify import AnswerVerifier
-from novel_harness.llm import LLMResponse, ToolCall
+from bookfriend.harness.llm.compat import LLMResponse, ToolCall
 
 
 class ScriptedClient:

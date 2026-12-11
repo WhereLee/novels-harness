@@ -9,7 +9,7 @@ from bookfriend.agent import BookFriendAgent, _wants_first_appearance
 from bookfriend.usage import Usage
 from novel_harness.book import Book
 from novel_harness.config import ModelSpec, ProviderConfig
-from novel_harness.llm import LLMResponse, ToolCall
+from bookfriend.harness.llm.compat import LLMResponse, ToolCall
 
 
 class FakeBook:

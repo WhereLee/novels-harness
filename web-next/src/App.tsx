@@ -6,9 +6,9 @@ const LibraryPage = lazy(() =>
     default: module.LibraryPage,
   })),
 );
-const BookPage = lazy(() =>
-  import("./features/chat/BookPage").then((module) => ({
-    default: module.BookPage,
+const HarnessBookPage = lazy(() =>
+  import("./features/harness/HarnessBookPage").then((module) => ({
+    default: module.HarnessBookPage,
   })),
 );
 const HarnessChatPage = lazy(() =>
@@ -44,10 +44,10 @@ export function App() {
     <Suspense fallback={<LoadingPage />}>
       <Routes>
         <Route path="/" element={<LibraryPage />} />
-        <Route path="/books/:bookId" element={<BookPage />} />
+        <Route path="/books/:bookId" element={<HarnessBookPage />} />
         <Route
           path="/books/:bookId/sessions/:sessionId"
-          element={<BookPage />}
+          element={<HarnessBookPage />}
         />
         <Route path="/harness/:sessionId" element={<HarnessChatPage />} />
         <Route path="*" element={<NotFound />} />

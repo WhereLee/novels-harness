@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from novel_harness.llm import ChatClient
+from .harness.llm.compat import ChatClient
 
 from .tools import BOOK_TOOL_SCHEMAS, BookTools, parse_tool_arguments
 from .usage import Usage

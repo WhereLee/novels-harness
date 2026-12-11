@@ -21,7 +21,7 @@ from ..errors import (
     TRANSPORT,
     LlmError,
 )
-from ..sse import SseEvent, parse_sse
+from ..sse import SseEvent, parse_event_stream
 from ..transport import (
     HttpRequest,
     HttpResponse,
@@ -226,6 +226,8 @@ class OpenAIResponsesAdapter(LlmAdapter):
             payload["temperature"] = options.temperature
         if options.reasoning_effort is not None:
             payload["reasoning"] = {"effort": options.reasoning_effort}
+        if options.extra_body:
+            payload.update(dict(options.extra_body))
         return payload
 
     def _generate(self, options: GenerateOptions) -> Iterator[StreamChunk]:
@@ -251,7 +253,7 @@ class OpenAIResponsesAdapter(LlmAdapter):
                     response.headers,
                     read_body(response),
                 )
-            events = parse_sse(response.iter_bytes(), on_activity=watchdog.pulse)
+            events = parse_event_stream(response.iter_bytes(), on_activity=watchdog.pulse)
             yield from self._translate(events, options, cancel)
         except LlmError as error:
             if watchdog.timed_out:

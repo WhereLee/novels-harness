@@ -11,7 +11,7 @@ from typing import Any, Callable
 
 from novel_harness.book import Book
 from novel_harness.config import ModelSpec, ProviderConfig
-from novel_harness.llm import make_client
+from .harness.llm.compat import make_client
 
 from .book_map import BookMap
 from .claims import ClaimChecker

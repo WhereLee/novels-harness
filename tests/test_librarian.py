@@ -4,13 +4,11 @@ import json
 from pathlib import Path
 from typing import Any
 
-from bookfriend.agent import QuestionResult
 from bookfriend.journal import JournalEntry, JournalStore
 from bookfriend.librarian import LibrarianRunner
 from bookfriend.library import BookRecord
-from bookfriend.session import SessionStore
 from novel_harness.book import Book
-from novel_harness.llm import LLMResponse
+from bookfriend.harness.llm.compat import LLMResponse
 
 
 def make_record(tmp_path: Path) -> BookRecord:
@@ -208,14 +206,19 @@ def test_build_sources_marks_entries_starved_by_budget(tmp_path: Path) -> None:
 def test_librarian_reads_truncated_answer_from_session(tmp_path: Path) -> None:
     record = make_record(tmp_path)
     full_answer = "结论在最后。" + "铺垫。" * 600 + "这是完整回答的结尾。"
-    SessionStore(record.sessions_dir / "session-1.jsonl").append(
-        QuestionResult(
-            question="一灯用什么功夫？",
-            answer=full_answer,
-            status="ok",
-            elapsed_ms=1,
-            usage={},
+    record.sessions_dir.mkdir(parents=True, exist_ok=True)
+    (record.sessions_dir / "session-1.jsonl").write_text(
+        json.dumps(
+            {
+                "type": "turn",
+                "question": "一灯用什么功夫？",
+                "answer": full_answer,
+                "status": "ok",
+            },
+            ensure_ascii=False,
         )
+        + "\n",
+        encoding="utf-8",
     )
     store = JournalStore(record.knowledge_root / "journal.jsonl")
     store.append(

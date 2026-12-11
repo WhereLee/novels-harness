@@ -7,7 +7,7 @@ from typing import Any
 from bookfriend.agent import BookFriendAgent
 from novel_harness.book import Book
 from novel_harness.config import ModelSpec, ProviderConfig
-from novel_harness.llm import LLMResponse, ToolCall
+from bookfriend.harness.llm.compat import LLMResponse, ToolCall
 
 
 def make_temp_book(tmp_path: Path) -> Book:

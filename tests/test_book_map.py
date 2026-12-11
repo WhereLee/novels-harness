@@ -7,7 +7,7 @@ from typing import Any
 from bookfriend.book_map import BookMap, build_book_map, write_book_map
 from bookfriend.usage import Usage
 from novel_harness.book import Book
-from novel_harness.llm import LLMResponse
+from bookfriend.harness.llm.compat import LLMResponse
 
 
 def make_book(tmp_path: Path) -> Book:

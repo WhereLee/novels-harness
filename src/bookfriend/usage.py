@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from novel_harness.llm import LLMResponse
+from .harness.llm.compat import LLMResponse
 
 
 @dataclass

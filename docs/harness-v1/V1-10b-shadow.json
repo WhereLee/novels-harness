@@ -1,0 +1,97 @@
+{
+  "generatedAt": "2026-12-11T20:13:04.529868+00:00",
+  "status": "passed",
+  "questionSha256": "508e38241eb510e7",
+  "old": {
+    "provider": "mimo",
+    "model": "mimo-v2.6-flash",
+    "status": "ok",
+    "answer": {
+      "chars": 352,
+      "sha256": "a7fd73b1af8d03fe",
+      "head": "张家口的一家大酒店里，郭靖初到中土、正啃着牛肉面饼，看见店伙在呵斥一个抢馒头的“小乞儿”，于是替她付帐、请她上桌吃饭——"
+    },
+    "citations": 12,
+    "usage": {
+      "prompt_tokens": 4641,
+      "completion_tokens": 434,
+      "reasoning_tokens": 0,
+      "cached_tokens": 12096,
+      "cache_miss_tokens": 0,
+      "llm_calls": 3,
+      "tool_calls": 3,
+      "web_calls": 0
+    },
+    "tools": [
+      "search_text",
+      "search_text",
+      "read_chapter"
+    ]
+  },
+  "new": {
+    "provider": "mimo",
+    "model": "mimo-v2.6-flash",
+    "status": "ok",
+    "answer": {
+      "chars": 272,
+      "sha256": "8ff1b9780f1619b3",
+      "head": "郭靖第一次见到黄蓉，是在**张家口的一家大酒店**里——当时黄蓉还是个满脸煤黑、抢馒头的\"小乞儿\"，郭靖并不知道她是姑娘"
+    },
+    "citations": 12,
+    "usage": {
+      "inputTokens": 10973,
+      "outputTokens": 1306,
+      "totalTokens": 61687,
+      "cacheReadTokens": 49408,
+      "reasoningTokens": 0
+    },
+    "tools": [
+      "search_text",
+      "search_text",
+      "search_text",
+      "list_chapters",
+      "search_text",
+      "search_text",
+      "search_text",
+      "search_text",
+      "read_chapter"
+    ],
+    "sessionId": "99f03e158db6",
+    "messageCount": 17
+  },
+  "comparison": {
+    "statusMatch": true,
+    "citationPresenceMatch": true,
+    "citationCounts": [
+      12,
+      12
+    ],
+    "usageRecorded": true,
+    "oldUsage": {
+      "prompt_tokens": 4641,
+      "completion_tokens": 434,
+      "reasoning_tokens": 0,
+      "cached_tokens": 12096,
+      "cache_miss_tokens": 0,
+      "llm_calls": 3,
+      "tool_calls": 3,
+      "web_calls": 0
+    },
+    "newUsage": {
+      "inputTokens": 10973,
+      "outputTokens": 1306,
+      "totalTokens": 61687,
+      "cacheReadTokens": 49408,
+      "reasoningTokens": 0
+    },
+    "toolOverlap": [
+      "read_chapter",
+      "search_text"
+    ],
+    "oldOnlyTools": [],
+    "newOnlyTools": [
+      "list_chapters"
+    ]
+  },
+  "openItems": []
+}

@@ -4,7 +4,7 @@
   "dsh_path": "C:\\Users\\lrs\\Desktop\\btxt\\dsh-src",
   "dsh_commit": "da0d9842537f4ce472691d53ad9467eaa5a0b0a8",
   "current_v1": "V1-10b",
-  "step": "S0",
+  "step": "S8",
   "status": "in_progress",
   "scope_rulings": [
     {
@@ -39,8 +39,8 @@
     }
   ],
   "workflow": "S0 范围裁决 -> S1 取证 -> S2 设计 -> S3 确认 -> S4 实现 -> S5 回归 -> S6 自审 -> S7 独立审查 -> S8 修复复审 -> S9 接线 -> S10 文档同步 -> S11 提交 -> S12 下一阶段；Gate G0-G6 见 docs/开发404.md §5",
-  "last_commit": "96cdf9f",
-  "updated_at": "2026-12-11",
+  "last_commit": "9b3aaa6",
+  "updated_at": "2026-12-12",
   "user_authorization": {
     "date": "2026-12-11",
     "scope": "V1-04..V1-11 连续执行；每 V1 完成并经独立审查收敛后不停下等待，直接进入下一 V1；S3/S12 的逐阶段等待确认由本次授权覆盖。例外：Gate NO-GO、连续两轮阻塞项、需要改变已裁决范围时必须停下报告。",
@@ -112,9 +112,9 @@
       "note": "domain pack seam（tools+prompts+policies registry）+ 11 novel 工具迁移（BookTools if/else 删除，registry 派发 + 旧错误契约）+ smoke 非小说 domain；956 passed / 4 skipped，ruff clean，证据 1351 条 0 漂移，demo 18 checks；三轮回审查 zero_blocking；commit 96cdf9f"
     },
     "V1-10b": {
-      "module": "not_started",
-      "wired": "none",
-      "note": "S0 拆分裁决已记录（scope_rulings V1-10，404 §2.11）；待 S1 取证"
+      "module": "in_progress",
+      "wired": "partial",
+      "note": "S4 完成；S5 926 passed/4 skipped；Round 5 复审 1 blocking（ask/failed 状态 parity）+4 residual 已修（D-74/D-75），parity 98/98、shadow passed、browser-ws 32 帧/12 引用；Round 6 按 V1-10b-verification-contract.md 待审"
     },
     "V1-11": {
       "module": "not_started",
@@ -131,6 +131,86 @@
       "note": "三轮回审查 zero_blocking（round1 blocking_open F1-F7 → round2 修复+新钉 → round3 收口仅 nit）；925 passed/4 skipped；前端 73 tests；demo 16 checks；浏览器 9 checks；commit be4907e"
     }
   },
+  "todos": [
+    {
+      "id": "V1-10b-T1",
+      "desc": "修复 server.py 删除收尾：journal 事件派生恢复、_WEB_DIST/legacy 静态挂载恢复、ruff 归零、可导入可启动",
+      "status": "done",
+      "step": "S4"
+    },
+    {
+      "id": "V1-10b-T2",
+      "desc": "回填 STATE 到 S4；新增 V1-10b-evidence.json；把 D-51~D-60 迁入 DECISIONS.md",
+      "status": "done",
+      "step": "S4"
+    },
+    {
+      "id": "V1-10b-T3",
+      "desc": "全量 98 份旧会话 parity（3 active + 95 归档），输出 V1-10b-parity.json 98/98 通过",
+      "status": "done",
+      "step": "S4"
+    },
+    {
+      "id": "V1-10b-T4",
+      "desc": "影子写裁决 A：读旧写新 + 新日志→旧 JSONL 导出回滚工具（scripts/v1_10b_export_legacy.py + 测试）",
+      "status": "done",
+      "step": "S4"
+    },
+    {
+      "id": "V1-10b-T5",
+      "desc": "agent.py 裁决 A 已定：登记 D-57，knowledge eval/prior selection 保留到 V1-11",
+      "status": "done",
+      "step": "S4"
+    },
+    {
+      "id": "V1-10b-T6",
+      "desc": "删除 turns.py / session.py / sessions.py，grep 删除审计为 0（SessionMeta 前端类型已改名 SessionSummary）",
+      "status": "done",
+      "step": "S4"
+    },
+    {
+      "id": "V1-10b-T7",
+      "desc": "新增 6 个测试文件：legacy/citations/runtime/events/compat/web_search",
+      "status": "done",
+      "step": "S4"
+    },
+    {
+      "id": "V1-10b-T8",
+      "desc": "脚本：parity/export/shadow/browser 全部完成；shadow passed（statusMatch/citationCounts 12/12/usage 双方有记录/toolOverlap），browser-ws passed（35 帧，journal ok，11 引用，answeredCount=1）",
+      "status": "done",
+      "step": "S4"
+    },
+    {
+      "id": "V1-10b-T9",
+      "desc": "S5 回归：926 passed/4 skipped、ruff clean、evidence 1365/0、C12 seed 写入 7b、断言审计无空断言、前端 69 tests+lint+build",
+      "status": "done",
+      "step": "S5"
+    },
+    {
+      "id": "V1-10b-T10",
+      "desc": "S6 自审 + S7/S8 独立审查：round 1-5 阻塞已修（Round 5：ask/failed 状态 parity、refused sessionList、observed_spans 导出、删除/读取竞态、Corrupt→409）；Round 6 按 V1-10b-verification-contract.md 跑 Round A/B/C，zero_blocking 后落 gate/ledger",
+      "status": "in_progress",
+      "step": "S6-S8"
+    },
+    {
+      "id": "V1-10b-T11",
+      "desc": "S9 浏览器 cutover + 后端 Journal/usage/trace 证据；S10 文档同步；S11 commit+push",
+      "status": "pending",
+      "step": "S9-S11"
+    },
+    {
+      "id": "V1-11-T1",
+      "desc": "V1-11 全量 conformance/E2E/性能：17 E2E、崩溃重启、多标签、首帧/首 token/长会话",
+      "status": "pending",
+      "step": "V1-11"
+    }
+  ],
+  "goal_definition": {
+    "objective": "按 docs/开发404.md（2026-12-12 修订）完成 V1-10b 纠正与 V1-11：先修复 S4 偏离（STATE/证据/DECISIONS 同步、全量 98 会话 parity、server.py 收尾与 journal 恢复），两处方向裁决默认按推荐 A 方案执行（读旧写新+新→旧导出回滚；agent.py 登记 D-57 保留 knowledge 路径至 V1-11），每阶段严格执行 S0->S12、G0-G6、独立审查 zero_blocking、浏览器+后端 trace；V1-11 完成全量 conformance/E2E/性能，最终 harness 为唯一生产事实源、DELETE-LIST 全部关闭。",
+    "max_turns": 40,
+    "started_at": "2026-12-12",
+    "replaces": "2026-12-11 V1-04~V1-11 目标"
+  },
   "artifacts": {
     "decisions": "docs/harness-v1/DECISIONS.md",
     "delete_list": "docs/harness-v1/DELETE-LIST.md",
@@ -142,9 +222,29 @@
     "review_ledger": "docs/harness-v1/V1-09b-review-ledger.json",
     "evidence": "docs/harness-v1/V1-09b-evidence.json",
     "design_v1_09b": "docs/harness-v1/V1-09b-job-control-plane.md",
-    "evidence_v1_09b": "docs/harness-v1/V1-09b-evidence.json"
+    "evidence_v1_09b": "docs/harness-v1/V1-09b-evidence.json",
+    "design_v1_10b": "docs/harness-v1/V1-10b-migration-cutover.md",
+    "verification_contract_v1_10b": "docs/harness-v1/V1-10b-verification-contract.md",
+    "parity_v1_10b": "docs/harness-v1/V1-10b-parity.json",
+    "browser_v1_10b": "docs/harness-v1/V1-10b-browser.json",
+    "shadow_v1_10b": "docs/harness-v1/V1-10b-shadow.json",
+    "trace_v1_10b": "docs/harness-v1/V1-10b-trace.jsonl"
   },
   "blockers": [],
+  "rulings": [
+    {
+      "id": "V1-10b-R1",
+      "topic": "影子写",
+      "decision": "A：读旧写新 + 新日志→旧 JSONL 导出回滚；不恢复双写",
+      "date": "2026-12-12"
+    },
+    {
+      "id": "V1-10b-R2",
+      "topic": "agent.py",
+      "decision": "A：登记 D-57，knowledge eval/prior selection 保留到 V1-11",
+      "date": "2026-12-12"
+    }
+  ],
   "prerequisites": [
     {
       "id": "D1",

@@ -220,10 +220,12 @@ class JsonlSessionPersistence(SessionPersistence):
                 "inherited_event_count must be between 0 and the seed length"
             )
         lease = self._leases.acquire(header.id)
+        tmp = path.with_name(f"{path.name}.tmp")
         try:
-            self._write_header(path, header, inherited)
+            self._write_header(tmp, header, inherited)
             if seed:
-                _JsonlSink(path).append(seed)
+                _JsonlSink(tmp).append(seed)
+            os.replace(tmp, path)
             session = Session(
                 header,
                 seed,
@@ -233,6 +235,7 @@ class JsonlSessionPersistence(SessionPersistence):
             return JsonlSessionHandle(session, "write", lease=lease)
         except Exception:
             lease.release()
+            tmp.unlink(missing_ok=True)
             path.unlink(missing_ok=True)
             raise
 
@@ -310,7 +313,11 @@ class JsonlSessionPersistence(SessionPersistence):
             try:
                 stat = self.stat(path.stem)
             except CorruptSessionError:
-                raise
+                # A concurrent delete can remove the file between glob and
+                # read; a vanished file is not corruption.
+                if path.is_file():
+                    raise
+                continue
             if stat is not None:
                 out.append(stat)
         return out

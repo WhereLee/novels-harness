@@ -1,0 +1,413 @@
+import * as Dialog from "@radix-ui/react-dialog";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { getBook } from "../../api";
+import type { BookRecord, ChatMessage, Citation, SessionSummary } from "../../types";
+import {
+  activeTurn,
+  assistantDraft,
+  pendingAsk,
+  textOfMessage,
+  transcriptEntries,
+} from "../../harness/views";
+import {
+  createHarnessSession,
+  deleteHarnessSession,
+  listHarnessSessions,
+  toSessionSummary,
+  type HarnessSessionRow,
+} from "../../harness/sessionsApi";
+import { useSessionRuntime } from "../../harness/useSessionRuntime";
+import { CitationDrawer } from "../citations/CitationDrawer";
+import { SessionSidebar } from "../sessions/SessionSidebar";
+import { Composer } from "../chat/Composer";
+import { MessageRow } from "../chat/MessageRow";
+import { CloseIcon, MenuIcon, PlusIcon } from "../../ui/icons";
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : "请求失败了。";
+}
+
+function rowsToMessages(rows: HarnessSessionRow[], book: BookRecord): SessionSummary[] {
+  return rows.map((row) => toSessionSummary(book, row));
+}
+
+export function HarnessBookPage() {
+  const { bookId = "", sessionId } = useParams();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const queryClient = useQueryClient();
+  const creatingRef = useRef(false);
+  const [errorBanner, setErrorBanner] = useState("");
+
+  const bookQuery = useQuery({
+    queryKey: ["book", bookId],
+    queryFn: () => getBook(bookId),
+    enabled: Boolean(bookId),
+  });
+  const sessionsQuery = useQuery({
+    queryKey: ["harness-sessions", bookId],
+    queryFn: () => listHarnessSessions(bookId),
+    enabled: Boolean(bookId),
+  });
+
+  const create = useMutation({
+    mutationFn: () => createHarnessSession(bookId),
+    onSuccess: (row) => {
+      creatingRef.current = false;
+      void queryClient.invalidateQueries({ queryKey: ["harness-sessions", bookId] });
+      navigate(`/books/${bookId}/sessions/${row.id}`, { replace: true });
+    },
+    onError: (error) => {
+      creatingRef.current = false;
+      setErrorBanner(errorText(error));
+    },
+  });
+
+  const book = bookQuery.data?.book;
+  const rows = useMemo(() => sessionsQuery.data ?? [], [sessionsQuery.data]);
+  const sessions = book ? rowsToMessages(rows, book) : [];
+
+  const createSession = create.mutate;
+  const preferredSession = searchParams.get("session");
+  const sessionsLoading = sessionsQuery.isLoading;
+  useEffect(() => {
+    if (!book || sessionId || creatingRef.current) return;
+    if (sessionsLoading) return;
+    const target =
+      (preferredSession && rows.some((row) => row.id === preferredSession)
+        ? preferredSession
+        : rows[0]?.id) ?? "";
+    if (target) {
+      navigate(`/books/${bookId}/sessions/${target}`, { replace: true });
+      return;
+    }
+    creatingRef.current = true;
+    createSession();
+  }, [
+    book,
+    sessionId,
+    sessionsLoading,
+    preferredSession,
+    rows,
+    bookId,
+    navigate,
+    createSession,
+  ]);
+
+  if (bookQuery.isError || sessionsQuery.isError) {
+    return (
+      <main className="page">
+        <p className="library-kicker">打开失败</p>
+        <h1 className="library-title">这本书暂时打不开。</h1>
+        <p className="library-lede">{errorBanner || "回到书架再试一次。"}</p>
+        <a className="primary-button" href="/" style={{ marginTop: 24 }}>
+          回书房
+        </a>
+      </main>
+    );
+  }
+
+  if (!book || !sessionId) {
+    return (
+      <main className="page">
+        <p className="library-kicker">书房</p>
+        <h1 className="library-title">正在打开会话…</h1>
+        {errorBanner && <p className="library-lede">{errorBanner}</p>}
+      </main>
+    );
+  }
+
+  return (
+    <HarnessBookShell
+      book={book}
+      sessionId={sessionId}
+      sessions={sessions}
+      rows={rows}
+      onNew={() => create.mutate()}
+      onSelect={(session) =>
+        navigate(`/books/${bookId}/sessions/${session.id}`)
+      }
+      onDelete={async (session) => {
+        if (!window.confirm("删除这段对话？删除后不能恢复。")) return;
+        try {
+          await deleteHarnessSession(session.id);
+          void queryClient.invalidateQueries({
+            queryKey: ["harness-sessions", bookId],
+          });
+          if (session.id === sessionId) {
+            navigate(`/books/${bookId}`, { replace: true });
+          }
+        } catch (error) {
+          setErrorBanner(errorText(error));
+        }
+      }}
+      onBookStatus={(status) => setErrorBanner(status)}
+    />
+  );
+}
+
+type ShellProps = {
+  book: BookRecord;
+  sessionId: string;
+  sessions: SessionSummary[];
+  rows: HarnessSessionRow[];
+  onNew: () => void;
+  onSelect: (session: SessionSummary) => void;
+  onDelete: (session: SessionSummary) => void;
+  onBookStatus: (status: string) => void;
+};
+
+function HarnessBookShell({
+  book,
+  sessionId,
+  sessions,
+  rows,
+  onNew,
+  onSelect,
+  onDelete,
+  onBookStatus,
+}: ShellProps) {
+  const navigate = useNavigate();
+  const { state, submit, cancelTurn } = useSessionRuntime(sessionId);
+  const [draft, setDraft] = useState("");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [citations, setCitations] = useState<Citation[]>([]);
+  const [citationsOpen, setCitationsOpen] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const citationTrigger = useRef<HTMLElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const row = rows.find((item) => item.id === sessionId);
+  const messages = useMemo(() => readerMessages(state), [state]);
+  const running = activeTurn(state) !== null;
+  const draftTurn = assistantDraft(state);
+  const ask = pendingAsk(state);
+  const failed = state.status === "error" || state.pending.some((p) => p.state === "failed");
+
+  useEffect(() => {
+    const node = scrollRef.current;
+    if (node) node.scrollTop = node.scrollHeight;
+  }, [messages.length, draftTurn?.text, ask?.question]);
+
+  useEffect(() => {
+    onBookStatus(failed ? "连接或请求出错了，可以重试。" : "");
+  }, [failed, onBookStatus]);
+
+  const send = () => {
+    const text = draft.trim();
+    if (!text || running) return;
+    setDraft("");
+    void submit(text);
+  };
+
+  const stop = () => {
+    if (cancelling) return;
+    setCancelling(true);
+    void cancelTurn().finally(() => setCancelling(false));
+  };
+
+  const openCitations = (source: Citation[]) => {
+    const trigger = document.activeElement;
+    if (trigger instanceof HTMLElement) citationTrigger.current = trigger;
+    setCitations(source);
+    setCitationsOpen(true);
+  };
+
+  const sidebar = (
+    <SessionSidebar
+      book={book}
+      sessions={sessions}
+      activeId={sessionId}
+      onSelect={(session) => {
+        onSelect(session);
+        setSidebarOpen(false);
+      }}
+      onNew={() => {
+        onNew();
+        setSidebarOpen(false);
+      }}
+      onDelete={onDelete}
+      busy={running}
+    />
+  );
+
+  return (
+    <div className="book-page">
+      <header className="book-topbar">
+        <button
+          className="icon-button"
+          aria-label="回书房"
+          onClick={() => navigate("/")}
+        >
+          ←
+        </button>
+        <button
+          className="icon-button mobile-only"
+          aria-label="会话列表"
+          onClick={() => setSidebarOpen(true)}
+        >
+          <MenuIcon />
+        </button>
+        <div className="book-heading">
+          <span className="book-title">{book.title}</span>
+          <span className="book-byline">
+            {row?.title || "新对话"} · {running ? "正在回答" : "就绪"}
+          </span>
+        </div>
+        <button className="ghost-button mobile-new" onClick={onNew}>
+          <PlusIcon width={14} height={14} />
+          新对话
+        </button>
+      </header>
+
+      <div className="book-body">
+        <aside className="sidebar desktop-sidebar" aria-label="会话">
+          {sidebar}
+        </aside>
+        <Dialog.Root open={sidebarOpen} onOpenChange={setSidebarOpen}>
+          <Dialog.Portal>
+            <Dialog.Overlay className="dialog-overlay" />
+            <Dialog.Content className="dialog-content sidebar-drawer">
+              <Dialog.Title className="sr-only">会话</Dialog.Title>
+              <Dialog.Close asChild>
+                <button className="icon-button dialog-close" aria-label="关闭">
+                  <CloseIcon />
+                </button>
+              </Dialog.Close>
+              {sidebar}
+            </Dialog.Content>
+          </Dialog.Portal>
+        </Dialog.Root>
+
+        <main className="chat-pane">
+          <div className="chat-scroll" ref={scrollRef}>
+            <div className="chat-inner">
+              {messages.length === 0 && !running && !ask && (
+                <section className="empty-chat">
+                  <p className="library-kicker">开始聊</p>
+                  <h1 className="empty-chat-title">从原文里找答案。</h1>
+                  <p className="empty-chat-copy">
+                    问人物、情节、章号，或者你拿不准的一个细节。
+                  </p>
+                </section>
+              )}
+              <div className="message-list">
+                {messages.map((message, index) => (
+                  <MessageRow
+                    key={`${message.id}-${index}`}
+                    message={message}
+                    onCitations={openCitations}
+                  />
+                ))}
+                {draftTurn && (
+                  <article className="message-assistant">
+                    <div className="assistant-mark" aria-hidden="true">
+                      书
+                    </div>
+                    <div className="assistant-content">
+                      <div className="status-line" aria-live="polite">
+                        <span className="status-dot" />
+                        <span>在翻书…</span>
+                      </div>
+                      {draftTurn.text && <p>{draftTurn.text}</p>}
+                    </div>
+                  </article>
+                )}
+                {ask && (
+                  <div className="ask-card">
+                    <p className="ask-label">想先确认一下</p>
+                    <p className="ask-question">{ask.question}</p>
+                    {Array.isArray(ask.options) && ask.options.length > 0 && (
+                      <div className="ask-options">
+                        {ask.options.map((option) => (
+                          <button
+                            key={option}
+                            className="ghost-button"
+                            onClick={() => {
+                              setDraft(option);
+                              void submit(option);
+                            }}
+                          >
+                            {option}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+                {failed && (
+                  <div className="error-banner">
+                    这次没有顺利完成，可以再问一次。
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+          <Composer
+            value={draft}
+            onChange={setDraft}
+            onSend={send}
+            onStop={stop}
+            streaming={running}
+            cancelling={cancelling}
+            disabled={state.status === "ended"}
+          />
+        </main>
+      </div>
+
+      <CitationDrawer
+        bookId={book.id}
+        citations={citations}
+        open={citationsOpen}
+        onOpenChange={setCitationsOpen}
+        onRestoreFocus={() => citationTrigger.current?.focus()}
+      />
+    </div>
+  );
+}
+
+function readerMessages(state: ReturnType<typeof useSessionRuntime>["state"]): ChatMessage[] {
+  const latest = state.rows.latestTurn?.value as
+    | { status?: string; interrupted?: boolean }
+    | undefined;
+  const entries = transcriptEntries(state);
+  const lastAssistantSeq = [...entries]
+    .reverse()
+    .find((entry) => entry.type === "assistant/message")?.seq;
+  const out: ChatMessage[] = [];
+  for (const entry of entries) {
+    if (entry.type !== "user/message" && entry.type !== "assistant/message") {
+      continue;
+    }
+    const message = entry.message;
+    if (!message) continue;
+    const role = message.role === "assistant" ? "assistant" : "user";
+    const text = textOfMessage(message as never).trim();
+    if (!text) continue;
+    const citations = (message as { citations?: Citation[] }).citations ?? [];
+    const observed = (message as { observedSpans?: number }).observedSpans;
+    const turnStatus = (entry as { turnStatus?: string }).turnStatus;
+    const isLatestAssistant =
+      role === "assistant" && entry.seq === lastAssistantSeq;
+    const status =
+      role !== "assistant"
+        ? "completed"
+        : turnStatus ??
+          (isLatestAssistant && latest?.interrupted
+            ? "interrupted"
+            : isLatestAssistant && latest?.status
+              ? latest.status
+              : "completed");
+    out.push({
+      id: String(entry.seq),
+      role,
+      content: text,
+      citations,
+      observedSpans: observed ?? citations.length,
+      status,
+    });
+  }
+  return out;
+}

@@ -118,11 +118,32 @@ class InternalAuthMiddleware:
         receive: Callable[[], Awaitable[MutableMapping[str, Any]]],
         send: Callable[[MutableMapping[str, Any]], Awaitable[None]],
     ) -> None:
-        if scope.get("type") != "http" or not self.secret:
+        scope_type = scope.get("type")
+        if scope_type not in ("http", "websocket") or not self.secret:
             await self.app(scope, receive, send)
             return
         path = str(scope.get("path", ""))
         if path in self.exempt:
+            await self.app(scope, receive, send)
+            return
+        if scope_type == "websocket":
+            headers = {
+                key.decode("latin-1").lower(): value.decode("latin-1")
+                for key, value in scope.get("headers", [])
+            }
+            query = bytes(scope.get("query_string", b"")).decode("latin-1")
+            ok, _reason = verify(
+                self.secret,
+                "GET",
+                path + (f"?{query}" if query else ""),
+                headers.get(HEADER_TIMESTAMP.lower(), ""),
+                headers.get(HEADER_NONCE.lower(), ""),
+                headers.get(HEADER_SIGNATURE.lower(), ""),
+                b"",
+            )
+            if not ok:
+                await send({"type": "websocket.close", "code": 1008})
+                return
             await self.app(scope, receive, send)
             return
 

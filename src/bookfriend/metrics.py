@@ -4,7 +4,7 @@ import threading
 from collections import Counter, deque
 from dataclasses import asdict, dataclass
 
-from novel_harness.llm import circuit_snapshot, llm_counters
+from .harness.llm.compat import circuit_snapshot, llm_counters
 
 
 @dataclass(frozen=True)

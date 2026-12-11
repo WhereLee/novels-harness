@@ -6,7 +6,7 @@ from typing import Any
 from bookfriend.agent import BookFriendAgent
 from bookfriend.claims import ClaimChecker
 from bookfriend.usage import Usage
-from novel_harness.llm import LLMResponse
+from bookfriend.harness.llm.compat import LLMResponse
 
 
 class FakeBook:

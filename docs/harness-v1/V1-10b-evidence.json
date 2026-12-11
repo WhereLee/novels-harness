@@ -1,0 +1,101 @@
+[
+  {
+    "wiki_page": "17-migration-saas.md",
+    "claim": "新代码只写 harness/domain/app，不往 agent.py/server.py 加业务；影子写必须有截止日，读旧写新，不做双向同步",
+    "wiki_evidence": "docs/dsh-wiki/17-migration-saas.md:87-92",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-12"
+  },
+  {
+    "wiki_page": "17-migration-saas.md",
+    "claim": "UI 后切换、每阶段可回滚、删除是交付物",
+    "wiki_evidence": "docs/dsh-wiki/17-migration-saas.md:90-92",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-12"
+  },
+  {
+    "wiki_page": "17-migration-saas.md",
+    "claim": "旧 turn_start/turn/turn_snapshot/compaction/pending_ask 映射为新的 durable 事件",
+    "wiki_evidence": "docs/dsh-wiki/17-migration-saas.md:144-147",
+    "source_verified": true,
+    "drift": "cancelled/error/指纹过期 turn 按旧可见性隐藏于 transcript，文本保留在 legacy/turn（D-61）；compaction 只导 start/end + legacy 记录（D-67）",
+    "verifier": "implementer",
+    "date": "2026-12-12"
+  },
+  {
+    "wiki_page": "17-migration-saas.md",
+    "claim": "旧 trace 只保留为 legacy 审计事件，不进入模型历史",
+    "wiki_evidence": "docs/dsh-wiki/17-migration-saas.md:145-145",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-12"
+  },
+  {
+    "wiki_page": "17-migration-saas.md",
+    "claim": "影子模式比较 answer/citations/tool trace/usage/status，差异逐项进入 shadow-diff",
+    "wiki_evidence": "docs/dsh-wiki/17-migration-saas.md:204-208",
+    "source_verified": true,
+    "drift": "scripts/v1_10b_shadow.py 记录 answer 指纹、citations 数量、tool 列表、usage 与 status；引用存在性判等，usage/引用数量差异按 D-52 记录不判等（D-62）",
+    "verifier": "implementer",
+    "date": "2026-12-12"
+  },
+  {
+    "wiki_page": "17-migration-saas.md",
+    "claim": "旧 BookPage/useTurnStream 删除，前端不再用 effect 同步本地 messages",
+    "wiki_evidence": "docs/dsh-wiki/17-migration-saas.md:242-255",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-12"
+  },
+  {
+    "wiki_page": "17-migration-saas.md",
+    "claim": "旧 turn 丢失 tool 细节时标 legacy，不伪造，只保证 transcript/citations",
+    "wiki_evidence": "docs/dsh-wiki/17-migration-saas.md:428-428",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-12"
+  },
+  {
+    "wiki_page": "17-migration-saas.md",
+    "claim": "DSH JSONL 持久层在打开历史会话时做迁移准备，失败中止；迁移后校验 generation id/事件数/前缀",
+    "wiki_evidence": "packages/session/session-persistence-jsonl/src/index.ts:342-380",
+    "source_verified": true,
+    "drift": "JsonlSessionPersistence.create 先用 .tmp 写 header+seed 再 os.replace（D-66）；未做 DSH 的 generation 前缀校验",
+    "verifier": "implementer",
+    "date": "2026-12-12"
+  },
+  {
+    "wiki_page": "17-migration-saas.md",
+    "claim": "DSH 迁移校验器检查 expectedId、expectedEventCount 与 expectedPrefix，防止半迁移日志被接受",
+    "wiki_evidence": "packages/session/session-persistence-jsonl/src/migration-verifier.ts:110-126",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-12"
+  },
+  {
+    "wiki_page": "17-migration-saas.md",
+    "claim": "DSH 会话日志有写所有权 lease，死亡即释放；同一 session 迁移与写入只能有一个 writer",
+    "wiki_evidence": "packages/session/session-persistence-jsonl/src/lease.ts:1-19",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-12"
+  },
+  {
+    "wiki_page": "17-migration-saas.md",
+    "claim": "DSH 会话是 event-sourced append-only log，历史不可无损还原时不得伪造 surface replace",
+    "wiki_evidence": "packages/core/session/src/session.ts:24-47",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-12"
+  }
+]

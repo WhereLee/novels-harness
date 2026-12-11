@@ -449,6 +449,7 @@ class GenerateOptions:
     max_tokens: int | None = None
     stop: tuple[str, ...] | None = None
     reasoning_effort: str | None = None
+    extra_body: Mapping[str, Any] | None = None
     cancel: "CancelToken | None" = None
     session_id: str | None = None
     purpose: str | None = None
@@ -460,6 +461,10 @@ class GenerateOptions:
         if not messages:
             raise TypeError("messages must not be empty")
         object.__setattr__(self, "messages", messages)
+        if self.extra_body is not None:
+            if not isinstance(self.extra_body, Mapping):
+                raise TypeError("extra_body must be a mapping")
+            object.__setattr__(self, "extra_body", dict(self.extra_body))
         if self.system is not None:
             _require_str(self.system, "system", allow_empty=True)
         if self.tools is not None:

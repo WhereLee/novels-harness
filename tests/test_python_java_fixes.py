@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -33,10 +32,9 @@ from bookfriend.knowledge import (
 )
 from bookfriend.librarian import LibrarianRunner
 from bookfriend.library import BookRecord, Library
-from bookfriend.session import SessionStore
 from novel_harness.book import Book
 from novel_harness.config import ModelSpec, ProviderConfig
-from novel_harness.llm import LLMResponse, ResponsesClient, ToolCall
+from bookfriend.harness.llm.compat import LLMResponse, ToolCall
 
 
 # --------------------------------------------------------------------------
@@ -171,55 +169,6 @@ def _sse_events(text: str) -> list[tuple[str, dict[str, Any]]]:
             except json.JSONDecodeError:
                 continue
     return out
-
-
-# --------------------------------------------------------------------------
-# A1 Responses 协议补 temperature
-# --------------------------------------------------------------------------
-
-
-def test_responses_payload_sends_temperature(monkeypatch: Any) -> None:
-    client = ResponsesClient(_provider(), _model())
-    messages = [{"role": "user", "content": "你好"}]
-
-    payload = client._payload(
-        messages,
-        tools=None,
-        tool_choice=None,
-        max_tokens=None,
-        extra_body=None,
-        stream=False,
-        temperature=0.5,
-    )
-    assert payload["temperature"] == 0.5
-
-    monkeypatch.setenv("BOOKFRIEND_RESPONSES_TEMPERATURE", "off")
-    payload = client._payload(
-        messages,
-        tools=None,
-        tool_choice=None,
-        max_tokens=None,
-        extra_body=None,
-        stream=False,
-        temperature=0.5,
-    )
-    assert "temperature" not in payload
-
-
-def test_responses_payload_drops_chat_only_thinking_switch() -> None:
-    client = ResponsesClient(_provider(), _model())
-
-    payload = client._payload(
-        [{"role": "user", "content": "你好"}],
-        tools=None,
-        tool_choice=None,
-        max_tokens=None,
-        extra_body={"thinking": {"type": "disabled"}},
-        stream=False,
-        temperature=0.2,
-    )
-
-    assert "thinking" not in payload
 
 
 # --------------------------------------------------------------------------
@@ -434,10 +383,6 @@ def test_ask_question_survives_a_compacted_history(tmp_path: Path) -> None:
         "role": "assistant",
         "content": "你读到哪了？",
     }
-
-    store = SessionStore(tmp_path / "session.jsonl")
-    store.append(result, state={})
-    assert {"role": "assistant", "content": "你读到哪了？"} in store.messages()
 
 
 # --------------------------------------------------------------------------
@@ -817,90 +762,6 @@ def test_librarian_keeps_journal_with_matching_fingerprint(tmp_path: Path) -> No
 # --------------------------------------------------------------------------
 # D7 / D8 usage 与 request_id 上报
 # --------------------------------------------------------------------------
-
-
-def test_error_event_carries_usage_and_request_id(
-    tmp_path: Path,
-    monkeypatch: Any,
-) -> None:
-    client = _server_client(tmp_path, monkeypatch)
-    book = _upload(client)
-    session = client.post(f"/api/books/{book['id']}/sessions").json()
-
-    class ExplodingAgent:
-        last_usage = {"prompt_tokens": 123, "llm_calls": 2}
-
-        def run_question(
-            self,
-            text: str,
-            history: list[dict[str, Any]] | None = None,
-            state: dict[str, Any] | None = None,
-            **kwargs: Any,
-        ) -> QuestionResult:
-            raise RuntimeError("断流")
-
-    monkeypatch.setattr(
-        server, "_make_agent", lambda record, **kwargs: ExplodingAgent()
-    )
-
-    response = client.post(
-        f"/api/sessions/{session['id']}/messages",
-        json={"text": "张三什么时候出场？"},
-    )
-
-    events = dict(_sse_events(response.text))
-    assert "error" in events
-    assert events["error"]["usage"] == {"prompt_tokens": 123, "llm_calls": 2}
-    assert events["error"]["request_id"]
-
-
-def test_cancelled_event_carries_usage(
-    tmp_path: Path,
-    monkeypatch: Any,
-) -> None:
-    client = _server_client(tmp_path, monkeypatch)
-    book = _upload(client)
-    session = client.post(f"/api/books/{book['id']}/sessions").json()
-    session_id = session["id"]
-
-    class SlowAgent:
-        last_usage = {"prompt_tokens": 7}
-
-        def run_question(
-            self,
-            text: str,
-            history: list[dict[str, Any]] | None = None,
-            state: dict[str, Any] | None = None,
-            **kwargs: Any,
-        ) -> QuestionResult:
-            time.sleep(0.4)
-            return QuestionResult(
-                question=text,
-                answer="半截回答",
-                status="ok",
-                elapsed_ms=1,
-                usage={"prompt_tokens": 7},
-            )
-
-    monkeypatch.setattr(
-        server, "_make_agent", lambda record, **kwargs: SlowAgent()
-    )
-
-    def cancel() -> None:
-        time.sleep(0.1)
-        client.post(f"/api/sessions/{session_id}/cancel")
-
-    canceller = threading.Thread(target=cancel, daemon=True)
-    canceller.start()
-    response = client.post(
-        f"/api/sessions/{session_id}/messages",
-        json={"text": "张三什么时候出场？"},
-    )
-    canceller.join(timeout=5)
-
-    events = dict(_sse_events(response.text))
-    assert "cancelled" in events
-    assert events["cancelled"]["usage"] == {"prompt_tokens": 7}
 
 
 def test_every_response_carries_a_request_id(

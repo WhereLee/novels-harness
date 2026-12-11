@@ -26,7 +26,7 @@ from bookfriend.harness.llm.adapters.messages_replay import (
 )
 from bookfriend.harness.llm.adapters.messages_serialize import serialize_request
 from bookfriend.harness.llm.adapters.messages_translate import translate_messages
-from bookfriend.harness.llm.sse import SseEvent, parse_sse
+from bookfriend.harness.llm.sse import SseEvent, parse_event_stream
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -184,7 +184,7 @@ def test_recorded_provider_fixtures_round_trip(
     replay_blocks,
 ) -> None:
     data = (FIXTURES / fixture).read_bytes()
-    events = parse_sse([data])
+    events = parse_event_stream([data])
     chunks = list(translate_messages(events, provider=provider, model=model))
     assembler = BlockAssembler()
     for chunk in chunks[:-2]:

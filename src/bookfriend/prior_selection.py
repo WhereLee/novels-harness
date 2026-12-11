@@ -16,7 +16,7 @@ from novel_harness.config import (
     get_provider_config,
     load_env,
 )
-from novel_harness.llm import make_client
+from .harness.llm.compat import make_client
 
 from .agent import BookFriendAgent
 from .knowledge import (

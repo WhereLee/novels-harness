@@ -18,7 +18,7 @@ from novel_harness.config import (
     get_provider_config,
     load_env,
 )
-from novel_harness.llm import make_client
+from .harness.llm.compat import make_client
 
 from .journal import JournalEntry, JournalStore
 from .knowledge import (
@@ -29,8 +29,25 @@ from .knowledge import (
     write_json_atomic,
 )
 from .library import BookRecord, Library
-from .session import SessionStore
 from .usage import Usage
+
+
+def _read_legacy_turns(path: Path) -> list[dict[str, Any]]:
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    turns: list[dict[str, Any]] = []
+    for line in lines:
+        if not line.strip():
+            continue
+        try:
+            record = json.loads(line)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            continue
+        if isinstance(record, dict) and record.get("type") == "turn":
+            turns.append(record)
+    return turns
 
 MAX_BATCH_ENTRIES = 12
 MAX_SOURCE_CHARS = 24_000
@@ -355,10 +372,7 @@ class LibrarianRunner:
             if not path.is_file():
                 self._session_turns[entry.session_id] = []
                 return entry.answer_excerpt
-            try:
-                turns = SessionStore(path).turns()
-            except OSError:
-                turns = []
+            turns = _read_legacy_turns(path)
             self._session_turns[entry.session_id] = turns
         index = max(0, int(entry.turn) - 1)
         if index >= len(turns):

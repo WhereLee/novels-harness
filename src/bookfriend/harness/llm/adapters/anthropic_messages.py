@@ -18,7 +18,7 @@ from ..errors import (
     LlmError,
 )
 from ..retry import RetryPolicy
-from ..sse import parse_sse
+from ..sse import parse_event_stream
 from ..transport import (
     HttpRequest,
     HttpResponse,
@@ -173,7 +173,7 @@ class AnthropicMessagesAdapter(LlmAdapter):
                     response.headers,
                     read_body(response),
                 )
-            events = parse_sse(response.iter_bytes(), on_activity=watchdog.pulse)
+            events = parse_event_stream(response.iter_bytes(), on_activity=watchdog.pulse)
             yield from translate_messages(
                 events,
                 provider=options.provider,

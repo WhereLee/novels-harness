@@ -1,15 +1,15 @@
 import { useMemo, useState } from "react";
-import type { BookRecord, SessionMeta } from "../../types";
+import type { BookRecord, SessionSummary } from "../../types";
 import { formatRelative, groupLabel } from "../../lib/format";
 import { PlusIcon } from "../../ui/icons";
 
 type Props = {
   book: BookRecord;
-  sessions: SessionMeta[];
+  sessions: SessionSummary[];
   activeId?: string;
-  onSelect: (session: SessionMeta) => void;
+  onSelect: (session: SessionSummary) => void;
   onNew: () => void;
-  onDelete?: (session: SessionMeta) => void;
+  onDelete?: (session: SessionSummary) => void;
   busy?: boolean;
 };
 
@@ -31,6 +31,7 @@ export function SessionSidebar({
       .filter(
         (session) =>
           (session.answered_count ?? session.message_count) > 0 ||
+          (session.turn_count ?? 0) > 0 ||
           Boolean(session.active_turn_id) ||
           session.id === activeId,
       )
@@ -43,7 +44,7 @@ export function SessionSidebar({
         (a, b) =>
           new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime(),
       );
-    const byGroup = new Map<string, SessionMeta[]>();
+    const byGroup = new Map<string, SessionSummary[]>();
     for (const session of visible) {
       const label = groupLabel(session.updated_at);
       byGroup.set(label, [...(byGroup.get(label) ?? []), session]);

@@ -48,30 +48,29 @@ export interface SessionEventMap {
 deriveMessages(): Message[]
 ```
 
-**当前事实**：会话 JSONL 只有 `turn`、`turn_start`、`turn_snapshot`、`compaction`；没有 step/assistant/tool call 事件。
+**当前事实**：V1-10b 后会话日志是 harness append-only 事件日志，包含 turn/step/assistant/tool 事件；旧 turn JSONL 只在只读档案与导入时存在。
 
-**Evidence** `src/bookfriend/session.py:47-77`
+**Evidence** `src/bookfriend/harness/session/session.py:37-60`
 
 ```python
-record = {
-    "type": "turn",
-    "turn_id": result.turn_id,
-    "question": result.question,
-    "answer": result.answer,
-    "status": result.status,
-    "tool_trace": result.tool_trace,
-    "citations": result.citations,
-    "trace": result.trace,
-}
+class Session:
+    """An event-sourced session.
+
+    ``append`` validates the complete batch, writes it through the optional
+    sink, and only then commits it to memory. This local JSONL implementation
+    chooses a transactional append instead of DSH's asynchronous best-effort
+    observer; durability still belongs to ``flush``.
+    """
+
+    def __init__(
+        self,
+        header: SessionHeader,
+        events: Iterable[SessionEvent] = (),
+        *,
+        inherited_event_count: int = 0,
 ```
 
-**差距**：
-
-- 不能精确 replay 一轮中的 step/tool 序列；
-- 不能 fork 在某个 turn/step 边界；
-- 不能从事件派生 active turn 以外的 UI；
-- 崩溃最多保留 snapshot，不能恢复 tool call 配对；
-- 任何“继续/重试/引用”都只能靠 turn 级字段和前端猜。
+**差距**：已关闭（V1-01/04/06/10b）：事件日志支持 step/tool replay 与投影；剩余 fork seed/多进程 lease 见 V1-11/P1。
 
 **优先级**：P0。
 
@@ -110,26 +109,29 @@ export const inboxProjectionDefinition = {
 }
 ```
 
-**当前事实**：`TurnRuntime` 有 in-memory event list、cancel_event、done_event；没有 status/inbox/steer/inject，只有“一次请求 → 一个 turn”。
+**当前事实**：V1-04/08 后 `AgentLoop` 有 status/owner/durable inbox（next-turn/next-step、steer/inject、cancel cause）；子 Agent completion notice 作为 inbox 输入；旧 `TurnRuntime` 已删除。
 
-**Evidence** `src/bookfriend/turns.py:16-50`
+**Evidence** `src/bookfriend/harness/agent/inbox.py:1-16`
 
 ```python
-class TurnRuntime:
-    TERMINAL = frozenset({"done", "cancelled", "error"})
-    def __init__(...):
-        self.cancel_event = threading.Event()
-        self.done_event = threading.Event()
-        self._events: list[TurnEvent] = []
+"""Durable agent inbox: next-turn / next-step queues over the session log."""
+
+from __future__ import annotations
+
+import math
+import threading
+import uuid
+from dataclasses import dataclass, field
+from typing import Any, Callable, Literal, Sequence
+
+from ..session.session import Session
+from ..session.types import SessionEvent
+
+InboxTarget = Literal["next-turn", "next-step"]
+_TARGETS = ("next-turn", "next-step")
 ```
 
-**差距**：
-
-- 没有 `AgentStatus`/`whenIdle`/owner；
-- 没有 `steer`/`inject`；
-- 没有 inbox 持久化和 interrupted claim 恢复；
-- 取消只对当前 turn 生效，不能表达“停止后继续/保留队列”；
-- 无法把子 Agent completion 作为 inbox 输入送回父 Agent。
+**差距**：已关闭（V1-04/08）；剩余为异步研究 UX（V1-11）。
 
 **优先级**：P0。
 
@@ -167,9 +169,9 @@ export interface ToolDefinition extends ToolSchema {
  */
 ```
 
-**当前事实**：V1-10a 后 `BookTools.execute` 已改为 domain pack registry 派发；工具定义（参数/output schema、执行、presentation 接缝）在 `src/bookfriend/domains/novel/pack.py`；guidance 与 prompts 由 smoke pack 演示。生产 `agent.py` 仍直接持有 `BookTools`，没有走 harness 的 timeout/并行/审批管线。
+**当前事实**：V1-10a 后 `BookTools.execute` 已改为 domain pack registry 派发；工具定义（参数/output schema、执行、presentation 接缝）在 `src/bookfriend/domains/novel/pack.py`。V1-10b 后生产聊天 turn 已经 harness 工具管线；`agent.py` 仅 knowledge 任务仍直连 `BookTools`（D-57）。
 
-**Evidence** `src/bookfriend/tools.py:110-126`
+**Evidence** `src/bookfriend/tools.py:87-104`
 
 ```python
     def execute(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
@@ -209,39 +211,39 @@ export interface ProjectionDefinition<K extends string, S> {
 }
 ```
 
-**当前事实**：`GET /api/sessions/{id}` 从 `SessionMeta` + `turns()` 手拼 messages/turns/active_turn/pending_ask。
+**当前事实**：会话读取面是 harness projection API（`HarnessSessionService` + projection registry）；旧 `GET /api/sessions/{id}` 手工组装已删除。
 
-**Evidence** `src/bookfriend/server.py:1874-1909`
+**Evidence** `src/bookfriend/harness/api/controller.py:27-45`
 
 ```python
-@app.get("/api/sessions/{session_id}")
-def get_session(session_id: str) -> dict[str, Any]:
-    ...
-    return {
-        "session": meta.to_dict(),
-        "book": record.to_dict(),
-        "messages": store.messages(...),
-        "turns": [ {...} for turn in turns ],
-        "active_turn": _active_turn_payload(record, meta, store),
-        "pending_ask": meta.pending_ask,
-    }
+class HarnessSessionService:
+    """Read model owner. One instance owns one process's sessions."""
+
+    def __init__(
+        self,
+        registry: ProjectionRegistry | None = None,
+        authorizer: Authorizer | None = None,
+    ) -> None:
+        self.registry = registry or default_registry()
+        self.authorizer = authorizer
+        self._sessions: dict[str, Session] = {}
+        self._generation = 0
 ```
 
-**当前事实**：前端把 transcript 复制到本地 `messages`；active turn 再 push；onSettled 再 append。
+**当前事实**：前端只读 projection store；旧 `BookPage` effect 同步本地 messages 已删除。
 
-**Evidence** `web-next/src/features/chat/BookPage.tsx:243-306`
+**Evidence** `web-next/src/features/harness/HarnessBookPage.tsx:36-50`
 
 ```tsx
-const base = turnsToMessages(turns);
-if (active) { base.push({ ... }); ... }
-setMessages(base);
-...
-if (active && active.status === "running") {
-  void attachTurnRef.current(...)
-}
+export function HarnessBookPage() {
+  const { bookId = "", sessionId } = useParams();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const creatingRef = useRef(false);
+  const [errorBanner, setErrorBanner] = useState("");
 ```
 
-**差距**：同一状态有 4 个副本；API 每加字段都要改 server + types + components；刷新/多标签/重试靠 effect/ref 补；无法做 projection cache/增量 patch/状态版本。
+**差距**：已关闭（V1-06/07/10b）：读模型由 projection 派生，前端无本地 transcript 副本；刷新/多标签/重试由 mux generation + seq repair 处理。
 
 **优先级**：P0。
 
@@ -333,21 +335,24 @@ export function openTurnClosers(events: readonly SessionEvent[], cause: OpenTurn
 }
 ```
 
-**当前事实**：每 750ms 写 `turn_snapshot`；崩溃后 `_recover_interrupted_turns()` 用 snapshot 合成一个 `interrupted` turn。没有 tool result 配对，没有 checkpoint 前副作用屏障。
+**当前事实**：harness 的 JSONL 打开时用 `open_turn_closers` 确定性补齐未闭合 turn：先补 tool result，再补 `step/end` 与 `turn/end(interrupted)`；没有 750ms 草稿快照。
 
-**Evidence** `src/bookfriend/server.py:467-482`
+**Evidence** `src/bookfriend/harness/session/repair.py:140-160`
 
 ```python
-def _start_turn_snapshotter(store, runtime):
-    def run():
-        while not runtime.closed:
-            time.sleep(_TURN_SNAPSHOT_INTERVAL_S)
-            snapshot = runtime.snapshot()
-            ...
-            store.append_turn_snapshot(...)
+def open_turn_closers(
+    events: Iterable[SessionEvent],
+    cause: OpenTurnCloseCause = "interrupted",
+) -> list[SessionEvent]:
+    """Return deterministic synthetic events closing one open tail turn.
+
+    Unmatched tool calls receive error results first, followed by an open
+    ``step/end`` and a cause-specific ``turn/end``. A balanced or empty log
+    returns no events. Synthetic timestamps reuse the last real event time.
+    """
 ```
 
-**差距**：崩溃最多丢 750ms 草稿，但 tool call 配对/step 状态不可恢复；没有“副作用前先落盘”；没有 synthetic tool result；没有 fork seed/resume marker；没有 persistence lease/多进程 writer 保护。
+**差距**：已关闭（V1-01/04）：崩溃恢复合成完整 close 序列；剩余为多进程 lease（P1）与 fork seed（V1-11）。
 
 **优先级**：P0（语义层），P1（多进程）。
 
@@ -439,19 +444,23 @@ export abstract class JobRegistry extends Service {
 }
 ```
 
-**当前事实**：`_jobs` dict + `_submit_job` 线程；只服务知识库构建，没有 owner/通知/取消协议。
+**当前事实**：通用 job 已由 `JobRegistry` 承担（owner fence、output ring、通知、取消、重启恢复）；server 侧 `_jobs` 仅保留 knowledge 构建轮询。
 
-**Evidence** `src/bookfriend/server.py:193-203`、`624-647`
+**Evidence** `src/bookfriend/harness/jobs/registry.py:110-125`
 
 ```python
-_jobs: dict[str, dict[str, Any]] = {}
-...
-def _submit_job(book_id, kind, busy_detail, work):
-    ...
-    job = {"job_id": job_id, "status": "running", ...}
+class JobRegistry:
+    """Process-wide in-memory registry serving one composition."""
+
+    def __init__(
+        self,
+        *,
+        agents: Callable[[str], Any | None] | None = None,
+        retain_bytes: int = DEFAULT_RETAIN_BYTES,
+        settled_retain_bytes: int = DEFAULT_SETTLED_RETAIN_BYTES,
 ```
 
-**差距**：后台任务不可观察、不可恢复、不可取消；不能作为子 Agent/长任务的统一基础。
+**差距**：已关闭（V1-09/10b）；knowledge job 轮询属 D-57 的残留，不影响聊天。
 
 **优先级**：P1。
 
@@ -469,21 +478,23 @@ import { StateController } from './state/controller.ts'
 import { WebController } from './web/controller.ts'
 ```
 
-**当前事实**：FastAPI handler 直接访问 `_session_or_404`、`SessionStore`、`_turn_runtimes`、`_active_turn`；每个 endpoint 都知道内部结构。
+**当前事实**：生产聊天 API 通过 `create_production_router` 调 `ProductionHarness`，读模型经 `HarnessSessionService`；旧 `send_message`/`_session_or_404` 已删除。
 
-**Evidence** `src/bookfriend/server.py:2320-2396`
+**Evidence** `src/bookfriend/app/routes.py:14-24`
 
 ```python
-@app.post("/api/sessions/{session_id}/messages")
-def send_message(...):
-    record, meta, manager = _session_or_404(session_id)
-    ...
-    with _send_lock:
-        runtime = _get_turn(turn_id)
-        ...
+    @router.post("/api/harness/sessions/{session_id}/messages")
+    def submit_message(session_id: str, body: dict) -> JSONResponse:
+        text = str(body.get("text") or "").strip()
+        if not text:
+            raise HTTPException(status_code=400, detail="text must not be empty")
+        try:
+            harness.submit(session_id, text)
+        except SessionBusy as error:
+            raise HTTPException(status_code=409, detail=str(error)) from None
 ```
 
-**差距**：API 与 runtime 强耦合；不能替换 transport；难以做权限/租户/审计；每个新读模型都要改 handler。
+**差距**：已关闭（V1-06/10b）；knowledge/书籍 CRUD 仍由旧 handler 承担（D-57）。
 
 **优先级**：P1。
 

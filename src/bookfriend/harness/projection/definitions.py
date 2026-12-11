@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..session.events import (
+    CONTEXT_SOURCE_KINDS,
     derive_event_message,
     is_append_surface_event,
     message_text,
@@ -20,7 +21,11 @@ def _reason(event: SessionEvent) -> dict[str, Any]:
 
 
 def _status(event: SessionEvent) -> str:
-    return str(_reason(event).get("kind", "completed"))
+    reason = _reason(event)
+    kind = str(reason.get("kind", "completed"))
+    if kind == "completed" and str(reason.get("legacyStatus") or "") == "refused":
+        return "refused"
+    return kind
 
 
 def _assistant_text(event: SessionEvent) -> tuple[str, str]:
@@ -29,6 +34,31 @@ def _assistant_text(event: SessionEvent) -> tuple[str, str]:
     text = message_text(message if isinstance(message, dict) else None)
     reasoning = stream_text(data.get("stream") or [], "reasoning")
     return text, reasoning
+
+
+def _is_context_message(message: dict[str, Any]) -> bool:
+    source = message.get("source")
+    return (
+        isinstance(source, dict)
+        and source.get("kind") in CONTEXT_SOURCE_KINDS
+    )
+
+
+def _attach_citations(state: list[dict], event: SessionEvent) -> list[dict]:
+    message_seq = int(event.data.get("messageSeq", 0))
+    citations = [dict(item) for item in event.data.get("citations") or []]
+    observed = event.data.get("observedSpans")
+    out: list[dict] = []
+    for entry in state:
+        if int(entry.get("seq", 0)) != message_seq or entry.get("type") != "assistant/message":
+            out.append(entry)
+            continue
+        message = dict(entry.get("message") or {})
+        message["citations"] = citations
+        if observed is not None:
+            message["observedSpans"] = int(observed)
+        out.append({**entry, "message": message})
+    return out
 
 
 def _turn_started(event: SessionEvent) -> dict[str, Any]:
@@ -94,16 +124,39 @@ class TranscriptProjection:
         return []
 
     def apply(self, state: list[dict], event: SessionEvent) -> list[dict]:
+        if event.type == "citation/attached":
+            return _attach_citations(state, event)
+        if event.type == "turn/end":
+            turn = int(event.data.get("turn") or 0)
+            reason = event.data.get("reason") or {}
+            kind = str(reason.get("kind") or "completed")
+            status = {"aborted": "cancelled"}.get(kind, kind)
+            legacy_status = str(reason.get("legacyStatus") or "")
+            if legacy_status:
+                status = legacy_status
+            updated: list[dict] = []
+            for item in state:
+                if int(item.get("turn") or -1) == turn:
+                    item = dict(item)
+                    item["turnStatus"] = status
+                updated.append(item)
+            return updated
         if not is_append_surface_event(event):
+            return state
+        if event.type in {"system/message", "developer/message"}:
             return state
         message = derive_event_message(event)
         if message is None:
+            return state
+        if event.type == "user/message" and _is_context_message(message):
             return state
         entry = {
             "seq": event.seq,
             "type": event.type,
             "message": message,
         }
+        if event.type == "assistant/message" and event.data.get("turn") is not None:
+            entry["turn"] = int(event.data.get("turn") or 0)
         for view_key in ("callView", "resultView"):
             if event.data.get(view_key) is not None:
                 entry[view_key] = event.data[view_key]

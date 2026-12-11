@@ -576,6 +576,26 @@ def validate_event_data(event_type: str, data: dict[str, Any]) -> None:
         _validate_job_registered(data)
     elif event_type == "job/settled":
         _validate_job_settled(data)
+    elif event_type == "citation/attached":
+        _validate_citation_attached(data)
+
+
+def _validate_citation_attached(data: dict[str, Any]) -> None:
+    _require_int(data.get("turn"), "turn")
+    _require_int(data.get("messageSeq"), "messageSeq")
+    if data.get("observedSpans") is not None:
+        _require_int(data.get("observedSpans"), "observedSpans")
+    citations = _require_list(data.get("citations"), "citations")
+    for index, citation in enumerate(citations):
+        path = f"citations[{index}]"
+        citation = _require_dict(citation, path)
+        _require_int(citation.get("chapter"), f"{path}.chapter")
+        _require_str(citation.get("title"), f"{path}.title", allow_empty=True)
+        _require_int(citation.get("line"), f"{path}.line")
+        _require_int(citation.get("end"), f"{path}.end")
+        _require_str(citation.get("text"), f"{path}.text", allow_empty=True)
+        _require_str(citation.get("kind"), f"{path}.kind")
+        _require_str(citation.get("quote_hash"), f"{path}.quote_hash")
 
 
 def _validate_job_registered(data: dict[str, Any]) -> None:
@@ -760,7 +780,21 @@ def derive_event_message(event: SessionEvent) -> dict[str, Any] | None:
         return None
     if event.type == "user/message":
         return event.data
-    if event.type in {"system/message", "developer/message", "assistant/message"}:
+    if event.type == "developer/message":
+        # Developer messages are stored bare, matching validation; accept the
+        # wrapped form too for older producers.
+        message = (
+            event.data
+            if event.data.get("role") == "developer"
+            else event.data.get("message")
+        )
+        if not isinstance(message, dict):
+            return None
+        content = message.get("content")
+        if not isinstance(content, list) or not content:
+            return None
+        return message
+    if event.type in {"system/message", "assistant/message"}:
         message = event.data.get("message")
         if not isinstance(message, dict):
             return None
