@@ -45,7 +45,7 @@ export type ConfinedSandboxMode = Exclude<SandboxMode, 'danger-full-access'>
 
 【实现事实】per-call policy 除了 mode 还携带 `workspaceRoot`、`additionalWritableRoots` 与可选 `sessionId`；注释说明 policy 是 per call 而非 provider 固定。
 
-**Evidence** `packages/sandbox/sandbox/src/index.ts:50-61`
+**Evidence** `packages/sandbox/sandbox/src/index.ts:50-62`
 
 ```ts
 export interface SandboxExecutionPolicy {

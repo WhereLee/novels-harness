@@ -64,6 +64,7 @@ class AbortedOutcome:
     visible_blocks: tuple[ContentBlock, ...]
     usage: TokenUsage | None
     stream: tuple[AssistantStreamRecord, ...]
+    replay_state: ReplayEnvelope | None = None
     kind: str = "aborted"
 
 
@@ -155,6 +156,7 @@ class AttemptAccumulator:
                 visible_blocks=self._assembler.interrupted_blocks(),
                 usage=usage,
                 stream=stream,
+                replay_state=self._assembler.replay_state,
             )
         if isinstance(reason, Error):
             return FailureOutcome(
@@ -162,14 +164,21 @@ class AttemptAccumulator:
                 usage=usage,
                 stream=stream,
             )
+        replay = self._assembler.replay_state
         return SuccessOutcome(
             message=self._assembler.message(
-                ModelMessageSource(provider=self.provider, model=self.model)
+                ModelMessageSource(
+                    provider=self.provider,
+                    model=self.model,
+                    replay_state=(
+                        None if replay is None else replay.to_record()
+                    ),
+                )
             ),
             usage=usage,
             finish=reason,
             stream=stream,
-            replay_state=self._assembler.replay_state,
+            replay_state=replay,
         )
 
     def finish_failure(self, failure: LlmFailure) -> FailureOutcome:
@@ -191,6 +200,7 @@ class AttemptAccumulator:
             visible_blocks=self._assembler.interrupted_blocks(),
             usage=self._assembler.usage,
             stream=self._stream.snapshot(),
+            replay_state=self._assembler.replay_state,
         )
 
     def end(self, outcome: AttemptOutcome) -> AttemptEnd:

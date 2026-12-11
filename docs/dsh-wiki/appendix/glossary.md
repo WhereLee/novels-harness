@@ -7,7 +7,7 @@
 
 **一句话**：一次 agent 交互的 append-only 事件日志，是模型历史、恢复、fork、投影和审计的唯一事实来源。
 
-**Evidence** `packages/core/session/src/session.ts:24-41`
+**Evidence** `packages/core/session/src/session.ts:24-47`
 
 ```ts
 /**
@@ -375,7 +375,7 @@ async startLocal(
 
 **一句话**：后台工作的 owner-fenced 记录：稳定 id、状态、输出 ring、消费 cursor、观察者 offset、settle 通知和 kill。
 
-**Evidence** `packages/jobs/jobs/src/index.ts:89-114`
+**Evidence** `packages/jobs/jobs/src/index.ts:89-177`
 
 ```ts
 export abstract class JobRegistry extends Service {

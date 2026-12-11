@@ -268,6 +268,74 @@ def validate_event_data(event_type: str, data: dict[str, Any]) -> None:
         _require_str(data.get("reason"), "reason")
     elif event_type == "request/context":
         pass
+    elif event_type == "agent/inbox/spliced":
+        target = _require_str(data.get("target"), "target")
+        if target not in {"next-turn", "next-step"}:
+            raise SessionValidationError(f"unsupported inbox target: {target!r}")
+        _require_int(data.get("start"), "start")
+        if data.get("removedCount") is not None:
+            _require_int(data.get("removedCount"), "removedCount")
+        inserted = _require_list(data.get("inserted"), "inserted")
+        for index, message in enumerate(inserted):
+            _validate_message(message, expected_role="user")
+            _require_str(message.get("id"), f"inserted[{index}].id")
+        if data.get("outcome") is not None:
+            outcome = _require_str(data.get("outcome"), "outcome")
+            if outcome != "canceled":
+                raise SessionValidationError(
+                    f"unsupported inbox splice outcome: {outcome!r}"
+                )
+    elif event_type == "llm/retry":
+        _require_str(data.get("retryId"), "retryId")
+        _require_int(data.get("turn"), "turn")
+        _require_int(data.get("step"), "step")
+        _require_str(data.get("provider"), "provider")
+        mode = _require_str(data.get("mode"), "mode")
+        if mode not in {"normal", "always"}:
+            raise SessionValidationError(f"unsupported retry mode: {mode!r}")
+        _require_str(data.get("policyKey"), "policyKey")
+        retry = _require_int(data.get("retry"), "retry")
+        if retry < 1:
+            raise SessionValidationError("retry must be >= 1")
+        if mode == "normal":
+            _require_int(data.get("maxRetries"), "maxRetries")
+        elif data.get("maxRetries") is not None:
+            raise SessionValidationError("always-mode retry must not carry maxRetries")
+        _require_int(data.get("delayMs"), "delayMs")
+        failure = _require_dict(data.get("failure"), "failure")
+        _require_str(failure.get("message"), "failure.message")
+        _require_str(failure.get("code"), "failure.code")
+        if failure.get("status") is not None:
+            status = _require_int(failure.get("status"), "failure.status", minimum=100)
+            if status > 599:
+                raise SessionValidationError("failure.status must be <= 599")
+        if failure.get("providerRetryAfterMs") is not None:
+            _require_int(
+                failure.get("providerRetryAfterMs"),
+                "failure.providerRetryAfterMs",
+                minimum=1,
+            )
+        if failure.get("requestId") is not None:
+            _require_str(failure.get("requestId"), "failure.requestId")
+    elif event_type == "llm/retry-started":
+        _require_str(data.get("retryId"), "retryId")
+        _require_int(data.get("turn"), "turn")
+        _require_int(data.get("step"), "step")
+        retry = _require_int(data.get("retry"), "retry")
+        if retry < 1:
+            raise SessionValidationError("retry must be >= 1")
+    elif event_type == "approval/asked":
+        _require_str(data.get("id"), "id")
+        _require_str(data.get("toolName"), "toolName")
+        if data.get("callId") is not None:
+            _require_str(data.get("callId"), "callId")
+        if data.get("reason") is not None:
+            _require_str(data.get("reason"), "reason")
+    elif event_type == "approval/decided":
+        _require_str(data.get("id"), "id")
+        outcome = _require_str(data.get("outcome"), "outcome")
+        if outcome not in {"allowed-once", "rejected", "cancelled", "unavailable"}:
+            raise SessionValidationError(f"unsupported approval outcome: {outcome!r}")
     elif event_type == "session/end-seed":
         if data.get("inherited") is not None and data.get("inherited") is not True:
             raise SessionValidationError("session/end-seed inherited must be true")

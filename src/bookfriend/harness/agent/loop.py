@@ -1,0 +1,884 @@
+"""Agent driver over queued turns and step-boundary input.
+
+Every request is derived from the session log; the log remains the only
+source of truth. One agent owns at most one live driver thread.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+import uuid
+from dataclasses import dataclass
+from typing import Any, Callable, Sequence
+
+from ..llm.attempts import (
+    AbortedOutcome,
+    AttemptChunk,
+    AttemptEnd,
+    AttemptRun,
+    AttemptStart,
+    FailureOutcome,
+    SuccessOutcome,
+)
+from ..llm.cancel import CancelReason, CancelToken
+from ..llm.errors import LlmError, normalize_failure
+from ..llm.fallback import (
+    FallbackExecutor,
+    FallbackSchedule,
+    Route,
+    RoutePlan,
+)
+from ..llm.retry import RetrySchedule, RetryStarted, RetryState
+from ..llm.runtime import LlmRuntime
+from ..llm.types import (
+    GenerateOptions,
+    LlmCallConfig,
+    ModelMessageSource,
+    ToolCallBlock,
+    ToolSchema,
+)
+from ..session import Session, ToolCallRecovery, now_ms
+from ..tools import (
+    ApprovalAudit,
+    ApprovalProvider,
+    PostToolDecision,
+    PreToolDecision,
+    ToolPipeline,
+    ToolRegistry,
+    ToolResult,
+    execute_tool_batch,
+)
+from .errors import AgentCancelled, AgentDisposed, AgentError
+from .inbox import AgentInbox
+from .messages import request_messages
+from .prompt import PromptAssembler, PromptAssembly, StaticSystemPrompt
+from .stream import AssistantStreamAttempt
+from .tool_step import ToolStep
+from .types import (
+    AgentCancelCause,
+    AgentOptions,
+    AgentStatus,
+    IdlePhase,
+    MaintenancePhase,
+    Phase,
+    PreStepDecision,
+    RunningPhase,
+    phase_status,
+)
+
+PreStepHook = Callable[[Sequence[dict], int, int, Session], PreStepDecision]
+TurnStoppingHook = Callable[[Session, int], None]
+
+
+@dataclass
+class AgentHandle:
+    """Owned agent plus its disposer; dispose is a capability, not a status."""
+
+    agent: "Agent"
+
+    def dispose(self) -> None:
+        self.agent.dispose()
+
+
+class AgentLoop:
+    """Dependency container and agent factory."""
+
+    def __init__(
+        self,
+        *,
+        llm: LlmRuntime,
+        tool_registry: ToolRegistry,
+        prompt_assembler: PromptAssembler | None = None,
+        approval: ApprovalProvider | None = None,
+        pre_execute: Callable[[Any], PreToolDecision] | None = None,
+        post_execute: Callable[[Any, ToolResult], PostToolDecision | None] | None = None,
+        pre_step_hook: PreStepHook | None = None,
+        turn_stopping_hook: TurnStoppingHook | None = None,
+        status_listener: Callable[[AgentStatus], None] | None = None,
+        error_listener: Callable[[BaseException], None] | None = None,
+        stream_listener: Callable[[dict], None] | None = None,
+    ) -> None:
+        self.llm = llm
+        self.tool_registry = tool_registry
+        self.prompt_assembler = prompt_assembler or StaticSystemPrompt()
+        self.approval = approval
+        self.pre_execute = pre_execute
+        self.post_execute = post_execute
+        self.pre_step_hook = pre_step_hook
+        self.turn_stopping_hook = turn_stopping_hook
+        self.status_listener = status_listener
+        self.error_listener = error_listener
+        self.stream_listener = stream_listener
+
+    def create(self, session: Session, options: AgentOptions) -> AgentHandle:
+        return AgentHandle(Agent(self, session, options))
+
+    def resume(self, session: Session, options: AgentOptions) -> AgentHandle:
+        agent = Agent(self, session, options)
+        agent.inbox.restore_interrupted()
+        return AgentHandle(agent)
+
+
+class Agent:
+    def __init__(self, loop: AgentLoop, session: Session, options: AgentOptions) -> None:
+        self.loop = loop
+        self.session = session
+        self.options = options
+        self.id = session.id
+        self.inbox = AgentInbox(session)
+        self._lock = threading.RLock()
+        self._phase: Phase = IdlePhase(_last_turn(session))
+        self._activity: threading.Thread | None = None
+        self._disposed = False
+        self._cancel_cause: AgentCancelCause | None = None
+        self._turn_started_at: float | None = None
+        self._turn_tokens = 0
+        self._header: dict | None = _last_request_data(session, "request/header")
+        self._context: dict | None = _last_request_data(session, "request/context")
+        self._header_logged = False
+        self._system_record = _last_system_message(session)
+        self._assistant_revision = 0
+        self._attempt_counter = 0
+
+    @property
+    def status(self) -> AgentStatus:
+        with self._lock:
+            return phase_status(self._phase)
+
+    @property
+    def disposed(self) -> bool:
+        return self._disposed
+
+    def send(self, message: dict, target: str, wakeup: bool) -> None:
+        with self._lock:
+            if self._disposed:
+                raise AgentDisposed("agent has been disposed")
+            phase = self._phase
+            waking_after_abort = (
+                wakeup
+                and isinstance(phase, RunningPhase | MaintenancePhase)
+                and phase.token.cancelled
+            )
+            resolved = "next-turn" if waking_after_abort else target
+            self.inbox.splice(resolved, _END, 0, [message], discard_removed=False)
+            if wakeup:
+                self._wake_driver(waking_after_abort)
+
+    def followup(self, message: dict) -> None:
+        self.send(message, "next-turn", True)
+
+    def steer(self, message: dict) -> None:
+        self.send(message, "next-step", True)
+
+    def inject(self, message: dict) -> None:
+        self.send(message, "next-step", False)
+
+    def cancel(self, cause: AgentCancelCause, *, keep_inbox: bool = False) -> None:
+        with self._lock:
+            if not keep_inbox:
+                self.inbox.clear()
+            self._cancel_cause = cause
+            phase = self._phase
+            if isinstance(phase, RunningPhase | MaintenancePhase):
+                if not keep_inbox:
+                    phase.wake_requested = False
+                phase.token.cancel(_cancel_reason(cause))
+
+    def run_maintenance(self, job: Callable[[CancelToken], Any]) -> Any:
+        with self._lock:
+            if not isinstance(self._phase, IdlePhase):
+                raise AgentError(f'agent "{self.id}" already has active work')
+            maintenance = MaintenancePhase(
+                token=CancelToken(), last_turn=self._phase.last_turn
+            )
+            self._set_phase(maintenance)
+        try:
+            return job(maintenance.token)
+        finally:
+            with self._lock:
+                self._set_phase(IdlePhase(maintenance.last_turn))
+                if maintenance.wake_requested and self.inbox.has_pending:
+                    self._wake_driver()
+
+    def when_idle(self) -> None:
+        while True:
+            with self._lock:
+                activity = self._activity
+            if activity is None:
+                return
+            activity.join()
+            with self._lock:
+                if self._activity is activity:
+                    self._activity = None
+                    return
+
+    def dispose(self) -> None:
+        with self._lock:
+            if self._disposed:
+                return
+            self._disposed = True
+        self.cancel(AgentCancelCause("disposed"))
+        self.when_idle()
+
+    def _set_phase(self, phase: Phase) -> None:
+        previous = phase_status(self._phase)
+        self._phase = phase
+        status = phase_status(phase)
+        if status != previous and self.loop.status_listener is not None:
+            try:
+                self.loop.status_listener(status)
+            except Exception:
+                pass
+
+    def _wake_driver(self, wake_after_abort: bool = False) -> None:
+        if self._disposed:
+            return
+        with self._lock:
+            phase = self._phase
+            if not isinstance(phase, IdlePhase):
+                if (
+                    isinstance(phase, MaintenancePhase) or wake_after_abort
+                ) and phase.token.reason != CancelReason.DISPOSED:
+                    phase.wake_requested = True
+                return
+            running = RunningPhase(
+                token=CancelToken(), turn=phase.last_turn, step=0
+            )
+            self._cancel_cause = None
+            self._set_phase(running)
+            thread = threading.Thread(
+                target=self._kick,
+                name=f"harness-agent-{self.id}",
+                daemon=True,
+            )
+            self._activity = thread
+            thread.start()
+
+    def _kick(self) -> None:
+        try:
+            while self._turn():
+                pass
+        except AgentCancelled:
+            pass
+        except Exception as error:  # contain live driver failures
+            if self.loop.error_listener is not None:
+                try:
+                    self.loop.error_listener(error)
+                except Exception:
+                    pass
+        finally:
+            wake = False
+            with self._lock:
+                if isinstance(self._phase, RunningPhase):
+                    wake = self._phase.wake_requested
+                    self._set_phase(IdlePhase(self._phase.turn))
+            with self._lock:
+                if self._activity is threading.current_thread():
+                    self._activity = None
+            if wake and not self._disposed and self.inbox.has_pending:
+                self._wake_driver()
+
+    def _turn(self) -> bool:
+        with self._lock:
+            phase = self._phase
+        if not isinstance(phase, RunningPhase):
+            raise AgentError(f'agent "{self.id}": turn without driver reservation')
+        token = phase.token
+        turn = phase.turn + 1
+        self.session.append("turn/start", {"turn": turn})
+        phase.turn = turn
+        self._turn_started_at = time.monotonic()
+        self._turn_tokens = 0
+        budget_timer: threading.Timer | None = None
+        if self.options.turn_time_budget_s is not None:
+            budget_timer = threading.Timer(
+                self.options.turn_time_budget_s,
+                self._expire_time_budget,
+                (token,),
+            )
+            budget_timer.daemon = True
+            budget_timer.start()
+        turn_ends: dict | None = None
+        target = "next-turn"
+        try:
+            while True:
+                if token.cancelled:
+                    raise AgentCancelled(self._current_cause())
+                step = phase.step + 1
+                prepared = self._pre_step(target, turn, step)
+                if prepared is None:
+                    turn_ends = {"kind": "blocked"}
+                    return False
+                messages, assembly, tool_step = prepared
+                if turn_ends is not None and not messages:
+                    break
+                if phase.step == 0 and not messages:
+                    turn_ends = {"kind": "completed"}
+                    return False
+                if token.cancelled:
+                    raise AgentCancelled(self._current_cause())
+                self.session.append("step/start", {"turn": turn, "step": step})
+                phase.step = step
+                recovery_start = self.session.seq
+                try:
+                    step_end = self._step(
+                        messages, assembly, tool_step, turn, step, token
+                    )
+                    if turn_ends is None or turn_ends.get("kind") != "max-tokens":
+                        turn_ends = step_end
+                except BaseException:
+                    recovery = ToolCallRecovery()
+                    for event in self.session.events[recovery_start:]:
+                        recovery.observe(event)
+                    for closer in recovery.results():
+                        self.session.append_committed([closer])
+                    raise
+                finally:
+                    self.session.append("step/end", {"turn": turn, "step": step})
+                if turn_ends is not None and not self.inbox.next_step:
+                    if self.loop.turn_stopping_hook is not None:
+                        self.loop.turn_stopping_hook(self.session, turn)
+                        if token.cancelled:
+                            raise AgentCancelled(self._current_cause())
+                if turn_ends is not None and not self.inbox.next_step:
+                    break
+                target = "next-step"
+        except AgentCancelled as error:
+            turn_ends = {"kind": "aborted", "reason": error.cause.to_record()}
+            self._return_claims()
+            raise
+        except Exception as error:
+            turn_ends = {"kind": "error", "error": _error_record(error)}
+            self._return_claims()
+            raise
+        finally:
+            if budget_timer is not None:
+                budget_timer.cancel()
+            self.session.append(
+                "turn/end", {"turn": turn, "reason": turn_ends or {"kind": "completed"}}
+            )
+        if not self.inbox.has_pending:
+            return False
+        phase.token = CancelToken()
+        phase.wake_requested = False
+        phase.step = 0
+        return True
+
+    def _pre_step(
+        self, target: str, turn: int, step: int
+    ) -> tuple[tuple[dict, ...], PromptAssembly, ToolStep] | None:
+        self._checkpoint()
+        claimed = self.inbox.claim(target, turn)  # type: ignore[arg-type]
+        messages: tuple[dict, ...] = tuple(claimed)
+        if self.loop.pre_step_hook is not None:
+            decision = self.loop.pre_step_hook(claimed, turn, step, self.session)
+            if decision.kind == "reject":
+                return None
+            if decision.messages is not None:
+                messages = tuple(decision.messages)
+        tool_step = ToolStep.capture(self.loop.tool_registry)
+        assembly = self.loop.prompt_assembler.assemble(
+            session=self.session,
+            turn=turn,
+            step=step,
+            tools=tool_step.tool_schemas(),
+        )
+        return messages, assembly, tool_step
+
+    def _step(
+        self,
+        messages: tuple[dict, ...],
+        assembly: PromptAssembly,
+        tool_step: ToolStep,
+        turn: int,
+        step: int,
+        token: CancelToken,
+    ) -> dict | None:
+        self._admit_system(assembly.system_messages, turn, step)
+        for message in messages:
+            self.session.append("user/message", message)
+        plan = self._plan()
+        policy = self.loop.llm.provider_retry_policy(self.options.provider)
+        last_failure = None
+        attempt: AssistantStreamAttempt | None = None
+
+        def attempt_factory(route: Route):
+            def make(_state: RetryState) -> AttemptRun:
+                config = LlmCallConfig(
+                    provider=route.provider,
+                    model=route.model,
+                    reasoning_effort=self.options.reasoning_effort,
+                    temperature=self.options.temperature,
+                    max_tokens=self.options.max_tokens,
+                    stop=self.options.stop,
+                )
+                prepared = self.loop.llm.prepare_call(config, token)
+                self._log_request(prepared, tool_step, turn, step)
+                self._checkpoint()
+                options = self._generate_options(prepared, tool_step, token)
+                return AttemptRun(
+                    provider=route.provider,
+                    model=route.model,
+                    stream=prepared.stream(options),
+                )
+
+            return make
+
+        executor = FallbackExecutor()
+        frames = executor.stream(
+            plan,
+            attempt_factory,
+            policy,
+            lambda _route, _policy: RetryState(),
+            token,
+            on_scheduled=self._on_retry_scheduled(turn, step),
+            on_started=self._on_retry_started(turn, step),
+            clock=now_ms,
+        )
+        for frame in frames:
+            if isinstance(frame, AttemptStart):
+                self._attempt_counter += 1
+                attempt = AssistantStreamAttempt(
+                    self.session.id,
+                    frame.attempt_id,
+                    frame.provider,
+                    frame.model,
+                    self._next_revision,
+                    turn,
+                    step,
+                    self.loop.stream_listener,
+                )
+                attempt.start()
+            elif isinstance(frame, AttemptChunk):
+                if attempt is None:
+                    raise AgentError("attempt chunk before attempt start")
+                attempt.push(frame.chunk, frame.time)
+                self._check_budget(token)
+            elif isinstance(frame, RetrySchedule | RetryStarted | FallbackSchedule):
+                continue
+            elif isinstance(frame, AttemptEnd):
+                attempt = self._settle_attempt(
+                    attempt, frame.outcome, turn, step, token
+                )
+                if isinstance(frame.outcome, SuccessOutcome):
+                    self._add_usage(frame.outcome)
+                    self._check_budget(token)
+                    if token.cancelled:
+                        raise AgentCancelled(self._current_cause())
+                    if frame.outcome.finish.kind == "max-tokens":
+                        return {"kind": "max-tokens"}
+                    calls = [
+                        block
+                        for block in frame.outcome.message.content
+                        if isinstance(block, ToolCallBlock)
+                    ]
+                    if not calls:
+                        return {"kind": "completed"}
+                    concluded = self._execute_tools(
+                        calls, tool_step, turn, step, token
+                    )
+                    if concluded:
+                        return {"kind": "completed"}
+                    return None
+                elif isinstance(frame.outcome, FailureOutcome):
+                    last_failure = frame.outcome.failure
+                    attempt = None
+                elif isinstance(frame.outcome, AbortedOutcome):
+                    raise AgentCancelled(self._current_cause())
+        if token.cancelled:
+            raise AgentCancelled(self._current_cause())
+        if last_failure is not None:
+            raise LlmError.from_failure(last_failure)
+        raise AgentError("LLM stream ended without an outcome")
+
+    def _settle_attempt(
+        self,
+        attempt: AssistantStreamAttempt | None,
+        outcome: Any,
+        turn: int,
+        step: int,
+        token: CancelToken,
+    ) -> None:
+        if attempt is None:
+            raise AgentError("attempt settled without a live attempt")
+        if isinstance(outcome, SuccessOutcome):
+            attempt.settle(
+                "assistant/message",
+                lambda: self.session.append(
+                    "assistant/message",
+                    {
+                        "turn": turn,
+                        "step": step,
+                        "message": outcome.message.to_record(),
+                        **({"usage": outcome.usage.to_record()} if outcome.usage else {}),
+                        "stream": list(attempt.stream),
+                    },
+                    
+                ).seq,
+            )
+            return None
+        if isinstance(outcome, FailureOutcome):
+            attempt.settle(
+                "assistant/attempt",
+                lambda: self.session.append(
+                    "assistant/attempt",
+                    {"turn": turn, "step": step, "stream": list(attempt.stream)},
+                ).seq,
+            )
+            return None
+        if not isinstance(outcome, AbortedOutcome):
+            raise AgentError("unsupported attempt outcome")
+        if outcome.visible_blocks:
+            from ..llm.types import AssistantMessage
+
+            replay = getattr(outcome, "replay_state", None)
+            if replay is not None and hasattr(replay, "to_record"):
+                replay = replay.to_record()
+            message = AssistantMessage(
+                content=outcome.visible_blocks,
+                source=ModelMessageSource(
+                    provider=attempt.provider,
+                    model=attempt.model,
+                    replay_state=replay,
+                ),
+            )
+            attempt.settle(
+                "assistant/message",
+                lambda: self.session.append(
+                    "assistant/message",
+                    {
+                        "turn": turn,
+                        "step": step,
+                        "message": message.to_record(),
+                        "interrupted": True,
+                        **({"usage": outcome.usage.to_record()} if outcome.usage else {}),
+                        "stream": list(attempt.stream),
+                    },
+                    
+                ).seq,
+            )
+        else:
+            attempt.settle(
+                "assistant/attempt",
+                lambda: self.session.append(
+                    "assistant/attempt",
+                    {"turn": turn, "step": step, "stream": list(attempt.stream)},
+                ).seq,
+            )
+        return None
+
+    def _admit_system(self, messages: tuple[dict, ...], turn: int, step: int) -> None:
+        for message in messages:
+            if message == self._system_record:
+                continue
+            self.session.append(
+                "system/message",
+                {"turn": turn, "step": step, "message": message},
+                
+            )
+            self._system_record = message
+
+    def _plan(self) -> RoutePlan:
+        if self.options.route_plan is not None:
+            return self.options.route_plan
+        return RoutePlan((Route(self.options.provider, self.options.model),))
+
+    def _current_cause(self) -> AgentCancelCause:
+        with self._lock:
+            return self._cancel_cause or AgentCancelCause("user")
+
+    def _return_claims(self) -> None:
+        try:
+            self.inbox.return_claims()
+        except Exception as error:
+            if self.loop.error_listener is not None:
+                self.loop.error_listener(error)
+
+    def _checkpoint(self) -> None:
+        self.session.flush()
+
+    def _check_budget(self, token: CancelToken) -> None:
+        if self._turn_started_at is not None and self.options.turn_time_budget_s is not None:
+            if time.monotonic() - self._turn_started_at > self.options.turn_time_budget_s:
+                self._expire_time_budget(token)
+                return
+        if (
+            self.options.turn_token_budget is not None
+            and self._turn_tokens > self.options.turn_token_budget
+        ):
+            with self._lock:
+                self._cancel_cause = AgentCancelCause("hook", "turn-token-budget")
+            token.cancel(CancelReason.USER)
+
+    def _expire_time_budget(self, token: CancelToken) -> None:
+        with self._lock:
+            self._cancel_cause = AgentCancelCause("hook", "turn-time-budget")
+        token.cancel(CancelReason.USER)
+
+    def _add_usage(self, outcome: SuccessOutcome) -> None:
+        usage = outcome.usage
+        if usage is None:
+            return
+        self._turn_tokens += (
+            usage.input_tokens
+            + usage.output_tokens
+            + (usage.cache_read_tokens or 0)
+            + (usage.cache_write_tokens or 0)
+        )
+
+    def _next_revision(self) -> int:
+        self._assistant_revision += 1
+        return self._assistant_revision
+
+    def _log_request(
+        self,
+        prepared: Any,
+        tool_step: ToolStep,
+        turn: int,
+        step: int,
+    ) -> None:
+        config = prepared.config
+        header: dict[str, Any] = {
+            "provider": config.provider,
+            "model": config.model,
+            "providerModel": f"{config.provider}/{config.model}",
+        }
+        for key, value in (
+            ("reasoningEffort", config.reasoning_effort),
+            ("temperature", config.temperature),
+            ("maxTokens", config.max_tokens),
+            ("stop", list(config.stop) if config.stop is not None else None),
+        ):
+            if value is not None:
+                header[key] = value
+        schemas: list[ToolSchema] = list(tool_step.tool_schemas())
+        if schemas:
+            header["tools"] = [{"name": schema.name} for schema in schemas]
+        if not self._header_logged:
+            reason = "initial" if self._header is None else "resume"
+            self.session.append("request/header", {"header": header, "reason": reason})
+            self._header_logged = True
+        elif header != self._header:
+            self.session.append("request/header", {"header": header, "reason": "change"})
+        self._header = header
+        context = {
+            "provider": config.provider,
+            "model": config.model,
+            "contextWindow": prepared.context_window,
+            "systemPromptUpdate": prepared.system_prompt_update,
+        }
+        if context != self._context:
+            self.session.append("request/context", context)
+            self._context = context
+
+    def _generate_options(
+        self,
+        prepared: Any,
+        tool_step: ToolStep,
+        token: CancelToken,
+    ) -> GenerateOptions:
+        messages = request_messages(self.session.derive_messages())
+        if not messages:
+            raise AgentError("model request requires at least one message")
+        config = prepared.config
+        schemas = tool_step.tool_schemas()
+        return GenerateOptions(
+            provider=config.provider,
+            model=config.model,
+            messages=messages,
+            tools=schemas or None,
+            temperature=config.temperature,
+            max_tokens=config.max_tokens,
+            stop=config.stop,
+            reasoning_effort=config.reasoning_effort,
+            cancel=token,
+            session_id=self.id,
+            purpose="agent",
+        )
+
+    def _execute_tools(
+        self,
+        calls: Sequence[ToolCallBlock],
+        tool_step: ToolStep,
+        turn: int,
+        step: int,
+        token: CancelToken,
+    ) -> bool:
+        pipeline = ToolPipeline(
+            tool_step.frozen_registry(),
+            approval=self.loop.approval,
+            pre_execute=self.loop.pre_execute,
+            post_execute=self.loop.post_execute,
+            approval_audit=_StepAudit(self, turn, step),
+            source_registry=self.loop.tool_registry,
+        )
+        call_seqs: dict[str, int] = {}
+
+        def on_start(call: ToolCallBlock) -> None:
+            event = self.session.append(
+                "tool/call",
+                {
+                    "turn": turn,
+                    "step": step,
+                    "callId": call.id,
+                    "name": call.name,
+                    "arguments": call.arguments,
+                },
+            )
+            call_seqs[call.id] = event.seq
+
+        def on_settle(result: ToolResult) -> None:
+            data: dict[str, Any] = {
+                "turn": turn,
+                "step": step,
+                "message": result.to_message().to_record(),
+            }
+            if result.error is not None:
+                error: dict[str, Any] = {
+                    "name": result.error.name or "ToolError",
+                    "code": result.error.code or "TOOL_ERROR",
+                    "message": result.error.message,
+                }
+                if result.error.reason is not None:
+                    error["reason"] = result.error.reason
+                data["error"] = error
+            if result.meta is not None:
+                data["meta"] = _plain_json(result.meta)
+            seq = call_seqs.get(result.call.id)
+            self.session.append(
+                "tool/result",
+                data,
+                
+                source_event_seqs=((seq,) if seq is not None else ()),
+            )
+
+        batch = execute_tool_batch(
+            calls,
+            pipeline,
+            cancel=token,
+            max_parallel=self.options.max_parallel_tools,
+            on_start=on_start,
+            on_settle=on_settle,
+            before_dispatch=self._checkpoint,
+        )
+        for context in batch.additional_contexts:
+            self.inbox.append("next-step", context)
+        return batch.concluded
+
+    def _on_retry_scheduled(self, turn: int, step: int) -> Callable:
+        def scheduled(schedule: RetrySchedule) -> None:
+            data: dict[str, Any] = {
+                "retryId": schedule.retry_id,
+                "turn": turn,
+                "step": step,
+                "provider": schedule.provider,
+                "mode": "always" if schedule.max_retries is None else "normal",
+                "policyKey": schedule.policy_key,
+                "retry": schedule.retry,
+                "delayMs": schedule.delay_ms,
+                "failure": schedule.failure.to_record(),
+            }
+            if schedule.max_retries is not None:
+                data["maxRetries"] = schedule.max_retries
+            self.session.append("llm/retry", data)
+
+        return scheduled
+
+    def _on_retry_started(self, turn: int, step: int) -> Callable:
+        def started(schedule: RetryStarted) -> None:
+            self.session.append(
+                "llm/retry-started",
+                {
+                    "retryId": schedule.retry_id,
+                    "turn": turn,
+                    "step": step,
+                    "retry": schedule.retry,
+                },
+            )
+
+        return started
+
+
+class _StepAudit(ApprovalAudit):
+    """Durable approval audit pair, scoped to one open turn."""
+
+    def __init__(self, agent: Agent, turn: int, step: int) -> None:
+        self._agent = agent
+        self._turn = turn
+        self._step = step
+
+    def asked(self, tool_name: str, call_id: str, reason: str | None) -> str:
+        request_id = uuid.uuid4().hex
+        self._agent.session.append(
+            "approval/asked",
+            {
+                "id": request_id,
+                "toolName": tool_name,
+                "callId": call_id,
+                **({"reason": reason} if reason is not None else {}),
+            },
+        )
+        return request_id
+
+    def decided(self, request_id: str, outcome: str) -> None:
+        self._agent.session.append(
+            "approval/decided", {"id": request_id, "outcome": outcome}
+        )
+
+
+def _last_turn(session: Session) -> int:
+    last = 0
+    for event in session.events:
+        if event.type in {"turn/start", "turn/end"}:
+            last = max(last, int(event.data.get("turn", 0)))
+    return last
+
+
+def _cancel_reason(cause: AgentCancelCause) -> CancelReason:
+    return CancelReason.DISPOSED if cause.kind == "disposed" else CancelReason.USER
+
+
+def _last_request_data(session: Session, event_type: str) -> dict | None:
+    for event in reversed(session.events):
+        if event.type == event_type:
+            if event_type == "request/header":
+                header = event.data.get("header")
+                return dict(header) if isinstance(header, dict) else None
+            return dict(event.data)
+    return None
+
+
+def _last_system_message(session: Session) -> dict | None:
+    for event in reversed(session.events):
+        if event.type == "system/message":
+            message = event.data.get("message")
+            return dict(message) if isinstance(message, dict) else None
+    return None
+
+
+def _error_record(error: BaseException) -> dict[str, Any]:
+    if isinstance(error, LlmError):
+        record = error.failure.to_record()
+        record["message"] = record.get("message") or str(error)
+        return record
+    failure = normalize_failure(error)
+    return {
+        "message": failure.message or str(error),
+        "code": failure.code or "UNKNOWN",
+    }
+
+
+def _plain_json(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {str(key): _plain_json(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain_json(item) for item in value]
+    return value
+
+
+_END = 2**62
+
+
+__all__ = ["Agent", "AgentHandle", "AgentLoop", "PreStepHook", "TurnStoppingHook"]
+

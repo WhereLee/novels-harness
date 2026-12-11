@@ -44,7 +44,7 @@
 
 section 的顺序由集中常量分配。下面只是前几个位置；完整表覆盖 harness identity、persona、tool guidance、MCP、structured output 等，底部是 deployment persona suffix。数值越小越靠前，同 `order` 再按 name 的 code-unit 顺序。
 
-**Evidence** `packages/core/system-prompt/src/index.ts:191-202`
+**Evidence** `packages/core/system-prompt/src/index.ts:191-203`
 
 ```ts
 const SECTION_ORDERS = {
@@ -596,7 +596,7 @@ sections、tools、variables 保持已接受的 assembly，因此一个 step 的
 
 Loop 的 `preStep()` 先用 `assembly` 生成一次 runtime context 占位消息；`step()` 再刷新 context，并在写入 user messages 时用刷新后的 `context` 替换占位消息。因此同一个 step 内最多只有一条 runtime snapshot，且它是 step 开始前的最新值。
 
-**Evidence** `packages/core/agent-loop/src/agent.ts:446-459`
+**Evidence** `packages/core/agent-loop/src/agent.ts:445-459`
 
 ```ts
       if (firstAttempt) {
@@ -979,7 +979,7 @@ export interface ContextBreakdownProjection {
 
 普通 system section 变化不会删除旧 system node；它追加一条新的 `system/message`，通过 notice 说明“以下替换之前的内容”。旧 node 仍在 surface 上，直到 compaction 触发 `needsRebuild`，下一次 assembly 才写 reset 并清空旧 additions。这是“history is append-only / surface replacement only when explicitly recorded”的必然结果。
 
-**Evidence** `packages/core/system-prompt/src/index.ts:837-845`
+**Evidence** `packages/core/system-prompt/src/index.ts:836-845`
 
 ```ts
     const state = this.admission.stateOf(session)

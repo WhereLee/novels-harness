@@ -163,6 +163,8 @@ class ToolResult:
     meta: Any | None = None
     call_view: ToolCallView | None = None
     result_view: ToolResultView | None = None
+    additional_contexts: tuple[dict[str, Any], ...] = ()
+    concludes_turn: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.call, ToolCallBlock):
@@ -173,6 +175,14 @@ class ToolResult:
         if any(not isinstance(block, TextBlock) for block in content):
             raise TypeError("tool result content must contain text blocks")
         object.__setattr__(self, "content", content)
+        if self.is_error and self.concludes_turn:
+            raise TypeError("failed tool result must not conclude the turn")
+        if not isinstance(self.concludes_turn, bool):
+            raise TypeError("tool result concludes_turn must be a boolean")
+        contexts = tuple(self.additional_contexts)
+        if any(not isinstance(item, dict) for item in contexts):
+            raise TypeError("tool result additional_contexts must be objects")
+        object.__setattr__(self, "additional_contexts", contexts)
         if self.is_error:
             if not isinstance(self.error, ToolFailure):
                 raise TypeError("failed tool result must carry a ToolFailure")

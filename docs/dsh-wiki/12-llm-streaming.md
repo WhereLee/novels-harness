@@ -98,7 +98,7 @@ export interface ToolCallBlock {
 
 loop 构造的请求不是普通可变对象：它带 process-local identity，并在进入 `llm/stream` 时已经 deep-frozen。listener 可以读请求、调用 `next()` 或直接 yield 自己的 chunk，但不能修改请求内容。
 
-**Evidence** `packages/llm/llm/src/index.ts:66-78`
+**Evidence** `packages/llm/llm/src/index.ts:65-78`
 
 ```ts
   interface Events {
@@ -168,7 +168,7 @@ export function isAgentLoopRequest(request: GenerateOptions): boolean {
     signal?.throwIfAborted()
 ```
 
-**Evidence** `packages/llm/llm/src/index.ts:150-164`
+**Evidence** `packages/llm/llm/src/index.ts:150-165`
 
 ```ts
 export interface PreparedLlmCall {
@@ -263,7 +263,7 @@ export function callConfigEquals(a: LlmCallConfig, b: LlmCallConfig): boolean {
 
 `projectToolUpdates()` 再按 route 的 `toolUpdate` 能力决定是否把 `tool-addition` / `tool-removal` 投影进 messages。投影后的 options 只在本地替换，不改变原始 frozen request。
 
-**Evidence** `packages/llm/llm/src/index.ts:1105-1116`
+**Evidence** `packages/llm/llm/src/index.ts:1105-1117`
 
 ```ts
       // Tool changes are logged on every route; the route's declared mode selects what it receives.
@@ -629,7 +629,7 @@ durable compact stream 对连续 delta 做 run-length packing：同一 index 的
 
 `TokenUsage` 的 `inputTokens` 是“未缓存输入”，cache read/write 单独计；billed input 是三者之和。`totalTokens` 是完整的 prompt+output 总量，provider 给就保留，否则由权威的聚合计数合成；`reasoningTokens` 只是信息，不应再次加到 total。
 
-**Evidence** `packages/llm/llm/src/types.ts:174-183`
+**Evidence** `packages/llm/llm/src/types.ts:174-184`
 
 ```ts
 /**

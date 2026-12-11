@@ -370,7 +370,7 @@ export interface SessionPersistenceSnapshot {
 
 `openRead` 打开 read handle，读取完整日志，关闭 handle；closers 只在内存追加，`persistedEventCount` 记录真实存储长度。验证失败时统一包装成 `HarnessError(SESSION_DATA_CORRUPT)`，保留 cause。
 
-**Evidence** — `packages/session/session-data-persisted/src/index.ts:77-90`
+**Evidence** — `packages/session/session-data-persisted/src/index.ts:77-91`
 ```ts
   private async openRead(id: SessionId, signal: AbortSignal | undefined): Promise<ReadonlySessionData> {
     const handle = await this.openHandle(id, 'read', signal)
@@ -526,7 +526,7 @@ JSONL 的 `append` 不是简单 `appendFile`：
 - 如果存在 torn tail，先 truncate 到 committed offset，再把 recovered complete events 重写；
 - `appendLines` 记录写入前 size，写完后 `handle.sync()`；任何 write/sync 失败都会 truncate 回原 size，避免留下半批造成 seq 重复。
 
-**Evidence** — `packages/session/session-persistence-jsonl/src/storage.ts:323-342`
+**Evidence** — `packages/session/session-persistence-jsonl/src/storage.ts:323-346`
 ```ts
   private async persistContiguous(batch: readonly SessionEvent[]): Promise<void> {
     if (this.access !== 'write') throw new SessionReadOnlyError(this.id, 'append')
@@ -792,7 +792,7 @@ export const TABLES = ['events', 'segment_paths', 'segments', 'sessions', 'cold_
 
 SQLite 连接设置 `foreign_keys=ON`、`synchronous=FULL`、`journal_mode=WAL`。写入使用事务（默认 `IMMEDIATE`）；多个 writer 的 append 会在一个 group commit 中共享一次事务/一次 fsync，每个 batch 用 `SAVEPOINT`/`RELEASE` 隔离，单个 batch 失败只回滚到自己的 savepoint，不影响同组其它 batch。
 
-**Evidence** — `packages/session/session-persistence-sqlite/src/sqlite.ts:410-418`
+**Evidence** — `packages/session/session-persistence-sqlite/src/sqlite.ts:408-418`
 ```ts
       const opened = new DatabaseSync(this.path, { timeout: BUSY_TIMEOUT_MS })
       db = opened
@@ -893,7 +893,7 @@ SQLite 连接设置 `foreign_keys=ON`、`synchronous=FULL`、`journal_mode=WAL`�
       await this.acquireWriteLease(header, true))
 ```
 
-**Evidence** — `packages/session/session-persistence-sqlite/src/sqlite.ts:917-930`
+**Evidence** — `packages/session/session-persistence-sqlite/src/sqlite.ts:917-931`
 ```ts
         const committed = await this.commit(db, () => {
           this.check(); signal?.throwIfAborted()
@@ -916,7 +916,7 @@ SQLite 连接设置 `foreign_keys=ON`、`synchronous=FULL`、`journal_mode=WAL`�
 
 SQLite 数据库可能被多个 root/config 共享，因此每个 Session 在 `.segments/<sha256(id)>.json` 有一个 routing record，记录 `{ id, database }`。`create`/import 先在数据库 commit，再发布 routing record；如果 commit 成功但 publication 失败，错误是 `SESSION_STORAGE_PUBLICATION`，提示“history committed, close and reopen”。读取时先读 routing record，校验 id 和 database path；没有 record 时回退到当前数据库的 `stat`。
 
-**Evidence** — `packages/session/session-persistence-sqlite/src/persistence.ts:153-166`
+**Evidence** — `packages/session/session-persistence-sqlite/src/persistence.ts:153-167`
 ```ts
   /**
    * Atomically publish durable backend selection once per Session in this provider after the database commit.
@@ -997,7 +997,7 @@ SQLite 后端订阅 `session/event`：按 session id 找到 write handle，`rece
   }
 ```
 
-**Evidence** — `packages/session/session-persistence-sqlite/src/sqlite.ts:1572-1584`
+**Evidence** — `packages/session/session-persistence-sqlite/src/sqlite.ts:1572-1585`
 ```ts
   async append(events: readonly SessionEvent[], options?: SessionHandleAppendOptions): Promise<void> {
     this.check()
@@ -1205,7 +1205,7 @@ export function apply(ctx: Context): void {
 
 write handle 的 `close()` 先 drain routed live buffer，再等待 chain 上的 in-flight mutation，然后释放 lease；如果 drain 或 release 失败，仍会释放 in-process claim，并抛 `AggregateError`。这保证正常 teardown 不会因为“忘了 flush”而丢掉已 admit 的事件。
 
-**Evidence** — `packages/session/session-persistence-jsonl/src/storage.ts:227-246`
+**Evidence** — `packages/session/session-persistence-jsonl/src/storage.ts:227-250`
 ```ts
   close(): Promise<void> {
     return this.closing ??= (async () => {
@@ -1254,7 +1254,7 @@ registry 在 `session/event` 上 **eager drive**：每条 committed event 过每
  * unit's transition trivially cheap and every served value self-describing.
 ```
 
-**Evidence** — `packages/session/session-projection/src/index.ts:89-104`
+**Evidence** — `packages/session/session-projection/src/index.ts:88-104`
 ```ts
   stateSchema: ZodType<S>
   /**
@@ -1359,7 +1359,7 @@ export function restoreFloor(checkpoint: ProjectionCheckpoint): SessionLogOffset
   }
 ```
 
-**Evidence** — `packages/session/session-projection/src/index.ts:742-759`
+**Evidence** — `packages/session/session-projection/src/index.ts:742-762`
 ```ts
     const endSeq: SessionSeqCursor = events.at(-1)?.seq ?? cursorBefore(baseSeq)
     const beforeBase = cursorBefore(baseSeq)
@@ -1384,7 +1384,7 @@ export function restoreFloor(checkpoint: ProjectionCheckpoint): SessionLogOffset
         : def.init(header, inheritedEventCount)
 ```
 
-**Evidence** — `packages/session/session-projection/src/index.ts:760-774`
+**Evidence** — `packages/session/session-projection/src/index.ts:760-778`
 ```ts
       const from = usable ? row.seq : beforeBase
       const startIndex = from - baseSeq + 1
@@ -1688,7 +1688,7 @@ cache 只保留最近 `preparedSessionCacheSize` 个 unpinned entry；有 active
  */
 ```
 
-**Evidence** — `packages/session-query/session-query/src/observation.ts:108-127`
+**Evidence** — `packages/session-query/session-query/src/observation.ts:108-130`
 ```ts
   async read(
     sessionId: SessionId,
@@ -1874,7 +1874,7 @@ interface DirtyState {
 }
 ```
 
-**Evidence** — `packages/session/session-persistence-sqlite/src/sqlite.ts:1044-1054`
+**Evidence** — `packages/session/session-persistence-sqlite/src/sqlite.ts:1044-1055`
 ```ts
   /** Hold both database-wide Session ownership and the root's artifact/creation guards. */
   private async acquireWriteLease(header: SessionHeader, created: boolean): Promise<{ release(): Promise<void> }> {

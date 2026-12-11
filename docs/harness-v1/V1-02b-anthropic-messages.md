@@ -111,7 +111,7 @@ function assistant(message: Message, model: string, onReplayDegrade?): WireBlock
 }
 ```
 
-**Evidence** `serialize.ts:107-129`
+**Evidence** `packages/llm/llm-deepseek/src/serialize.ts:107-129`
 
 ```ts
     if (message.role === 'system') {
@@ -132,7 +132,7 @@ function assistant(message: Message, model: string, onReplayDegrade?): WireBlock
         : message.content.flatMap((block): WireBlock[] => input([block]))
 ```
 
-**Evidence** `serialize.ts:151-167`
+**Evidence** `packages/llm/llm-deepseek/src/serialize.ts:151-167`
 
 ```ts
   return {
@@ -177,16 +177,34 @@ function startBlock(event, index): Block {
 }
 ```
 
-**Evidence** `translate.ts:66-89`
+**Evidence** `packages/llm/llm-deepseek/src/translate.ts:66-89`
 
 ```ts
-  if (delta.type === 'text_delta' && content.type === 'text') { ... text-delta }
-  if (delta.type === 'thinking_delta' && content.type === 'reasoning') { ... reasoning-delta }
-  if (delta.type === 'signature_delta' && content.type === 'reasoning') { replay.signature += ...; return undefined }
-  if (delta.type === 'input_json_delta' && content.type === 'tool-call') { ... tool-call-delta }
+function deltaChunk(block: Block, raw: unknown): StreamChunk | undefined {
+  const delta = object(raw)
+  const content = block.content
+  if (delta.type === 'text_delta' && content.type === 'text') {
+    const text = string(delta.text)
+    content.text += text
+    return { type: 'text-delta', index: block.index, text }
+  }
+  if (delta.type === 'thinking_delta' && content.type === 'reasoning') {
+    const text = string(delta.thinking)
+    content.text += text
+    return { type: 'reasoning-delta', index: block.index, text }
+  }
+  if (delta.type === 'signature_delta' && content.type === 'reasoning') {
+    block.replay.signature = (block.replay.signature ?? '') + string(delta.signature)
+    return undefined
+  }
+  if (delta.type === 'input_json_delta' && content.type === 'tool-call') {
+    const argumentsDelta = string(delta.partial_json)
+    block.json += argumentsDelta
+    return { type: 'tool-call-delta', index: block.index, id: content.id, argumentsDelta }
+  }
 ```
 
-**Evidence** `translate.ts:112-119`
+**Evidence** `packages/llm/llm-deepseek/src/translate.ts:112-119`
 
 ```ts
 function stopReason(raw) {
@@ -199,7 +217,7 @@ function stopReason(raw) {
 }
 ```
 
-**Evidence** `translate.ts:172-188`
+**Evidence** `packages/llm/llm-deepseek/src/translate.ts:172-188`
 
 ```ts
       usage.totalTokens = usage.inputTokens + usage.outputTokens + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0)
@@ -257,7 +275,7 @@ export function readReplay(message, model, onDegrade) {
 
 ### 4.5 endpoint / auth / 错误
 
-**Evidence** `messages-api.ts:9-17`
+**Evidence** `packages/llm/llm-deepseek/src/messages-api.ts:9-17`
 
 ```ts
 export function messagesApiRoot(baseURL: string): string {
@@ -266,7 +284,7 @@ export function messagesApiRoot(baseURL: string): string {
 }
 ```
 
-**Evidence** `adapter.ts:151-163`
+**Evidence** `packages/llm/llm-deepseek/src/adapter.ts:151-163`
 
 ```ts
         const response = await fetch(messagesURL, {
@@ -282,7 +300,7 @@ export function messagesApiRoot(baseURL: string): string {
         })
 ```
 
-**Evidence** `transport.ts:34-54`
+**Evidence** `packages/llm/llm-deepseek/src/transport.ts:34-54`
 
 ```ts
 export function providerError(raw, status, headers?): LlmError {

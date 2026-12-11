@@ -137,7 +137,7 @@ class TurnRuntime:
 
 **DSH 事实**：ToolDefinition 有 output schema/render/execute/timeout/concurrency-safe/presentation；pipeline 做参数快照、policy、approval、guard、结果归一化。
 
-**Evidence** `packages/core/tools/src/contracts.ts:57-100`
+**Evidence** `packages/core/tools/src/contracts.ts:57-172`
 
 ```ts
 export interface ToolDefinition extends ToolSchema {

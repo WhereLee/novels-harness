@@ -103,7 +103,7 @@
 
 `compaction/start` 记录 `compactionId`、可选 `sourceCommandId`、以及 `turn: number | null`。数字 turn 表示自动事务严格嵌套在那个 open turn 内；`null` 表示 manual standalone 事务。
 
-**Evidence** `packages/compaction/compaction/src/types.ts:17-33`
+**Evidence** `packages/compaction/compaction/src/types.ts:17-34`
 
 ```ts
 declare module '@deepseek-ai/dsh-session/types' {
@@ -369,7 +369,7 @@ export interface CompactionResult {
 
 `compactNow()` 先 `signal.throwIfAborted()`，再调用 `agent.runMaintenance()`。在 maintenance 中，它把 agent signal 与 caller signal 合并；没有 safe range 时返回 `null` 且不写任何事件；有 range 时用 `owner: null`、`stability: 'selected-span'` 和 `flush: () => ctx.sessions.flush(session)` 执行事务。
 
-**Evidence** `packages/compaction/compaction-basic/src/index.ts:444-463`
+**Evidence** `packages/compaction/compaction-basic/src/index.ts:444-468`
 
 ```ts
       return agent.runMaintenance(async (agentSignal) => {
@@ -581,7 +581,7 @@ export function toolPairingBalancedAfter(session: Session, seq: SessionSeq): boo
 
 `validateSurfaceRegion()` 要求 start/end 都在当前 surface 上，start 的位置不能晚于 end；如果 start 是位置 0 且第 0 个节点是 system head，拒绝（初始 system message 受保护）；start 之前的 cut 必须 balanced，end 之后的 cut 也必须 balanced（否则会切断一对 tool call/result，或 step 仍未关闭）。
 
-**Evidence** `packages/compaction/compaction-basic/src/region.ts:341-360`
+**Evidence** `packages/compaction/compaction-basic/src/region.ts:340-360`
 
 ```ts
   const startIdx = nodes.indexOf(start)
@@ -720,7 +720,7 @@ function prepareCompaction(
 
 summarizer 失败时，`summarizeCompaction()` 先检查 signal；如果未被取消，重新 `assertStable()`，然后调用 `compaction/summary-error` waterfall 的 `recover()`。只有 recovery 返回 true 才重新 prepare 并重试；否则抛出原错误。
 
-**Evidence** `packages/compaction/compaction-basic/src/region.ts:403-415`
+**Evidence** `packages/compaction/compaction-basic/src/region.ts:402-415`
 
 ```ts
   let summaryResult: SummaryResult
@@ -982,7 +982,7 @@ function summaryText(
 
 默认 `summarizeWithLlm()` 把 compaction instruction 作为**最后一条 user message**，前面是对话自己的 system head、tools 和 selected messages。这样 auxiliary call 是最后一次 routed request 的真实 prefix，provider 的 KV cache 可以复用；`purpose: 'compaction'` 标记请求用途。
 
-**Evidence** `packages/compaction/compaction-basic/src/summarizer.ts:121-139`
+**Evidence** `packages/compaction/compaction-basic/src/summarizer.ts:121-140`
 
 ```ts
   const assembler = new BlockAssembler()
@@ -1040,7 +1040,7 @@ system-prompt 的 `sectionAdmissions` 投影在收到 `compaction/summary` 时�
   }
 ```
 
-**Evidence** `packages/core/system-prompt/src/admission.ts:95-97`
+**Evidence** `packages/core/system-prompt/src/admission.ts:94-97`
 
 ```ts
   const complete = sections.some(section => section.complete)
@@ -1057,7 +1057,7 @@ system-prompt 的 `sectionAdmissions` 投影在收到 `compaction/summary` 时�
 
 `ToolResultPruner.pruneContent(blocks)` 先按 Unicode code point 统计 text 总长度；如果不超过 `thresholdChars`，返回 `null`（不替换）。否则保留前 `headChars` 个 code point 和后 `tailChars` 个 code point，中间插入固定 marker `\n\n[... tool result middle pruned ...]\n\n`。非 text block 原样保留，且保持顺序。
 
-**Evidence** `packages/compaction/compaction-tool-result-pruner/src/index.ts:83-110`
+**Evidence** `packages/compaction/compaction-tool-result-pruner/src/index.ts:83-111`
 
 ```ts
   pruneContent(blocks: readonly ContentBlock[]): ContentBlock[] | null {
@@ -1131,7 +1131,7 @@ export const DEFAULTS: ResolvedConfig = deepFreeze({
 3. append `compaction/prune`，`shadowedTokenCount` 用 `tokenMeter.estimateMessage(original)`。
 4. append 新的 `tool/result`，保留完整 `event.data` / source（含 callId），只替换 `message`；surfaceOp 是单节点 replace，`sourceEventSeqs: [seq]`。
 
-**Evidence** `packages/compaction/compaction-tool-result-pruner/src/index.ts:147-171`
+**Evidence** `packages/compaction/compaction-tool-result-pruner/src/index.ts:147-179`
 
 ```ts
     for (const { seq, event } of candidates) {
@@ -1427,7 +1427,7 @@ manual 使用 `stability: 'selected-span'`，所以 summarization 期间注入�
 
 在 commit `da0d984` 的 `compaction-basic` 源码中，自动注册的监听器只有 `agent/pre-step`、`agent/status`、`session/event` 和 `agent/request-error`；模型切换在 `agent/pre-step` 内通过 `switchedHeader()` 处理，而不是单独的 `agent/request` listener。本页结论以这段源码为准；如果后续加入 `agent/request` 逻辑，需要重新核对。
 
-**Evidence** `packages/compaction/compaction-basic/src/index.ts:229-240`
+**Evidence** `packages/compaction/compaction-basic/src/index.ts:229-241`
 
 ```ts
     ctx.on('agent/status', ({ agent, status }) => {

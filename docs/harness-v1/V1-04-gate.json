@@ -1,0 +1,37 @@
+[
+  {
+    "gate": "G0",
+    "command": "python --version; python -m pytest --version; python -m ruff --version; (cd ../dsh-src && git rev-parse HEAD)",
+    "output_summary": "Python 3.13.7, pytest 9.1.0, ruff 0.15.17, DSH HEAD da0d9842537f4ce472691d53ad9467eaa5a0b0a8 matches STATE.json pin",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G1",
+    "command": "python scripts/audit_evidence.py",
+    "output_summary": "checked=1060 missing_path=0 bad_range=0 snippet_miss=0 page_without_evidence=0 (exit 0); V1-04 evidence.json 30 records, all source_verified with drift recorded where applicable",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G2",
+    "command": "python -m pytest -q; python -m ruff check src tests scripts; grep empty-assert audit over tests/test_harness_v1_04_*.py",
+    "output_summary": "664 passed, 4 skipped (skips are live-LLM gated); ruff All checks passed; assertion audit found no 'assert True', 'assert False', or bare-truthy asserts, only concrete equality/membership checks",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G3",
+    "command": "python -m pytest tests/test_harness_v1_04_agent.py tests/test_harness_v1_04_nonfiction_smoke.py -q",
+    "output_summary": "18 passed; C05 seed covers turn/step order, steer boundary, cancel, retry pair, approval pair, budget, resume, max-tokens, identity recheck, non-fiction smoke",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G5",
+    "command": "PYTHONPATH=src python scripts/v1_04_smoke.py",
+    "output_summary": "non-test consumer exit 0; verdict pass; seq=20 model_calls=3 steps=3 tool_calls=2 tool_results=2 turn_end={\"kind\":\"completed\"}; event stream agent/inbox/spliced..turn/end",
+    "result": "PASS",
+    "date": "2026-12-11"
+  }
+]

@@ -267,6 +267,12 @@ class RetryExecutor:
                 try:
                     chunk = next(iterator)
                 except StopIteration:
+                    if cancel.cancelled:
+                        return accumulator.finish_aborted(
+                            LlmError.create(
+                                "LLM call was cancelled", ABORTED
+                            ).failure
+                        )
                     return accumulator.finish()
                 except Exception as error:
                     return self._settle_failure(accumulator, error, cancel)

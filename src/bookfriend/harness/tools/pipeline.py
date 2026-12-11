@@ -10,7 +10,13 @@ from typing import Any, Callable, Mapping
 
 from ..llm.cancel import CancelReason, CancelToken
 from ..llm.types import TextBlock, ToolCallBlock
-from .approval import ApprovalProvider, ApprovalRequest, PreToolDecision
+from .approval import (
+    ApprovalAudit,
+    ApprovalProvider,
+    ApprovalRequest,
+    PostToolDecision,
+    PreToolDecision,
+)
 from .errors import (
     APPROVAL_CANCELLED,
     APPROVAL_REJECTED,
@@ -150,10 +156,19 @@ class ToolPipeline:
         *,
         approval: ApprovalProvider | None = None,
         pre_execute: Callable[[ToolExecution], PreToolDecision] | None = None,
+        post_execute: Callable[[ToolExecution, ToolResult], PostToolDecision | None]
+        | None = None,
+        approval_audit: ApprovalAudit | None = None,
+        source_registry: ToolRegistry | None = None,
+        checkpoint: Callable[[], None] | None = None,
     ) -> None:
         self.registry = registry
         self.approval = approval
         self.pre_execute = pre_execute
+        self.post_execute = post_execute
+        self.approval_audit = approval_audit
+        self.source_registry = source_registry
+        self.checkpoint = checkpoint
 
     def prepare(
         self,
@@ -253,6 +268,29 @@ class ToolPipeline:
         if cancel is not None and cancel.cancelled:
             return self.abort_before_dispatch(prepared.execution.call)
         definition = prepared.execution.definition
+        if self.source_registry is not None:
+            try:
+                current = self.source_registry.get(definition.name)
+            except Exception:
+                current = None
+            if current is not definition:
+                return failure_result(
+                    prepared.execution.call,
+                    UNKNOWN_TOOL,
+                    f'unknown tool "{definition.name}"',
+                    name="ToolNotFoundError",
+                )
+        if self.checkpoint is not None:
+            try:
+                self.checkpoint()
+            except Exception as error:
+                return failure_result(
+                    prepared.execution.call,
+                    TOOL_ERROR,
+                    f'tool "{definition.name}" checkpoint failed: '
+                    f"{_safe_message(error)}",
+                    name="ToolCheckpointError",
+                )
         timeout_s = definition.timeout_s
         deadline = (
             CancelToken.deadline(timeout_s, CancelReason.DEADLINE)
@@ -500,6 +538,17 @@ class ToolPipeline:
             reason=decision.reason,
             cancel=cancel,
         )
+        audit_id: str | None = None
+        if self.approval_audit is not None:
+            try:
+                audit_id = _approval_id(self.approval_audit, request)
+            except Exception:
+                return failure_result(
+                    execution.call,
+                    APPROVAL_UNAVAILABLE,
+                    f'tool "{name}" approval audit could not be recorded',
+                    name="ApprovalError",
+                )
         try:
             outcome = self.approval.request(request)
         except Exception:
@@ -511,6 +560,18 @@ class ToolPipeline:
             "unavailable",
         }:
             outcome = "unavailable"
+        if audit_id is not None:
+            try:
+                self.approval_audit.decided(  # type: ignore[union-attr]
+                    audit_id, _audit_outcome(outcome)
+                )
+            except Exception:
+                return failure_result(
+                    execution.call,
+                    APPROVAL_UNAVAILABLE,
+                    f'tool "{name}" approval decision could not be recorded',
+                    name="ApprovalError",
+                )
         if outcome == "allow_once":
             return None
         if outcome == "cancelled" and cancel is not None and cancel.cancelled:
@@ -557,8 +618,23 @@ class ToolPipeline:
         result: ToolResult,
     ) -> ToolResult:
         definition = prepared.execution.definition
+        contexts: tuple[dict[str, Any], ...] = ()
+        concludes = False
+        if self.post_execute is not None:
+            try:
+                decision = self.post_execute(prepared.execution, result)
+            except Exception:
+                decision = None
+            if isinstance(decision, PostToolDecision):
+                contexts = tuple(decision.additional_contexts)
+                concludes = decision.concludes_turn and not result.is_error
         if definition.present_result is None:
-            return replace(result, call_view=prepared.call_view)
+            return replace(
+                result,
+                call_view=prepared.call_view,
+                additional_contexts=contexts,
+                concludes_turn=concludes,
+            )
         try:
             view = definition.present_result(
                 prepared.execution.arguments,
@@ -576,6 +652,8 @@ class ToolPipeline:
             result,
             call_view=prepared.call_view,
             result_view=view,
+            additional_contexts=contexts,
+            concludes_turn=concludes,
         )
 
     @staticmethod
@@ -683,6 +761,17 @@ def _safe_message(error: BaseException) -> str:
     if isinstance(text, str):
         return str.__str__(text) or type(error).__name__
     return type(error).__name__
+
+
+def _approval_id(audit: ApprovalAudit, request: ApprovalRequest) -> str:
+    request_id = audit.asked(request.tool_name, request.call_id, request.reason)
+    if not isinstance(request_id, str) or not request_id:
+        raise ValueError("approval audit returned an invalid id")
+    return request_id
+
+
+def _audit_outcome(outcome: str) -> str:
+    return "allowed-once" if outcome == "allow_once" else outcome
 
 
 __all__ = ["PreparedToolCall", "ToolPipeline"]

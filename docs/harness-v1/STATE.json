@@ -4,10 +4,20 @@
   "dsh_path": "C:\\Users\\lrs\\Desktop\\btxt\\dsh-src",
   "dsh_commit": "da0d9842537f4ce472691d53ad9467eaa5a0b0a8",
   "current_v1": "V1-04",
-  "step": "S0",
-  "status": "awaiting_user_confirmation",
+  "step": "S8",
+  "status": "in_progress",
+  "workflow": "S0 范围裁决 -> S1 取证 -> S2 设计 -> S3 确认 -> S4 实现 -> S5 回归 -> S6 自审 -> S7 独立审查 -> S8 修复复审 -> S9 接线 -> S10 文档同步 -> S11 提交 -> S12 下一阶段；Gate G0-G6 见 docs/开发404.md §5",
   "last_commit": "e62f5f7",
   "updated_at": "2026-12-11",
+  "user_authorization": {
+    "date": "2026-12-11",
+    "scope": "V1-04..V1-11 连续执行；每 V1 完成并经独立审查收敛后不停下等待，直接进入下一 V1；S3/S12 的逐阶段等待确认由本次授权覆盖。例外：Gate NO-GO、连续两轮阻塞项、需要改变已裁决范围时必须停下报告。",
+    "decisions": [
+      "接受删除 max_steps 硬上限，改为命名、可配置、可观测的 token/时间预算（D-05）",
+      "system prompt 组装归 V1-05，V1-04 只负责调用 V1-05 的 section 组装",
+      "durable llm/retry、tool/call|result、approval/asked|decided 与 checkpoint 屏障全部纳入 V1-04"
+    ]
+  },
   "stages": {
     "V1-01": {"module": "complete", "wired": "none", "note": "typed event / JSONL / repair / 5 projections；缺口 fork/checkpoint/query/restore 见 DECISIONS.md"},
     "V1-02a": {"module": "complete", "wired": "none", "note": "三协议 runtime；retry 落账悬空 → V1-04"},

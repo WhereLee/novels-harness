@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Sequence
+from typing import Callable, Sequence
 
 from ..llm.cancel import CancelToken
 from ..llm.types import ToolCallBlock
@@ -16,9 +16,14 @@ from .types import ToolResult
 class ToolBatchResult:
     results: tuple[ToolResult, ...]
     aborted: bool = False
+    additional_contexts: tuple[dict, ...] = ()
+    concluded: bool = False
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "results", tuple(self.results))
+        object.__setattr__(
+            self, "additional_contexts", tuple(self.additional_contexts)
+        )
 
 
 def execute_tool_batch(
@@ -27,52 +32,84 @@ def execute_tool_batch(
     *,
     cancel: CancelToken | None = None,
     max_parallel: int = 10,
+    on_start: Callable[[ToolCallBlock], None] | None = None,
+    on_settle: Callable[[ToolResult], None] | None = None,
+    before_dispatch: Callable[[], None] | None = None,
 ) -> ToolBatchResult:
     if type(max_parallel) is not int or max_parallel <= 0:
         raise ValueError("max_parallel must be a positive integer")
     results: list[ToolResult] = []
     aborted = False
     index = 0
-    pending: PreparedToolCall | ToolResult | None = None
+    pending: PreparedToolCall | None = None
+
+    def start(call: ToolCallBlock) -> None:
+        if on_start is not None:
+            on_start(call)
+
+    def settle(result: ToolResult) -> None:
+        if on_settle is not None:
+            on_settle(result)
+        results.append(result)
+
+    def checkpoint_failure(call: ToolCallBlock, error: BaseException) -> ToolResult:
+        return pipeline.internal_failure(call, error)
+
     while index < len(calls):
         if cancel is not None and cancel.cancelled:
-            for call in calls[index:]:
-                results.append(pipeline.abort_before_dispatch(call))
+            for offset, call in enumerate(calls[index:]):
+                # A prefetched barrier candidate already wrote its tool/call;
+                # DSH breaks before startCall, so abort must not start it twice.
+                if not (offset == 0 and pending is not None):
+                    start(call)
+                settle(pipeline.abort_before_dispatch(call))
+            pending = None
             aborted = True
             break
         if pending is not None:
             first = pending
             pending = None
         else:
+            start(calls[index])
+            first = None
+        if first is None:
             try:
                 first = pipeline.prepare(calls[index], cancel)
             except Exception as error:
-                results.append(pipeline.internal_failure(calls[index], error))
+                settle(pipeline.internal_failure(calls[index], error))
                 index += 1
                 continue
         if isinstance(first, ToolResult):
-            results.append(first)
+            settle(first)
             index += 1
             continue
         if pipeline.execution_mode(first) == "exclusive":
+            if before_dispatch is not None:
+                try:
+                    before_dispatch()
+                except Exception as error:
+                    settle(
+                        checkpoint_failure(first.execution.call, error)
+                    )
+                    index += 1
+                    continue
             try:
-                results.append(pipeline.dispatch(first, cancel))
+                settle(pipeline.dispatch(first, cancel))
             except Exception as error:
-                results.append(
-                    pipeline.internal_failure(first.execution.call, error)
-                )
+                settle(pipeline.internal_failure(first.execution.call, error))
             index += 1
             continue
 
-        slots: list[PreparedToolCall | ToolResult] = [first]
+        slots: list[PreparedToolCall | ToolResult | None] = [first]
         next_index = index + 1
         while next_index < len(calls) and len(slots) < max_parallel:
+            if cancel is not None and cancel.cancelled:
+                break
+            start(calls[next_index])
             try:
                 candidate = pipeline.prepare(calls[next_index], cancel)
             except Exception as error:
-                slots.append(
-                    pipeline.internal_failure(calls[next_index], error)
-                )
+                slots.append(pipeline.internal_failure(calls[next_index], error))
                 next_index += 1
                 continue
             if isinstance(candidate, ToolResult):
@@ -85,11 +122,19 @@ def execute_tool_batch(
             slots.append(candidate)
             next_index += 1
 
-        dispatched = [
-            (position, slot)
-            for position, slot in enumerate(slots)
-            if isinstance(slot, PreparedToolCall)
-        ]
+        dispatched: list[tuple[int, PreparedToolCall]] = []
+        for position, slot in enumerate(slots):
+            if not isinstance(slot, PreparedToolCall):
+                continue
+            if before_dispatch is not None:
+                try:
+                    before_dispatch()
+                except Exception as error:
+                    slots[position] = checkpoint_failure(
+                        slot.execution.call, error
+                    )
+                    continue
+            dispatched.append((position, slot))
         settled: dict[int, ToolResult] = {}
         if dispatched:
             with ThreadPoolExecutor(
@@ -111,11 +156,24 @@ def execute_tool_batch(
                             error,
                         )
         for position, slot in enumerate(slots):
-            results.append(slot if isinstance(slot, ToolResult) else settled[position])
+            if isinstance(slot, ToolResult):
+                settle(slot)
+            else:
+                assert isinstance(slot, PreparedToolCall)
+                settle(settled[position])
         index = next_index
 
     aborted = aborted or (cancel is not None and cancel.cancelled)
-    return ToolBatchResult(tuple(results), aborted=aborted)
+    contexts: list[dict] = []
+    for result in results:
+        contexts.extend(result.additional_contexts)
+    concluded = any(result.concludes_turn for result in results)
+    return ToolBatchResult(
+        tuple(results),
+        aborted=aborted,
+        additional_contexts=tuple(contexts),
+        concluded=concluded,
+    )
 
 
 __all__ = ["ToolBatchResult", "execute_tool_batch"]

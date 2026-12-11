@@ -1,9 +1,12 @@
 """Harness tool runtime: definitions, registry, pipeline, and batch."""
 
 from .approval import (
+    ApprovalAudit,
+    ApprovalDecision,
     ApprovalOutcome,
     ApprovalProvider,
     ApprovalRequest,
+    PostToolDecision,
     PreToolDecision,
 )
 from .batch import ToolBatchResult, execute_tool_batch
@@ -71,6 +74,8 @@ __all__ = [
     "APPROVAL_CANCELLED",
     "APPROVAL_REJECTED",
     "APPROVAL_UNAVAILABLE",
+    "ApprovalAudit",
+    "ApprovalDecision",
     "ApprovalOutcome",
     "ApprovalProvider",
     "ApprovalRequest",
@@ -84,6 +89,7 @@ __all__ = [
     "INVALID_TOOL_OUTPUT",
     "JsonSnapshotError",
     "PreToolDecision",
+    "PostToolDecision",
     "PreparedToolCall",
     "ReadFileLine",
     "ReadResultView",

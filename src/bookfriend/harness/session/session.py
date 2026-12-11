@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 from typing import Any, Iterable, Protocol, Sequence
 
@@ -56,6 +57,7 @@ class Session:
             raise SessionValidationError("inherited_event_count must be non-negative")
         self.header = header
         self.inherited_event_count = inherited_event_count
+        self._lock = threading.RLock()
         self._events: list[SessionEvent] = []
         self._surface = SessionSurface()
         self._sink = sink
@@ -94,12 +96,24 @@ class Session:
         return self.header.id
 
     @property
+    def lock(self) -> threading.RLock:
+        """Reentrant lock serializing appends and stable read snapshots."""
+
+        return self._lock
+
+    @property
     def seq(self) -> int:
         return len(self._events)
 
     @property
     def events(self) -> tuple[SessionEvent, ...]:
         return tuple(self._events)
+
+    def snapshot(self) -> tuple[int, tuple[SessionEvent, ...]]:
+        """Return a seq-stable view for compound projection reads."""
+
+        with self._lock:
+            return len(self._events), tuple(self._events)
 
     @property
     def persisted_event_count(self) -> int:
@@ -155,8 +169,9 @@ class Session:
     def derive_messages(self) -> list[dict[str, Any]]:
         """Model-visible history: the surface after replace shadowing."""
 
-        self._assert_open()
-        return self._surface.derive_messages(self._event_map())
+        with self._lock:
+            self._assert_open()
+            return self._surface.derive_messages(self._event_map())
 
     def derive_event_message(self, event: SessionEvent) -> dict[str, Any] | None:
         return derive_event_message(event)
@@ -202,74 +217,76 @@ class Session:
     def append_events(self, inputs: Sequence[EventInput]) -> list[SessionEvent]:
         """Validate and append a contiguous batch atomically."""
 
-        self._assert_writable()
-        if not inputs:
-            return []
-        stamp = now_ms()
-        candidates: list[SessionEvent] = []
-        known_seqs = {event.seq for event in self._events}
-        for index, item in enumerate(inputs):
-            data = json_value(item.data)
-            event = SessionEvent(
-                seq=len(self._events) + index,
-                time=stamp if item.time is None else int(item.time),
-                type=item.type,
-                data=data,
-                surface_op=item.surface_op,
-                source_event_seqs=tuple(int(seq) for seq in item.source_event_seqs),
-                ignorable=item.ignorable,
-            )
-            validate_event(event)
-            missing = set(event.source_event_seqs) - known_seqs
-            if missing:
-                raise SessionValidationError(
-                    "source_event_seqs reference unknown events: "
-                    + ", ".join(str(seq) for seq in sorted(missing))
+        with self._lock:
+            self._assert_writable()
+            if not inputs:
+                return []
+            stamp = now_ms()
+            candidates: list[SessionEvent] = []
+            known_seqs = {event.seq for event in self._events}
+            for index, item in enumerate(inputs):
+                data = json_value(item.data)
+                event = SessionEvent(
+                    seq=len(self._events) + index,
+                    time=stamp if item.time is None else int(item.time),
+                    type=item.type,
+                    data=data,
+                    surface_op=item.surface_op,
+                    source_event_seqs=tuple(int(seq) for seq in item.source_event_seqs),
+                    ignorable=item.ignorable,
                 )
-            candidates.append(event)
-            known_seqs.add(event.seq)
+                validate_event(event)
+                missing = set(event.source_event_seqs) - known_seqs
+                if missing:
+                    raise SessionValidationError(
+                        "source_event_seqs reference unknown events: "
+                        + ", ".join(str(seq) for seq in sorted(missing))
+                    )
+                candidates.append(event)
+                known_seqs.add(event.seq)
 
-        probe = SessionSurface(list(self._surface.nodes))
-        for event in candidates:
-            probe.apply(event)
+            probe = SessionSurface(list(self._surface.nodes))
+            for event in candidates:
+                probe.apply(event)
 
-        if self._sink is not None:
-            self._sink.append(candidates)
-        self._events.extend(candidates)
-        for event in candidates:
-            self._surface.apply(event)
-        self._persisted_event_count = len(self._events)
-        return candidates
+            if self._sink is not None:
+                self._sink.append(candidates)
+            self._events.extend(candidates)
+            for event in candidates:
+                self._surface.apply(event)
+            self._persisted_event_count = len(self._events)
+            return candidates
 
     def append_committed(self, events: Sequence[SessionEvent]) -> None:
         """Append already-assigned events through the same sink contract."""
 
-        self._assert_writable()
-        if not events:
-            return
-        known_seqs = {event.seq for event in self._events}
-        for index, event in enumerate(events):
-            if event.seq != len(self._events) + index:
-                raise SessionValidationError(
-                    f"committed batch is not contiguous at {event.seq}"
-                )
-            validate_event(event)
-            missing = set(event.source_event_seqs) - known_seqs
-            if missing:
-                raise SessionValidationError(
-                    "source_event_seqs reference unknown events: "
-                    + ", ".join(str(seq) for seq in sorted(missing))
-                )
-            known_seqs.add(event.seq)
-        probe = SessionSurface(list(self._surface.nodes))
-        for event in events:
-            probe.apply(event)
-        if self._sink is not None:
-            self._sink.append(events)
-        self._events.extend(events)
-        for event in events:
-            self._surface.apply(event)
-        self._persisted_event_count = len(self._events)
+        with self._lock:
+            self._assert_writable()
+            if not events:
+                return
+            known_seqs = {event.seq for event in self._events}
+            for index, event in enumerate(events):
+                if event.seq != len(self._events) + index:
+                    raise SessionValidationError(
+                        f"committed batch is not contiguous at {event.seq}"
+                    )
+                validate_event(event)
+                missing = set(event.source_event_seqs) - known_seqs
+                if missing:
+                    raise SessionValidationError(
+                        "source_event_seqs reference unknown events: "
+                        + ", ".join(str(seq) for seq in sorted(missing))
+                    )
+                known_seqs.add(event.seq)
+            probe = SessionSurface(list(self._surface.nodes))
+            for event in events:
+                probe.apply(event)
+            if self._sink is not None:
+                self._sink.append(events)
+            self._events.extend(events)
+            for event in events:
+                self._surface.apply(event)
+            self._persisted_event_count = len(self._events)
 
     def compact(
         self,
@@ -301,19 +318,21 @@ class Session:
         )
 
     def flush(self) -> None:
-        self._assert_open()
-        if self._sink is not None:
-            self._sink.flush()
-
-    def close(self) -> None:
-        if self._closed:
-            return
-        try:
+        with self._lock:
+            self._assert_open()
             if self._sink is not None:
                 self._sink.flush()
-                self._sink.close()
-        finally:
-            self._closed = True
+
+    def close(self) -> None:
+        with self._lock:
+            if self._closed:
+                return
+            try:
+                if self._sink is not None:
+                    self._sink.flush()
+                    self._sink.close()
+            finally:
+                self._closed = True
 
     def __repr__(self) -> str:
         return f"Session(id={self.id!r}, seq={self.seq})"

@@ -966,7 +966,7 @@ export type TurnEndCancelCause = AgentCancelCause | { readonly kind: 'legacy' }
 
 `AssistantStreamAttempt` 同时维护两份结果：`stream` 是紧凑的 durable `AssistantStreamRecord[]`，`blocks()` 是 canonical content blocks，`interruptedBlocks()` 是取消时安全的可见前缀。`settle()` 先同步 append durable event，拿到 seq 后才发布 end frame；append 失败则 `abandon()` 并 rethrow。
 
-**Evidence** `packages/core/agent-loop/src/assistant-stream.ts:83-100`
+**Evidence** `packages/core/agent-loop/src/assistant-stream.ts:80-100`
 
 ```ts
   settle(
@@ -1300,7 +1300,7 @@ ReactLoopAgent.turn()
 
 其中“AgentLoop → Session → SystemPrompt”负责把 surface 变成 prompt；“Session → LLM”负责请求；“LLM → Tools → Session”负责把工具结果写回；“Session → 下一 step”通过 `deriveMessages()` 重新读取整条 surface，而不是在内存里拼接消息。
 
-**Evidence** `packages/core/agent-loop/src/agent.ts:294-296`
+**Evidence** `packages/core/agent-loop/src/agent.ts:294-297`
 
 ```ts
     const toolStep = ToolStep.capture(this.loopCtx.tools, this)

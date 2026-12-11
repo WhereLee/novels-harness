@@ -97,6 +97,12 @@ KNOWN_SESSION_EVENT_TYPES = frozenset(
         "request/header",
         "request/context",
         "session/end-seed",
+        # V1-04 agent loop durable vocabulary.
+        "agent/inbox/spliced",
+        "llm/retry",
+        "llm/retry-started",
+        "approval/asked",
+        "approval/decided",
         # Project extension: a generic agent-to-user clarification request.
         "ask/request",
         "ask/resolved",

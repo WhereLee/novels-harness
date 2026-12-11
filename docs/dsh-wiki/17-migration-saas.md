@@ -8,7 +8,7 @@
 
 本页的“DSH 事实”来自以下源码；具体机制见 `03-session.md`、`04-persistence.md`、`05-agent-loop.md`、`06-tools.md`、`09-subagents.md`、`10-orchestration.md`、`11-api-client.md`。迁移动作本身是【判断】。
 
-**Evidence** `packages/core/session/src/session.ts:24-41`
+**Evidence** `packages/core/session/src/session.ts:24-47`
 
 ```ts
 /**

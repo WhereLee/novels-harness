@@ -25,6 +25,32 @@ class ApprovalRequest:
 
 
 @dataclass(frozen=True)
+class ApprovalDecision:
+    """Durable audit identity and outcome for one approval question.
+
+    ``outcome`` uses the DSH vocabulary (``allowed-once`` …), while the
+    provider protocol keeps the local ``allow_once`` spelling.
+    """
+
+    request_id: str
+    outcome: str
+
+
+class ApprovalAudit(Protocol):
+    def asked(self, tool_name: str, call_id: str, reason: str | None) -> str: ...
+
+    def decided(self, request_id: str, outcome: str) -> None: ...
+
+
+@dataclass(frozen=True)
+class PostToolDecision:
+    """Effects a post-execute hook may add to one settled tool result."""
+
+    additional_contexts: tuple[dict[str, Any], ...] = ()
+    concludes_turn: bool = False
+
+
+@dataclass(frozen=True)
 class PreToolDecision:
     kind: Literal["allow", "deny", "ask", "cancel"]
     reason: str | None = None
@@ -38,10 +64,10 @@ class PreToolDecision:
             "cancel",
         }:
             raise ValueError("unsupported pre-tool decision kind")
-        for field in ("reason", "code"):
-            value = getattr(self, field)
+        for name in ("reason", "code"):
+            value = getattr(self, name)
             if value is not None and type(value) is not str:
-                raise TypeError(f"pre-tool decision {field} must be a string")
+                raise TypeError(f"pre-tool decision {name} must be a string")
 
 
 class ApprovalProvider(Protocol):
@@ -49,8 +75,11 @@ class ApprovalProvider(Protocol):
 
 
 __all__ = [
+    "ApprovalAudit",
+    "ApprovalDecision",
     "ApprovalOutcome",
     "ApprovalProvider",
     "ApprovalRequest",
+    "PostToolDecision",
     "PreToolDecision",
 ]

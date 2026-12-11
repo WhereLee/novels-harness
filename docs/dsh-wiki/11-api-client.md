@@ -1174,7 +1174,7 @@ const REMOTE_STREAM_CARRIER_CODE: RemoteStreamCarrierFailure['code'] = 'gateway/
     }, signal)) {
 ```
 
-**Evidence** `packages/api/session-controller/src/client/transport.ts:219-238`
+**Evidence** `packages/api/session-controller/src/client/transport.ts:219-239`
 
 ```ts
       if (frame.type === 'snapshot') {
@@ -1201,7 +1201,7 @@ const REMOTE_STREAM_CARRIER_CODE: RemoteStreamCarrierFailure['code'] = 'gateway/
       }
 ```
 
-**Evidence** `packages/api/session-controller/src/client/transport.ts:241-249`
+**Evidence** `packages/api/session-controller/src/client/transport.ts:241-250`
 
 ```ts
       if (frame.type === 'assistant-stream') {

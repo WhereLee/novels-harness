@@ -81,7 +81,7 @@ session/end-seed
 
 【DSH 事实】`turn()` 先 append `turn/start`，再 claim 输入；每个 step append `step/start`/`step/end`；`turn/end` 在 finally 中关闭。
 
-**Evidence** `packages/core/agent-loop/src/agent.ts:314-348`
+**Evidence** `packages/core/agent-loop/src/agent.ts:314-350`
 
 ```ts
 private async turn(): Promise<boolean> {
@@ -135,7 +135,7 @@ inject(input: UserMessage): void { this.send(input, 'next-step', false) }
 
 【DSH 事实】ToolDefinition 有 canonical output schema、render、execute、timeout、concurrency-safe、presentation；pipeline 负责 lookup、参数快照、policy、approval、guard、execute、post-execute、结果归一化。
 
-**Evidence** `packages/core/tools/src/contracts.ts:57-100`
+**Evidence** `packages/core/tools/src/contracts.ts:57-172`
 
 ```ts
 export interface ToolDefinition extends ToolSchema {
@@ -312,7 +312,7 @@ export interface SubagentActivation {
 }
 ```
 
-**Evidence** `packages/jobs/jobs/src/index.ts:89-114`
+**Evidence** `packages/jobs/jobs/src/index.ts:89-177`
 
 ```ts
 export abstract class JobRegistry extends Service {
