@@ -1,8 +1,9 @@
 {
-  "generatedAt": "2026-12-11T21:03:43.581677+00:00",
+  "generatedAt": "2026-12-11T21:38:42.814752+00:00",
   "provenance": {
-    "commit": "210a18e352b86495cae4dfcd54bd3e4ab83fe372",
-    "dirty": true,
+    "commit": "6d01f455dacf8b97fcc1a827a83d693c42f675a5",
+    "codeCommit": "a945ff13552a937723824cb156af36cae946cd53",
+    "dirty": false,
     "dirtyCode": false,
     "codePaths": [
       "src",
@@ -10,12 +11,14 @@
       "tests",
       "web-next/src",
       "pyproject.toml"
-    ]
+    ],
+    "command": "python scripts/v1_10b_evidence_scan.py"
   },
   "status": "passed",
   "scanned": [
     "docs\\harness-v1\\V1-10b-browser.json",
     "docs\\harness-v1\\V1-10b-concurrency.json",
+    "docs\\harness-v1\\V1-10b-conformance.json",
     "docs\\harness-v1\\V1-10b-evidence-scan.json",
     "docs\\harness-v1\\V1-10b-evidence.json",
     "docs\\harness-v1\\V1-10b-mutations.json",
