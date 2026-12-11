@@ -1,0 +1,193 @@
+[
+  {
+    "round": 1,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-11",
+    "implementation_commit": "1c0bb7e",
+    "verdict": "blocking_open",
+    "fix_commit_under_review": "1c0bb7e",
+    "findings": [
+      {
+        "id": "B1",
+        "severity": "blocking",
+        "file_line": "web-next/src/harness/transport.ts requestRepair/handleClose/handleOpen; store.ts applyRepair",
+        "evidence": "An in-flight repair page could resolve after a carrier reconnect and either fail() on the old generation or set live/cursor while a new baseline was awaiting accept. Fix: repair epoch invalidation on close/open/fail, queue reset, post-await epoch+status+generation checks, store.applyRepair only in repairing state, acceptBaseline rejects seq < cursor.",
+        "fix_commit": "1c0bb7e",
+        "re_review": "pass_after_round_2"
+      },
+      {
+        "id": "B2",
+        "severity": "blocking",
+        "file_line": "web-next/src/harness/*.test.ts",
+        "evidence": "Two-tab and lifecycle claims had no transport-level tests; the two-store test only applied the same patch twice and no test covered dispose/connect or reconnect timer duplicates. Fix: independent two-transport convergence, connect→dispose→connect, single-reconnect, in-flight repair, repair-behind-cursor and future-generation tests.",
+        "fix_commit": "1c0bb7e",
+        "re_review": "pass_after_round_2"
+      },
+      {
+        "id": "N1",
+        "severity": "non-blocking",
+        "file_line": "web-next/src/harness/store.ts applyRepair",
+        "evidence": "The page generation is echoed by the server, so the client generation check proves consistency with the URL, not server authority; documented as a non-security client guard.",
+        "fix_commit": null,
+        "re_review": "documented"
+      },
+      {
+        "id": "N2",
+        "severity": "non-blocking",
+        "file_line": "web-next/src/harness/store.ts acceptBaseline",
+        "evidence": "A baseline behind the cursor could regress the UI cursor; fixed by rejecting baselineSeq < cursor, with a test asserting the cursor does not move.",
+        "fix_commit": "1c0bb7e",
+        "re_review": "pass"
+      },
+      {
+        "id": "N3",
+        "severity": "non-blocking",
+        "file_line": "web-next/src/harness/transport.ts handleEnd/handleClose",
+        "evidence": "carrier-lost end followed by the real close event could schedule two reconnect timers; fixed by closing the socket before the shared close path and ignoring duplicate closes.",
+        "fix_commit": "1c0bb7e",
+        "re_review": "pass"
+      },
+      {
+        "id": "N4",
+        "severity": "non-blocking",
+        "file_line": "docs/harness-v1/V1-07-frontend-runtime.md §3.4",
+        "evidence": "The draft-dedupe description did not match the implemented last-entry text rule; doc updated.",
+        "fix_commit": "1c0bb7e",
+        "re_review": "pass"
+      },
+      {
+        "id": "N5",
+        "severity": "non-blocking",
+        "file_line": "web-next/src/harness/transport.ts cancel; store.ts clearPending; contract.ts patch fields",
+        "evidence": "Dead helpers removed (transport.cancel, clearPending); patch stateVersion/viewSchema remain lenient because the decoder only needs key/value and the V1-06 decoder is authoritative. contractVersion is not hard-rejected (forward-compatible read).",
+        "fix_commit": "1c0bb7e",
+        "re_review": "documented"
+      },
+      {
+        "id": "N6",
+        "severity": "non-blocking",
+        "file_line": "scripts/v1_07_demo.py argparse",
+        "evidence": "Demo default port 8010 contradicted the Vite proxy target 8000; default changed to 8000.",
+        "fix_commit": "1c0bb7e",
+        "re_review": "pass"
+      },
+      {
+        "id": "N7",
+        "severity": "non-blocking",
+        "file_line": "scripts/v1_07_demo.py DemoEngine.cancel/_finish",
+        "evidence": "Cancel could report true after the turn/end append but before _running cleared; _finish now holds the lock and converts a completed reason to aborted when cancellation won.",
+        "fix_commit": "1c0bb7e",
+        "re_review": "pass"
+      },
+      {
+        "id": "N8",
+        "severity": "non-blocking",
+        "file_line": "scripts/v1_07_demo.py submit/_run_turn exception paths",
+        "evidence": "Submit append failures could leave _running stuck and _run_turn exceptions left activeTurn open; both paths now finish with a turn/end error under the same lock.",
+        "fix_commit": "1c0bb7e",
+        "re_review": "pass"
+      },
+      {
+        "id": "N9",
+        "severity": "non-blocking",
+        "file_line": "scripts/v1_07_demo.py SPA catch-all",
+        "evidence": "Unnormalised DIST/path could read files outside dist; guarded with resolve().is_relative_to(dist_root).",
+        "fix_commit": "1c0bb7e",
+        "re_review": "pass"
+      },
+      {
+        "id": "N10",
+        "severity": "non-blocking",
+        "file_line": "web-next/src/features/harness/HarnessChatPage.tsx ask options",
+        "evidence": "Ask options bypassed canSend and could submit during a running turn; options now share the live && !running guard, and failed pending bubbles can be dismissed.",
+        "fix_commit": "1c0bb7e",
+        "re_review": "pass"
+      },
+      {
+        "id": "N11",
+        "severity": "non-blocking",
+        "file_line": "web-next/src/harness/*.test.ts",
+        "evidence": "Missing negative tests for future-generation items, repair seq < cursor, and submit HTTP failure were added.",
+        "fix_commit": "1c0bb7e",
+        "re_review": "pass"
+      }
+    ]
+  },
+  {
+    "round": 2,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-11",
+    "implementation_commit": "1c0bb7e",
+    "verdict": "blocking_open",
+    "fix_commit_under_review": "1c0bb7e",
+    "findings": [
+      {
+        "id": "R2-1",
+        "severity": "blocking",
+        "file_line": "web-next/src/harness/transport.ts socket handlers/handleOpen; store.ts proposeBaseline",
+        "evidence": "A stale socket's late open could resurrect a terminal/disposed runtime; handlers now capture the socket and drop events unless it is current, handleOpen guards disposed/terminal/ended/error, and proposeBaseline rejects terminal states.",
+        "fix_commit": "1c0bb7e",
+        "re_review": "pass"
+      },
+      {
+        "id": "R2-2",
+        "severity": "blocking",
+        "file_line": "web-next/src/harness/store.ts applyItem; transport.ts handleClose",
+        "evidence": "Items during the reconnecting window could advance the cursor and make the new baseline look stale; applyItem now returns ignored unless live, and reconnecting clears the staged baseline.",
+        "fix_commit": "1c0bb7e",
+        "re_review": "pass"
+      },
+      {
+        "id": "R2-3",
+        "severity": "blocking",
+        "file_line": "web-next/src/harness/transport.ts handleOpen/acceptNow/handleClose",
+        "evidence": "A second accept timer could survive a new open; timers are cleared on open/close/fail/accept, duplicate opens of the staged/current generation fail, and a newer generation replaces the staged baseline with one timer.",
+        "fix_commit": "1c0bb7e",
+        "re_review": "pass"
+      }
+    ]
+  },
+  {
+    "round": 3,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-11",
+    "implementation_commit": "1c0bb7e",
+    "verdict": "zero_blocking",
+    "fix_commit_under_review": "1c0bb7e",
+    "findings": [
+      {
+        "id": "R3-1",
+        "severity": "non-blocking",
+        "file_line": "web-next/src/harness/transport.test.ts",
+        "evidence": "Late events from a replaced socket and accept-timer cleanup lacked dedicated tests; added late-frame, timer-clear and staged-generation carrier-lost tests.",
+        "fix_commit": "1c0bb7e",
+        "re_review": "fixed_post_round"
+      },
+      {
+        "id": "R3-2",
+        "severity": "non-blocking",
+        "file_line": "web-next/src/harness/transport.ts dispose",
+        "evidence": "dispose did not invalidate an in-flight repair, leaving repairing=true on StrictMode-style reuse; dispose now invalidates repair and clears the queue.",
+        "fix_commit": "1c0bb7e",
+        "re_review": "fixed_post_round"
+      },
+      {
+        "id": "R3-3",
+        "severity": "non-blocking",
+        "file_line": "web-next/src/harness/transport.ts handleEnd/handleError",
+        "evidence": "An end/error for the staged generation during the accept delay compared against the lagging accepted generation; both now compare against the pending generation when present, with tests.",
+        "fix_commit": "1c0bb7e",
+        "re_review": "fixed_post_round"
+      },
+      {
+        "id": "R3-4",
+        "severity": "non-blocking",
+        "file_line": "web-next/src/harness/transport.ts handleOpen",
+        "evidence": "A stale-generation open now fails explicitly instead of waiting silently (backend restart / generation reset), and a test asserts the error state.",
+        "fix_commit": "1c0bb7e",
+        "re_review": "fixed_post_round"
+      }
+    ],
+    "round_summary": "3 rounds; round 1 and 2 blocking_open, round 3 zero_blocking; post-round non-blocking fixes committed with the phase implementation."
+  }
+]

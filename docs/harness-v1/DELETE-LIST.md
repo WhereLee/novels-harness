@@ -34,3 +34,6 @@
 ## 已完成 V1 的删除状态
 
 - V1-01~03：无删除项（它们只新增 harness 模块，未接生产；旧栈仍在，由后续 V1 承接）。
+- V1-04：`max_steps` 硬上限已删除（D-05）。
+- V1-06：生产 SSE/mux 删除项未在 V1-06 S9 执行，随 cutover 归 V1-10b（D-12/D-30 的同一承接逻辑；生产路径仍未 import harness）。
+- V1-07：`api.ts` 手写 SSE 解析与 `BookPage` transcript effect 未在 V1-07 S9 删除，按 D-30 延期至 V1-10b S9；路径漂移已在 D-30 记录。

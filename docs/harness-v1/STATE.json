@@ -3,11 +3,11 @@
   "plan": "docs/开发404.md",
   "dsh_path": "C:\\Users\\lrs\\Desktop\\btxt\\dsh-src",
   "dsh_commit": "da0d9842537f4ce472691d53ad9467eaa5a0b0a8",
-  "current_v1": "V1-07",
+  "current_v1": "V1-08",
   "step": "S0",
   "status": "in_progress",
   "workflow": "S0 范围裁决 -> S1 取证 -> S2 设计 -> S3 确认 -> S4 实现 -> S5 回归 -> S6 自审 -> S7 独立审查 -> S8 修复复审 -> S9 接线 -> S10 文档同步 -> S11 提交 -> S12 下一阶段；Gate G0-G6 见 docs/开发404.md §5",
-  "last_commit": "3f59a8f",
+  "last_commit": "1c0bb7e",
   "updated_at": "2026-12-11",
   "user_authorization": {
     "date": "2026-12-11",
@@ -55,14 +55,14 @@
       "note": "五轮独立审查 zero_blocking；804 passed/4 skipped；C07 50 passed；脚本 + 真实浏览器 trace 落盘；S11 commit 3f59a8f（含 push）；进入 V1-07"
     },
     "V1-07": {
-      "module": "not_started",
-      "wired": "none",
-      "note": "S0 范围裁决：frontend projection runtime；依赖 V1-06 fixture"
+      "module": "complete",
+      "wired": "script+browser",
+      "note": "web-next projection store/mux transport/optimistic input/reconnect/repair + /harness 页面；三轮回审查 zero_blocking；C08 53 tests；两标签真实浏览器 trace；commit 1c0bb7e；D-30 延期旧前端删除至 V1-10b"
     },
     "V1-08": {
       "module": "not_started",
       "wired": "none",
-      "note": "Subagent activation（旧编号 V1-09）"
+      "note": "S0 范围裁决：Subagent activation（原 V1-09）；依赖 V1-01、V1-04、V1-06"
     },
     "V1-09": {
       "module": "not_started",
@@ -87,8 +87,10 @@
     "delete_list": "docs/harness-v1/DELETE-LIST.md",
     "conformance_seeds": "docs/harness-v1/CONFORMANCE-SEEDS.md",
     "history": "docs/harness-v1/HISTORY.md",
-    "gate": "docs/harness-v1/V1-06-gate.json",
-    "wiring": "docs/harness-v1/V1-06-browser.json"
+    "gate": "docs/harness-v1/V1-07-gate.json",
+    "wiring": "docs/harness-v1/V1-07-browser.json",
+    "review_ledger": "docs/harness-v1/V1-07-review-ledger.json",
+    "evidence": "docs/harness-v1/V1-07-evidence.json"
   },
   "blockers": [],
   "prerequisites": [
