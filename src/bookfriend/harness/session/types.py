@@ -195,8 +195,6 @@ class SurfaceOp:
             raise SessionValidationError("replace requires start_seq and end_seq")
         if self.start_seq < 0 or self.end_seq < 0:
             raise SessionValidationError("replace range must be non-negative")
-        if self.start_seq > self.end_seq:
-            raise SessionValidationError("replace start_seq must be <= end_seq")
 
     def to_record(self) -> str | dict[str, Any]:
         if self.op == "append":

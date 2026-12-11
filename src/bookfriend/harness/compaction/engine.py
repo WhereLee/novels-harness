@@ -227,6 +227,8 @@ class BasicCompactionEngine:
             )
         except RangeChangedError as error:
             raise ManualCompactionError(str(error), code="changed") from error
+        except ValueError as error:
+            raise ManualCompactionError(str(error), code="changed") from error
         if range_ is None:
             return None
         try:

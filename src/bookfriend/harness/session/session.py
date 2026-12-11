@@ -305,25 +305,30 @@ class Session:
     ) -> SessionEvent:
         """Replace a surface range with one message, preserving the raw log."""
 
-        if start_seq < 0 or end_seq < start_seq:
+        if start_seq < 0 or end_seq < 0:
             raise SessionValidationError("invalid compaction range")
         with self._lock:
             surface = self._surface.nodes
-            source = [seq for seq in surface if start_seq <= seq <= end_seq]
+            try:
+                start_position = surface.index(start_seq)
+                end_position = surface.index(end_seq)
+            except ValueError:
+                raise SessionValidationError(
+                    "compaction range endpoints must be current surface nodes"
+                ) from None
+            if start_position > end_position:
+                raise SessionValidationError(
+                    "compaction range start must precede end on the surface"
+                )
+            source = list(surface[start_position : end_position + 1])
             if not source:
                 raise SessionValidationError(
                     "compaction range contains no surface events"
                 )
-            start = source[0]
-            end = source[-1]
-            if start != start_seq or end != end_seq:
-                raise SessionValidationError(
-                    "compaction range endpoints must be current surface nodes"
-                )
             return self.append(
                 event_type,
                 message,
-                surface_op=SurfaceOp("replace", start, end),
+                surface_op=SurfaceOp("replace", start_seq, end_seq),
                 source_event_seqs=source,
             )
 

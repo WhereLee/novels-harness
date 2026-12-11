@@ -418,3 +418,103 @@ def test_legacy_system_not_first_is_refused_for_compaction() -> None:
     with pytest.raises(Exception) as error:
         select_range(session, measurement.nodes, retain_tokens=0)
     assert "system message is not the surface head" in str(error.value)
+
+
+def test_inverted_positional_surface_op_is_legal() -> None:
+    session = _session("inverted-op")
+    head = session.append(
+        "system/message",
+        {
+            "turn": 1,
+            "step": 1,
+            "message": {
+                "role": "system",
+                "content": [{"type": "text", "text": "v1"}],
+            },
+        },
+    ).seq
+    first = _user(session, "first")
+    _user(session, "kept")
+    replacement_head = session.append(
+        "system/message",
+        {
+            "turn": 1,
+            "step": 2,
+            "message": {
+                "role": "system",
+                "content": [{"type": "text", "text": "v2"}],
+            },
+        },
+        surface_op=SurfaceOp("replace", head, head),
+        source_event_seqs=(head,),
+    ).seq
+    # Surface is (replacement_head, first, kept): numeric 3 > 1, positions 0..1.
+    checkpoint = session.append(
+        "user/message",
+        {
+            "role": "user",
+            "content": [{"type": "text", "text": "checkpoint"}],
+            "source": {"kind": "compact-checkpoint", "compactionId": "c1"},
+        },
+        surface_op=SurfaceOp("replace", replacement_head, first),
+        source_event_seqs=(replacement_head, first),
+    )
+    assert session.surface_nodes[0] == checkpoint.seq
+    assert len(session.derive_messages()) == 2
+
+
+def test_inverted_shadowed_range_accepts_positional_span() -> None:
+    session = _session("inverted-shadow")
+    _user(session, "a")
+    _user(session, "b")
+    _user(session, "c")
+    session.append(
+        "compaction/prune",
+        {
+            "shadowedRange": {"start": 2, "end": 0},
+            "shadowedSeqs": [2, 1, 0],
+            "shadowedTokenCount": 6,
+        },
+    )
+    assert session.events[-1].type == "compaction/prune"
+
+
+def test_successive_compactions_with_retained_tail() -> None:
+    session = _session("retained-tail")
+    session.append(
+        "system/message",
+        {
+            "turn": 1,
+            "step": 1,
+            "message": {
+                "role": "system",
+                "content": [{"type": "text", "text": "system"}],
+                "source": {
+                    "kind": "system-prompt",
+                    "sections": [
+                        {"name": "base", "state": "active", "contentIndex": "0"}
+                    ],
+                },
+            },
+        },
+    )
+    for index in range(6):
+        _user(session, f"m{index} " + "a" * 800)
+    engine = BasicCompactionEngine(
+        ask_model=lambda _input: _summary(),
+        meter=TokenMeter(),
+        spec=CompactSpec(
+            context_window=100_000, threshold_ratio=0.9, retain_tokens=400
+        ),
+    )
+    first = engine.compact_now(session)
+    assert first is not None
+    for index in range(4):
+        _user(session, f"n{index} " + "b" * 800)
+    second = engine.compact_now(session)
+    assert second is not None
+    summaries = [e for e in session.events if e.type == "compaction/summary"]
+    assert len(summaries) == 2
+    roles = [message["role"] for message in session.derive_messages()]
+    assert roles[0] == "system"
+    assert all(role != "system" for role in roles[1:])
