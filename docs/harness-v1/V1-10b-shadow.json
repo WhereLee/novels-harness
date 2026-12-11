@@ -1,8 +1,9 @@
 {
-  "generatedAt": "2026-12-11T21:01:08.303775+00:00",
+  "generatedAt": "2026-12-11T21:35:02.121272+00:00",
   "provenance": {
-    "commit": "8433387b7069975e8ddd1a62f21c47ebd6c6d6d6",
-    "dirty": true,
+    "commit": "7ecbce3a1e5a180b16a574c9a1495f7d08055944",
+    "codeCommit": "a945ff13552a937723824cb156af36cae946cd53",
+    "dirty": false,
     "dirtyCode": false,
     "codePaths": [
       "src",
@@ -10,7 +11,8 @@
       "tests",
       "web-next/src",
       "pyproject.toml"
-    ]
+    ],
+    "command": "python scripts/v1_10b_shadow.py"
   },
   "status": "passed",
   "questionSha256": "508e38241eb510e7",
@@ -19,16 +21,16 @@
     "model": "mimo-v2.6-flash",
     "status": "ok",
     "answer": {
-      "chars": 210,
-      "sha256": "0d0acb563f4f4039",
-      "head": "张家口的一家大酒店门口——郭靖刚到中土，在店里吃牛肉面饼时，看见店伙在呵斥一个少年，那就是黄蓉。 依据在《第07章 比武"
+      "chars": 507,
+      "sha256": "d093976bba6ee9c3",
+      "head": "张家口的一家大酒店里——郭靖刚进中土，在酒楼门口撞见扮成乞儿少年的黄蓉，那是两人第一次见面。 原文依据在《第07章 比武"
     },
     "citations": 11,
     "usage": {
-      "prompt_tokens": 5733,
-      "completion_tokens": 637,
+      "prompt_tokens": 5379,
+      "completion_tokens": 1231,
       "reasoning_tokens": 0,
-      "cached_tokens": 22592,
+      "cached_tokens": 21632,
       "cache_miss_tokens": 0,
       "llm_calls": 4,
       "tool_calls": 3,
@@ -45,16 +47,16 @@
     "model": "mimo-v2.6-flash",
     "status": "ok",
     "answer": {
-      "chars": 207,
-      "sha256": "d613bbb33e2d6755",
-      "head": "判断：郭靖第一次见到黄蓉，是在张家口的一家酒店门口——当时黄蓉扮作一个偷馒头的肮脏小叫花子，郭靖并不知道她是姑娘，更不知"
+      "chars": 250,
+      "sha256": "b0ecacdec91b6208",
+      "head": "张家口的一家大酒店门口——郭靖初到中土，在酒楼吃饭时撞见一个偷馒头的“小叫化”，那正是黄蓉。 依据（第07章 比武招亲）"
     },
-    "citations": 12,
+    "citations": 11,
     "usage": {
-      "inputTokens": 13404,
-      "outputTokens": 383,
-      "totalTokens": 51803,
-      "cacheReadTokens": 38016,
+      "inputTokens": 5195,
+      "outputTokens": 462,
+      "totalTokens": 27097,
+      "cacheReadTokens": 21440,
       "reasoningTokens": 0
     },
     "tools": [
@@ -63,7 +65,7 @@
       "search_text",
       "read_chapter"
     ],
-    "sessionId": "480fc6bda5ea",
+    "sessionId": "c32a98a66784",
     "messageCount": 10
   },
   "comparison": {
@@ -71,24 +73,24 @@
     "citationPresenceMatch": true,
     "citationCounts": [
       11,
-      12
+      11
     ],
     "usageRecorded": true,
     "oldUsage": {
-      "prompt_tokens": 5733,
-      "completion_tokens": 637,
+      "prompt_tokens": 5379,
+      "completion_tokens": 1231,
       "reasoning_tokens": 0,
-      "cached_tokens": 22592,
+      "cached_tokens": 21632,
       "cache_miss_tokens": 0,
       "llm_calls": 4,
       "tool_calls": 3,
       "web_calls": 0
     },
     "newUsage": {
-      "inputTokens": 13404,
-      "outputTokens": 383,
-      "totalTokens": 51803,
-      "cacheReadTokens": 38016,
+      "inputTokens": 5195,
+      "outputTokens": 462,
+      "totalTokens": 27097,
+      "cacheReadTokens": 21440,
       "reasoningTokens": 0
     },
     "toolOverlap": [
