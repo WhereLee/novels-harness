@@ -78,7 +78,10 @@ def patch_entries(
     return entries
 
 
-def fixture_frames() -> dict[str, Any]:
+def fixture_frames(
+    snapshot: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    minimal = {"contractVersion": CONTRACT_VERSION, "seq": 4, "projections": {}}
     return {
         "client": [
             {
@@ -92,9 +95,16 @@ def fixture_frames() -> dict[str, Any]:
         ],
         "server": [
             {"type": "open", "streamId": "st1", "generation": 1, "seq": 4,
-             "snapshot": {}},
+             "snapshot": minimal if snapshot is None else snapshot},
             {"type": "item", "streamId": "st1", "generation": 1, "seq": 5,
-             "patches": [{"key": "transcript", "value": {}}]},
+             "patches": [
+                 {
+                     "key": "transcript",
+                     "stateVersion": 2,
+                     "viewSchema": "transcript.v2",
+                     "value": {"messages": []},
+                 }
+             ]},
             {"type": "end", "streamId": "st1", "generation": 1,
              "reason": "completed"},
             {"type": "error", "streamId": "st1", "generation": 1,
@@ -118,7 +128,7 @@ def build_contract_fixture(snapshot: dict[str, Any]) -> dict[str, Any]:
             for projection in registry.projections
         },
         "extensions": EXTENSIONS,
-        "frames": fixture_frames(),
+        "frames": fixture_frames(snapshot),
         "snapshot": snapshot,
         "patchShape": {
             "type": "item",

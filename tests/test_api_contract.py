@@ -7,6 +7,7 @@ from bookfriend.harness.api import (
     ERROR_CODES,
     EXTENSIONS,
     HarnessSessionService,
+    ProjectionStream,
     decode_client_frame,
     decode_server_frame,
 )
@@ -62,8 +63,32 @@ def test_fixture_frames_are_decodable() -> None:
     for frame in fixture["frames"]["server"]:
         decoded = decode_server_frame(frame)
         assert decoded["type"] == frame["type"]
+    item = next(
+        frame
+        for frame in fixture["frames"]["server"]
+        if frame["type"] == "item"
+    )
+    patch = item["patches"][0]
+    assert patch["stateVersion"] == 2
+    assert patch["viewSchema"] == "transcript.v2"
     assert fixture["patchShape"]["type"] == "item"
     assert fixture["errors"] == sorted(ERROR_CODES)
+
+
+def test_fixture_frames_are_client_applicable() -> None:
+    fixture = _fixture()
+    server = fixture["frames"]["server"]
+    client = fixture["frames"]["client"]
+    stream = ProjectionStream("st1")
+    stream.open(decode_server_frame(server[0]))
+    stream.accept(next(frame for frame in client if frame["type"] == "accept"))
+    assert stream.state == "live"
+    assert stream.applied["transcript"]["messages"][0]["message"]["role"] == (
+        "user"
+    )
+    assert stream.item(decode_server_frame(server[1])) == "applied"
+    assert stream.applied["transcript"] == {"messages": []}
+    assert stream.last_seq == 5
 
 
 def test_snapshot_values_are_projection_views() -> None:

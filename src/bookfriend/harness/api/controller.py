@@ -39,6 +39,8 @@ class HarnessSessionService:
         self._lock = threading.RLock()
         self._listeners: list[Callable[[str], None]] = []
         self._session_listeners: dict[str, Callable[[], None]] = {}
+        self._cache_lock = threading.Lock()
+        self._fold_cache: dict[str, tuple[int, dict[str, Any]]] = {}
 
     def register(self, session: Session) -> None:
         with self._lock:
@@ -46,6 +48,8 @@ class HarnessSessionService:
             self._sessions[session.id] = session
         if previous is not None:
             previous()
+        with self._cache_lock:
+            self._fold_cache.pop(session.id, None)
         unsubscribe = session.add_listener(
             lambda _events, session_id=session.id: self._notify(session_id)
         )
@@ -58,6 +62,9 @@ class HarnessSessionService:
             unsubscribe = self._session_listeners.pop(session_id, None)
         if unsubscribe is not None:
             unsubscribe()
+        with self._cache_lock:
+            self._fold_cache.pop(session_id, None)
+        self._notify(session_id)
 
     def subscribe(self, listener: Callable[[str], None]) -> Callable[[], None]:
         """Observe committed appends by session id; returns unsubscribe."""
@@ -144,34 +151,53 @@ class HarnessSessionService:
         session = self.session(session_id)
         with session.lock:
             events = tuple(session.events)
-        if after_seq > len(events):
+        total = len(events)
+        if after_seq > total:
             raise ServiceError(
                 "STALE_CURSOR",
-                f"after_seq {after_seq} is ahead of session seq {len(events)}",
+                f"after_seq {after_seq} is ahead of session seq {total}",
             )
-        projections = [
-            projection
-            for projection in self.registry.projections
-            if keys is None or projection.key in keys
-        ]
-        states = {
-            projection.key: projection.init(
-                session.header, session.inherited_event_count
-            )
-            for projection in projections
-        }
-        emitted = dict(previous)
-        frames: list[tuple[int, list[dict[str, Any]]]] = []
-        for cut in range(1, len(events) + 1):
+        projections = self.registry.projections
+        current_keys = {projection.key for projection in projections}
+        with self._cache_lock:
+            cached = self._fold_cache.get(session_id)
+        states: dict[str, Any]
+        start = 0
+        if (
+            cached is not None
+            and cached[0] <= min(after_seq, total)
+            and set(cached[1]) == current_keys
+        ):
+            start, cached_states = cached
+            states = dict(cached_states)
+        else:
+            states = {
+                projection.key: projection.init(
+                    session.header, session.inherited_event_count
+                )
+                for projection in projections
+            }
+        for cut in range(start + 1, after_seq + 1):
             event = events[cut - 1]
             for projection in projections:
                 states[projection.key] = projection.apply(
                     states[projection.key], event
                 )
-            if cut <= after_seq:
-                continue
-            patches: list[dict[str, Any]] = []
+        subscribed = [
+            projection
+            for projection in projections
+            if keys is None or projection.key in keys
+        ]
+        emitted = dict(previous)
+        frames: list[tuple[int, list[dict[str, Any]]]] = []
+        for cut in range(after_seq + 1, total + 1):
+            event = events[cut - 1]
             for projection in projections:
+                states[projection.key] = projection.apply(
+                    states[projection.key], event
+                )
+            patches: list[dict[str, Any]] = []
+            for projection in subscribed:
                 key = projection.key
                 value = projection.view(states[key])
                 old = emitted.get(key)
@@ -186,6 +212,10 @@ class HarnessSessionService:
                 patches.append(entry)
                 emitted[key] = entry
             frames.append((cut, patches))
+        with self._cache_lock:
+            existing = self._fold_cache.get(session_id)
+            if existing is None or existing[0] <= total:
+                self._fold_cache[session_id] = (total, dict(states))
         return frames
 
     def read_page(

@@ -36,7 +36,7 @@ def test_protocol_server_frame_validation() -> None:
         error_frame("st1", 1, "ACCESS_DENIED", "no")
     )
     assert decoded["error"]["code"] == "ACCESS_DENIED"
-    with pytest.raises(Exception):
+    with pytest.raises(ProtocolError):
         decode_server_frame(
             {
                 "type": "error",
@@ -45,7 +45,7 @@ def test_protocol_server_frame_validation() -> None:
                 "error": {"code": "WHAT", "message": "x"},
             }
         )
-    with pytest.raises(Exception):
+    with pytest.raises(ProtocolError):
         decode_server_frame(
             {"type": "open", "streamId": "st1", "generation": 1, "seq": 1}
         )

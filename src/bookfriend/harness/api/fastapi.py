@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse
 
 from .controller import HarnessSessionService, ServiceError
 from .mux import MuxConnection
+from .protocol import PROJECTION_KEYS, item_frame
 
 PrincipalResolver = Callable[[WebSocket], str]
 
@@ -47,16 +48,48 @@ def create_router(
 
     @router.get("/api/harness/sessions/{session_id}/pages")
     def session_page(
-        session_id: str, afterSeq: int = 0
+        session_id: str,
+        streamId: str,
+        generation: int,
+        afterSeq: int = 0,
+        keys: str | None = None,
     ) -> JSONResponse:
         require_read(session_id)
+        if not streamId:
+            raise HTTPException(
+                status_code=400, detail="streamId must be non-empty"
+            )
+        if generation < 0:
+            raise HTTPException(
+                status_code=400, detail="generation must be non-negative"
+            )
+        key_tuple: tuple[str, ...] | None = None
+        if keys is not None:
+            requested = [
+                key.strip() for key in keys.split(",") if key.strip()
+            ]
+            if any(key not in PROJECTION_KEYS for key in requested):
+                raise HTTPException(
+                    status_code=400, detail="keys must be projection keys"
+                )
+            key_tuple = tuple(dict.fromkeys(requested))
         try:
-            return JSONResponse(
-                service.read_page(session_id, afterSeq)
+            page = service.read_page(
+                session_id, afterSeq, keys=key_tuple
             )
         except ServiceError as error:
-            status = 409 if error.code == "STALE_CURSOR" else 404
-            raise HTTPException(status_code=status, detail=error.message) from None
+            status = {
+                "STALE_CURSOR": 409,
+                "NOT_FOUND": 404,
+            }.get(error.code, 400)
+            raise HTTPException(
+                status_code=status, detail=error.message
+            ) from None
+        frame = item_frame(
+            streamId, generation, page["seq"], page["patches"]
+        )
+        frame["repair"] = True
+        return JSONResponse(frame)
 
     @router.websocket("/api/remote.mux")
     async def remote_mux(websocket: WebSocket) -> None:

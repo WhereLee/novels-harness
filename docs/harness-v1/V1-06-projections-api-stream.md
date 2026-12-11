@@ -69,18 +69,21 @@ docs/harness-v1/V1-06-contract.json
 - server→client：`open{streamId,generation,seq,snapshot}`、`item{streamId,generation,seq,patches}`、`end{streamId,generation,reason}`、`error{streamId,generation,error:{code,message,details?}}`。
 - 校验：streamId 非空、generation/seq 非负 int、patch 必须是对象且 key 在五类内并携带 `value`、`open.keys` 必须是五类 key 列表、未知 frame type 返回 `PROTOCOL_ERROR`，不崩溃连接。
 - `accept.seq` 必须等于 open baseline（`STALE_CURSOR`）；同一 stream 重复 accept 返回 `PROTOCOL_ERROR`。
+- repair page：`GET /api/harness/sessions/{id}/pages?streamId=&generation=&afterSeq=&keys=` 返回与 item 同形状的帧（附 `repair:true`），可直接喂给 `ProjectionStream.repair`；负/非法参数 400/422，afterSeq 超前 409，未知会话 404。
 
 ## 5. Server 语义
 
 - 每个连接有 `generation`，由 `MuxConnection` 在创建时从服务分配并单调递增；`open` 返回该连接当前代次的 baseline，随后 `emit` 只发同代次。
 - `emit(session)` 对 `(last_seq, session.seq]` 的**每个 committed seq 各发一个 item**（即使该事件不改变任何订阅投影也发空 `patches`），因此流上 seq 连续、客户端缺口检测与 repair 语义成立；每个 item 的 patches 是该 seq 相对上一 seq 的变化。
+- `patches_since` 维护每会话的增量 fold 缓存（全投影状态），每次只折叠新增事件；view 级缓存仍归 V1-11，不改变契约。
 - 授权先于副作用：`authorize(principal, resource, "stream")` 返回 False 时只发 error（`ACCESS_DENIED`），不注册 stream。unary snapshot/page 以 HTTP principal 先做 `"read"` 授权，拒绝返回 403。principal 不接受线上字段（query/body）；默认 owner，可信中间件通过 resolver/config 注入。
 - `StreamHandle` 记录 `streamId/sessionId/generation/keys/last_entries/baseline_seq/last_seq/accepted`；`emit(session)` 重新计算投影，按 keys 过滤、过滤未变化 key，发给该 stream。
 - `open.keys` 同时过滤 open snapshot 与 baseline entries；后续 patch 只发订阅 keys。
-- `open.afterSeq` 当前只做上界校验（ahead → `STALE_CURSOR`），baseline 恒为完整快照；断线补缺使用 unary `GET /pages?afterSeq=`。
-- `cancel` 移除 stream 并返回 `end{reason:"cancelled"}`；连接关闭由传输层调用 `close()` 发 `end{reason:"carrier-lost"}`，不做 durable 写入。
+- `open.afterSeq` 当前只做上界校验（ahead → `STALE_CURSOR`），baseline 恒为完整快照；断线补缺使用 unary page。
+- `cancel` 移除 stream 并返回 `end{reason:"cancelled"}`；连接关闭由传输层调用 `close()` 发 `end{reason:"carrier-lost"}`，不做 durable 写入；服务注销会话时 `emit_all` 对残留 stream 发 `end{reason:"session-ended"}` 并移除。
+- `MuxConnection` 非线程安全，由单个 loop/线程驱动（FastAPI 适配器满足该约束）。
 - `read_page(session_id, after_seq, keys)`：返回当前 seq ≥ after_seq 的完整 patch item；若 after_seq 大于当前 seq 返回 `error{code:"STALE_CURSOR"}`。
-- FastAPI 适配器订阅 `HarnessSessionService` 的 append 通知，由独立 sender task 推送 item；客户端空闲时也会收到更新，不依赖入站 frame 触发。
+- FastAPI 适配器订阅 `HarnessSessionService` 的 append/注销通知，由独立 sender task 推送 item；客户端空闲时也会收到更新，不依赖入站 frame 触发。
 
 ### 5.1 工具展示视图（D-07）
 
@@ -95,7 +98,7 @@ docs/harness-v1/V1-06-contract.json
 - `open`：校验 snapshot 形状（`seq` 非负 int、`projections` 对象、key 属五类、entry 带 `value`）；若 generation < 当前 → `STALE_GENERATION`；若等于当前且非 `idle` → `PROTOCOL_ERROR`（重开必须产生新代次）；若 > 当前 → 进入 awaiting_accept，baseline 暂存 `pending_snapshot`，旧值继续对 UI 可见。
 - `accept`：把 pending_snapshot 提升为 applied；缺 baseline、代次不符或 seq 不等于 baseline 均报协议错误。
 - `item`：generation 与 `max(当前代次, pending 代次)` 比较（awaiting_accept 期间旧代次 item 返回 `stale_generation`，更高代次报协议错误）；`idle`/`ended`/`error` 状态拒绝；`seq == last+1` 应用（含空 patches）；`seq <= last` 忽略（higher-seq-wins）；`seq > last+1` 进入 `gap` 并返回 repair 请求（`GET /pages?afterSeq=last`），在 repair 返回前不得应用后续 item。
-- `repair`：只在 `gap` 状态接受当前代次、seq ≥ last 的完整 page；patch 契约与 item 相同。
+- `repair`：只在 `gap` 状态接受当前代次、seq ≥ last 的完整 page；page 由 unary endpoint 产出（带 streamId/generation），可直接 `repair`；patch 契约与 item 相同。
 - `end`/`cancel`：冻结 stream；重新 open 必须使用新 generation。
 - API 只暴露 `applied`、`pending_snapshot`、`last_seq`、`generation`、`state`；不向调用方抛网络细节，协议错误以 `StreamProtocolError(code)` 暴露。
 
@@ -125,11 +128,14 @@ docs/harness-v1/V1-06-contract.json
 | patch 词汇/形状在 wire 上被拒绝 | `test_api_client_stream.py`、`test_api_reconnect.py` |
 | 工具展示视图 durable 且可达 API | `test_harness_v1_06_presentation.py` |
 | unary 读取授权 403 | `test_api_fastapi.py` |
+| unary page 产出可直接 repair 的帧 | `test_api_fastapi.py::test_unary_page_repairs_a_gapped_stream` |
+| 契约 fixture 客户端可应用 | `test_api_contract.py::test_fixture_frames_are_client_applicable` |
+| 注销会话结束残留 stream | `test_api_mux.py::test_unregister_ends_streams` |
 | WS 打开/取消/错误 frame | `test_api_fastapi.py` |
 | 刷新/重连状态一致 | `test_api_reconnect.py` |
 
 ## 9. 风险
 
-- 投影缓存：本阶段复用 V1-01 纯重算，O(events)/patch；V1-11 性能阶段再优化，不改变契约。
+- 投影缓存：`patches_since` 已加增量 fold 缓存（按会话保存全投影状态），避免每次 append 重折全日志；view 级缓存与批量优化仍归 V1-11，不改变契约。
 - WebSocket 库：FastAPI/Starlette 自带 websocket，不新增依赖；生产切流仍由 V1-10b。
 - 兼容：旧 `/api/sessions/*` 保持不变；新路由前缀 `/api/harness`，避免与旧栈冲突。

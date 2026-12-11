@@ -73,10 +73,15 @@ def main() -> int:
     )
     ahead = server.emit(session.id)
     assert [frame["seq"] for frame in ahead] == [4, 5]
+    dropped_seq = ahead[0]["seq"]
     gap_result = client.item(ahead[1])
     repair = server.read_page("st1", client.last_seq)[0]
     client.repair(repair)
-    after_repair = "no-second"
+    current = service.snapshot(session.id)["projections"]
+    repair_matches_snapshot = all(
+        client.applied[key] == entry["value"]
+        for key, entry in current.items()
+    )
 
     # Reconnect with a new connection generation and re-accept the baseline.
     reopened_server = MuxConnection(service)
@@ -102,8 +107,9 @@ def main() -> int:
         "applied_results": applied,
         "patch_keys": sorted(set(patches)),
         "gap_result": gap_result,
+        "dropped_seq": dropped_seq,
         "repair_seq": repair["seq"],
-        "after_repair": after_repair,
+        "repair_matches_snapshot": repair_matches_snapshot,
         "pending_kept_old_seq": applied_while_pending == old_seq,
         "generation_advanced": reopened["generation"] > opened["generation"],
         "final_seq": client.last_seq,
@@ -115,6 +121,7 @@ def main() -> int:
         and "transcript" in patches
         and str(gap_result).startswith("repair:")
         and artifact["generation_advanced"]
+        and repair_matches_snapshot
         and client.last_seq == session.seq
         else "fail"
     )

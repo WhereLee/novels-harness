@@ -13,8 +13,9 @@
     "transcript"
   ],
   "gap_result": "repair:3",
+  "dropped_seq": 4,
   "repair_seq": 5,
-  "after_repair": "no-second",
+  "repair_matches_snapshot": true,
   "pending_kept_old_seq": true,
   "generation_advanced": true,
   "final_seq": 5,

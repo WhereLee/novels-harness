@@ -29,7 +29,10 @@ class StreamHandle:
 
 
 class MuxConnection:
-    """One logical WebSocket connection; every stream shares its generation."""
+    """One logical WebSocket connection; every stream shares its generation.
+
+    Not thread-safe: drive handle/emit/close from a single loop or thread.
+    """
 
     def __init__(
         self,
@@ -161,7 +164,24 @@ class MuxConnection:
         handle.accepted = True
         return []
 
+    def _end_session(
+        self, session_id: str, reason: str
+    ) -> list[dict[str, Any]]:
+        frames: list[dict[str, Any]] = []
+        for stream_id in [
+            handle.stream_id
+            for handle in self._streams.values()
+            if handle.session_id == session_id
+        ]:
+            self._streams.pop(stream_id)
+            frames.append(end_frame(stream_id, self.generation, reason))
+        return frames
+
     def emit(self, session_id: str) -> list[dict[str, Any]]:
+        try:
+            self.service.session(session_id)
+        except ServiceError:
+            return self._end_session(session_id, "session-ended")
         frames: list[dict[str, Any]] = []
         for handle in list(self._streams.values()):
             if handle.session_id != session_id or not handle.accepted:
@@ -191,8 +211,14 @@ class MuxConnection:
 
     def emit_all(self) -> list[dict[str, Any]]:
         frames: list[dict[str, Any]] = []
-        for session_id in self.service.session_ids():
+        known = self.service.session_ids()
+        for session_id in known:
             frames.extend(self.emit(session_id))
+        streamed = {
+            handle.session_id for handle in self._streams.values()
+        }
+        for session_id in streamed - set(known):
+            frames.extend(self._end_session(session_id, "session-ended"))
         return frames
 
     def read_page(

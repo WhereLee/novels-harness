@@ -201,6 +201,20 @@ def test_open_keys_filter_snapshot_and_patches() -> None:
     assert {patch["key"] for patch in items[0]["patches"]} == {"sessionList"}
 
 
+def test_unregister_ends_streams() -> None:
+    service = HarnessSessionService()
+    service.register(live_session())
+    connection = MuxConnection(service)
+    opened = _open(connection)
+    _accept(connection, opened)
+    service.unregister("s1")
+    frames = connection.emit_all()
+    assert frames
+    assert frames[0]["type"] == "end"
+    assert frames[0]["reason"] == "session-ended"
+    assert connection.streams == ()
+
+
 def test_close_ends_streams() -> None:
     service = HarnessSessionService()
     service.register(live_session())
