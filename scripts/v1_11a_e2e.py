@@ -82,7 +82,10 @@ def main() -> int:
     except (OSError, json.JSONDecodeError):
         report = {}
     finally:
-        report_path.unlink(missing_ok=True)
+        try:
+            report_path.unlink(missing_ok=True)
+        except OSError:
+            pass  # Windows: reporter child may still hold the handle briefly
 
     specs = collect_specs(report.get("suites") or [])
     passed = sum(1 for spec in specs if all(status == "expected" for status in spec["statuses"]))
