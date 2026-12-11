@@ -10,7 +10,8 @@
 | V1 | 删除对象 | 代码证据 | 为什么必须删 | 截止步骤 |
 |---|---|---|---|---|
 | V1-04 | 旧 `for step in range(1, max_steps+1)` 的硬步数语义 | `src/bookfriend/agent.py:278/951` | DSH 无 step 硬上限；改为 token/时间预算 | V1-04 S9 |
-| V1-06 | `_sse()` 手工帧拼接 | `src/bookfriend/server.py:1250-1260` | API 不再手工拼 payload | V1-06 S9 |
+| V1-06 | `_sse()` 手工帧拼接 | `src/bookfriend/server.py:1250-1260` | 改为 WebSocket mux 帧协议，不再手工拼 SSE | V1-06 S9 |
+| V1-06 | `_last_event_id()` 与 SSE 续流/resume 端点 | `src/bookfriend/server.py:500-507/2200-2256/2296-2317` | D-04 已选 B：由 mux 的 generation + seq repair 取代 `Last-Event-ID` 续传 | V1-06 S9 |
 | V1-06 | `get_session` 手工组装 messages/turns/active_turn/pending_ask | `src/bookfriend/server.py:1874-1909` | 改为 projection 读模型 | V1-06 S9 |
 | V1-06 | `_done_payload` / `_stored_done_payload` / `_active_turn_payload` | `src/bookfriend/server.py:2109-2153/432-464` | 同上 | V1-06 S9 |
 | V1-07 | `api.ts` 手写 `StreamEvent` / `readEventStream` / `parseBlock` | `web-next/src/lib/api.ts:310-320/338-378/423-452` | 前端只读 projection，transport 独立 | V1-07 S9 |
