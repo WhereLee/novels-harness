@@ -75,6 +75,39 @@ def test_stale_generation_items_are_ignored() -> None:
     assert error.value.code == "STALE_GENERATION"
 
 
+def test_awaiting_accept_compares_against_the_pending_generation() -> None:
+    stream = ProjectionStream("st1")
+    _open(stream, 1, 4)
+    _accept(stream, 1, 4)
+    _open(stream, 2, 9)
+    stale = stream.item(item_frame("st1", 1, 5, []))
+    assert stale == "stale_generation"
+    assert stream.state == "awaiting_accept"
+    assert stream.applied["transcript"] == [4]
+    with pytest.raises(StreamProtocolError) as error:
+        stream.item(item_frame("st1", 2, 10, []))
+    assert error.value.code == "PROTOCOL_ERROR"
+    with pytest.raises(StreamProtocolError) as error:
+        stream.item(item_frame("st1", 3, 10, []))
+    assert error.value.code == "PROTOCOL_ERROR"
+
+
+def test_patch_contract_is_enforced_on_items_and_repairs() -> None:
+    stream = ProjectionStream("st1")
+    _open(stream, 1, 4)
+    _accept(stream, 1, 4)
+    for patches in (
+        [{"key": "bogus", "value": 1}],
+        [{"key": "transcript"}],
+    ):
+        with pytest.raises(StreamProtocolError) as error:
+            stream.item(item_frame("st1", 1, 5, patches))
+        assert error.value.code == "PROTOCOL_ERROR"
+        with pytest.raises(StreamProtocolError) as error:
+            stream.repair(item_frame("st1", 1, 5, patches))
+        assert error.value.code == "PROTOCOL_ERROR"
+
+
 def test_seq_gap_requires_repair_before_more_items() -> None:
     stream = ProjectionStream("st1")
     _open(stream, 1, 4)

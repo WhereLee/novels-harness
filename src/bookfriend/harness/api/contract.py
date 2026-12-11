@@ -93,7 +93,7 @@ def fixture_frames() -> dict[str, Any]:
             {"type": "open", "streamId": "st1", "generation": 1, "seq": 4,
              "snapshot": {}},
             {"type": "item", "streamId": "st1", "generation": 1, "seq": 5,
-             "patches": ["<patch>"]},
+             "patches": [{"key": "transcript", "value": {}}]},
             {"type": "end", "streamId": "st1", "generation": 1,
              "reason": "completed"},
             {"type": "error", "streamId": "st1", "generation": 1,
@@ -139,6 +139,7 @@ def build_contract_fixture(snapshot: dict[str, Any]) -> dict[str, Any]:
             "STALE_CURSOR",
             "ACCESS_DENIED",
             "SEQ_GAP",
+            "NOT_FOUND",
         ],
     }
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 import threading
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Any, Callable, Sequence
 
 from ..llm.attempts import (
@@ -939,6 +939,12 @@ class Agent:
                 data["error"] = error
             if result.meta is not None:
                 data["meta"] = _plain_json(result.meta)
+            call_view = _presentation_record(result.call_view)
+            if call_view is not None:
+                data["callView"] = call_view
+            result_view = _presentation_record(result.result_view)
+            if result_view is not None:
+                data["resultView"] = result_view
             seq = call_seqs.get(result.call.id)
             self.session.append(
                 "tool/result",
@@ -1072,6 +1078,12 @@ def _plain_json(value: Any) -> Any:
     if isinstance(value, (list, tuple)):
         return [_plain_json(item) for item in value]
     return value
+
+
+def _presentation_record(view: Any) -> dict[str, Any] | None:
+    if view is None:
+        return None
+    return _plain_json(asdict(view))
 
 
 _END = 2**62

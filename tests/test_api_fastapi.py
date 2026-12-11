@@ -35,6 +35,15 @@ def test_unary_page_stale_cursor_is_conflict() -> None:
     ).status_code == 409
 
 
+def test_unary_read_denied_for_non_owner() -> None:
+    service, _client = _app_with(live_session())
+    denied = TestClient(create_app(service, http_principal="guest"))
+    assert denied.get("/api/harness/sessions/s1").status_code == 403
+    assert denied.get(
+        "/api/harness/sessions/s1/pages", params={"afterSeq": 0}
+    ).status_code == 403
+
+
 def test_websocket_open_accept_emit_cancel() -> None:
     session = live_session()
     _service, client = _app_with(session)
@@ -66,17 +75,20 @@ def test_websocket_open_accept_emit_cancel() -> None:
                 "stream": [],
             },
         )
+        # A second open triggers emit_all, delivering the pending item.
         websocket.send_json(
-            {
-                "type": "accept",
-                "streamId": "st1",
-                "generation": generation,
-                "seq": opened["seq"],
-            }
+            {"type": "open", "streamId": "st2", "sessionId": "s1"}
         )
-        item = websocket.receive_json()
-        assert item["type"] == "item"
-        assert {patch["key"] for patch in item["patches"]} >= {"transcript"}
+        frames = [websocket.receive_json(), websocket.receive_json()]
+        items = [frame for frame in frames if frame["type"] == "item"]
+        assert items
+        assert {patch["key"] for patch in items[0]["patches"]} >= {
+            "transcript"
+        }
+        assert any(
+            frame["type"] == "open" and frame["streamId"] == "st2"
+            for frame in frames
+        )
         websocket.send_json({"type": "cancel", "streamId": "st1"})
         ended = websocket.receive_json()
         assert ended["type"] == "end"

@@ -21,6 +21,8 @@ def test_protocol_rejects_bad_client_frames() -> None:
         {"type": "open"},
         {"type": "open", "streamId": "s", "sessionId": ""},
         {"type": "open", "streamId": "s", "sessionId": "x", "afterSeq": -1},
+        {"type": "open", "streamId": "s", "sessionId": "x", "keys": ["bogus"]},
+        {"type": "open", "streamId": "s", "sessionId": "x", "keys": "transcript"},
         {"type": "accept", "streamId": "s", "generation": True, "seq": 0},
         {"type": "cancel", "streamId": ""},
     ):

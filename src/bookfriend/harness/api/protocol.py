@@ -5,6 +5,9 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 CLIENT_FRAME_TYPES = frozenset({"open", "accept", "cancel"})
+PROJECTION_KEYS = frozenset(
+    {"transcript", "sessionList", "activeTurn", "latestTurn", "pendingAsk"}
+)
 SERVER_FRAME_TYPES = frozenset({"open", "item", "end", "error"})
 ERROR_CODES = frozenset(
     {
@@ -61,11 +64,22 @@ def decode_client_frame(frame: Any) -> dict[str, Any]:
         after_seq = data.get("afterSeq")
         if after_seq is not None:
             after_seq = _require_int(data, "afterSeq")
+        keys = data.get("keys")
+        if keys is not None:
+            if not isinstance(keys, list) or any(
+                not isinstance(key, str) or key not in PROJECTION_KEYS
+                for key in keys
+            ):
+                raise ProtocolError(
+                    "PROTOCOL_ERROR", "open.keys must be projection keys"
+                )
+            keys = list(dict.fromkeys(keys))
         return {
             "type": "open",
             "streamId": stream_id,
             "sessionId": session_id,
             "afterSeq": after_seq,
+            "keys": keys,
         }
     if kind == "accept":
         return {
@@ -103,6 +117,19 @@ def decode_server_frame(frame: Any) -> dict[str, Any]:
                 raise ProtocolError(
                     "PROTOCOL_ERROR", "item.patches must be an array"
                 )
+            for patch in patches:
+                if not isinstance(patch, dict):
+                    raise ProtocolError(
+                        "PROTOCOL_ERROR", "patch must be an object"
+                    )
+                if patch.get("key") not in PROJECTION_KEYS:
+                    raise ProtocolError(
+                        "PROTOCOL_ERROR", "patch key is outside the contract"
+                    )
+                if "value" not in patch:
+                    raise ProtocolError(
+                        "PROTOCOL_ERROR", "patch is missing its value"
+                    )
             base["patches"] = list(patches)
         else:
             base["reason"] = str(data.get("reason") or "ended")
@@ -191,6 +218,7 @@ def error_frame(
 __all__ = [
     "CLIENT_FRAME_TYPES",
     "ERROR_CODES",
+    "PROJECTION_KEYS",
     "SERVER_FRAME_TYPES",
     "ProtocolError",
     "decode_client_frame",

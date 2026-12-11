@@ -82,9 +82,10 @@ class ProjectionStream:
     def item(self, frame: dict[str, Any]) -> str:
         self._check_stream(frame)
         generation = int(frame["generation"])
-        if generation < self.generation:
+        known_generation = max(self.generation, self.pending_generation)
+        if generation < known_generation:
             return "stale_generation"
-        if generation > self.generation:
+        if generation > known_generation:
             raise StreamProtocolError(
                 "PROTOCOL_ERROR", "item arrived before its baseline"
             )
@@ -143,13 +144,24 @@ class ProjectionStream:
         )
 
     def _apply(self, patches: list[dict[str, Any]]) -> None:
+        allowed = {
+            "transcript",
+            "sessionList",
+            "activeTurn",
+            "latestTurn",
+            "pendingAsk",
+        }
         for patch in patches:
             key = patch.get("key")
-            if not isinstance(key, str) or not key:
+            if not isinstance(key, str) or key not in allowed:
                 raise StreamProtocolError(
-                    "PROTOCOL_ERROR", "patch key must be a non-empty string"
+                    "PROTOCOL_ERROR", "patch key is outside the contract"
                 )
-            self.applied[key] = patch.get("value")
+            if "value" not in patch:
+                raise StreamProtocolError(
+                    "PROTOCOL_ERROR", "patch is missing its value"
+                )
+            self.applied[key] = patch["value"]
 
 
 __all__ = ["ProjectionStream", "StreamProtocolError"]

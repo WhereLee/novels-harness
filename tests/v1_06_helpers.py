@@ -64,8 +64,8 @@ def client_snapshot(
         "projections": {
             "transcript": {
                 "key": "transcript",
-                "stateVersion": 1,
-                "viewSchema": "transcript.v1",
+                "stateVersion": 2,
+                "viewSchema": "transcript.v2",
                 "value": transcript if transcript is not None else [],
             },
             "sessionList": {

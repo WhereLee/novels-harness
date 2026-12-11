@@ -20,7 +20,7 @@ def test_snapshot_contains_all_five_projections() -> None:
         "pendingAsk",
     }
     for key, entry in snapshot["projections"].items():
-        assert entry["viewSchema"] == f"{key}.v1"
+        assert entry["viewSchema"] == f"{key}.v{entry['stateVersion']}"
         assert entry["key"] == key
 
 
@@ -48,8 +48,7 @@ def test_patches_only_include_changed_keys() -> None:
     assert "transcript" in keys
     assert "sessionList" in keys
     for patch in patches:
-        assert patch["stateVersion"] == 1
-        assert patch["viewSchema"] == f"{patch['key']}.v1"
+        assert patch["viewSchema"] == f"{patch['key']}.v{patch['stateVersion']}"
 
 
 def test_patches_do_not_refresh_unchanged_keys() -> None:

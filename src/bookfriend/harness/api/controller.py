@@ -126,10 +126,12 @@ class HarnessSessionService:
 
     def session_list(self) -> dict[str, Any]:
         with self._lock:
-            ids = list(self._sessions)
+            sessions = list(self._sessions.values())
         return {
-            "seq": self._generation,
-            "sessions": ids,
+            "sessions": [
+                {"id": session.id, "seq": session.seq}
+                for session in sessions
+            ],
         }
 
 

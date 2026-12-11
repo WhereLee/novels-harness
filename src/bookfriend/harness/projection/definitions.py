@@ -88,7 +88,7 @@ class TranscriptProjection:
     """
 
     key: str = "transcript"
-    state_version: int = 1
+    state_version: int = 2
 
     def init(self, header: SessionHeader, inherited_event_count: int) -> list[dict]:
         return []
@@ -99,14 +99,15 @@ class TranscriptProjection:
         message = derive_event_message(event)
         if message is None:
             return state
-        return [
-            *state,
-            {
-                "seq": event.seq,
-                "type": event.type,
-                "message": message,
-            },
-        ]
+        entry = {
+            "seq": event.seq,
+            "type": event.type,
+            "message": message,
+        }
+        for view_key in ("callView", "resultView"):
+            if event.data.get(view_key) is not None:
+                entry[view_key] = event.data[view_key]
+        return [*state, entry]
 
     def view(self, state: list[dict]) -> dict[str, Any]:
         return {"messages": list(state)}

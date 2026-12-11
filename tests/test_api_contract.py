@@ -38,9 +38,16 @@ def test_projection_metadata_and_extensions() -> None:
         "latestTurn",
         "pendingAsk",
     }
+    versions = {
+        "transcript": 2,
+        "sessionList": 1,
+        "activeTurn": 1,
+        "latestTurn": 1,
+        "pendingAsk": 1,
+    }
     for key, entry in fixture["projections"].items():
-        assert entry["stateVersion"] == 1
-        assert entry["viewSchema"] == f"{key}.v1"
+        assert entry["stateVersion"] == versions[key]
+        assert entry["viewSchema"] == f"{key}.v{versions[key]}"
     assert fixture["extensions"] == EXTENSIONS
     assert fixture["extensions"]["jobs"]["owner"] == "V1-09"
     assert fixture["extensions"]["activations"]["owner"] == "V1-08"

@@ -23,6 +23,7 @@ class StreamHandle:
     generation: int
     keys: tuple[str, ...] | None = None
     last_entries: dict[str, dict[str, Any]] = field(default_factory=dict)
+    baseline_seq: int = 0
     accepted: bool = False
 
 
@@ -90,14 +91,27 @@ class MuxConnection:
                     "afterSeq is ahead of the session",
                 )
             ]
+        keys = frame.get("keys")
+        if keys is not None:
+            snapshot = {
+                **snapshot,
+                "projections": {
+                    key: entry
+                    for key, entry in snapshot["projections"].items()
+                    if key in keys
+                },
+            }
         handle = StreamHandle(
             stream_id=stream_id,
             session_id=session_id,
             generation=self.generation,
+            keys=tuple(keys) if keys is not None else None,
             last_entries={
                 key: entry
                 for key, entry in snapshot["projections"].items()
+                if keys is None or key in keys
             },
+            baseline_seq=snapshot["seq"],
         )
         self._streams[stream_id] = handle
         return [
@@ -126,6 +140,20 @@ class MuxConnection:
                     stream_id,
                     "STALE_GENERATION",
                     "accept generation is not current",
+                )
+            ]
+        if handle.accepted:
+            return [
+                self._fail(
+                    stream_id, "PROTOCOL_ERROR", "stream already accepted"
+                )
+            ]
+        if int(frame["seq"]) != handle.baseline_seq:
+            return [
+                self._fail(
+                    stream_id,
+                    "STALE_CURSOR",
+                    "accept seq does not match the baseline",
                 )
             ]
         handle.accepted = True

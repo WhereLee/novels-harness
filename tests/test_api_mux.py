@@ -11,13 +11,15 @@ def _open(connection: MuxConnection, stream_id: str = "st1") -> dict:
     )[0]
 
 
-def _accept(connection: MuxConnection, stream_id: str = "st1") -> None:
+def _accept(
+    connection: MuxConnection, opened: dict, stream_id: str = "st1"
+) -> None:
     connection.handle(
         {
             "type": "accept",
             "streamId": stream_id,
             "generation": connection.generation,
-            "seq": 0,
+            "seq": opened["seq"],
         }
     )
 
@@ -43,7 +45,7 @@ def test_open_emit_and_cancel() -> None:
     assert opened["generation"] == connection.generation
     assert opened["snapshot"]["sessionId"] == "s1"
     assert connection.emit("s1") == []  # not accepted yet
-    _accept(connection)
+    _accept(connection, opened)
     session.append(
         "assistant/message",
         {
@@ -70,7 +72,8 @@ def test_read_page_and_stale_cursor() -> None:
     service = HarnessSessionService()
     service.register(live_session())
     connection = MuxConnection(service)
-    _open(connection)
+    opened = _open(connection)
+    _accept(connection, opened)
     page = connection.read_page("st1", 0)[0]
     assert page["type"] == "item"
     assert page["seq"] == 2
@@ -90,6 +93,64 @@ def test_unknown_session_and_duplicate_stream() -> None:
     _open(connection)
     duplicate = _open(connection)
     assert duplicate["error"]["code"] == "PROTOCOL_ERROR"
+
+
+def test_accept_requires_baseline_seq_and_rejects_reaccept() -> None:
+    service = HarnessSessionService()
+    service.register(live_session())
+    connection = MuxConnection(service)
+    opened = _open(connection)
+    bad = connection.handle(
+        {
+            "type": "accept",
+            "streamId": "st1",
+            "generation": connection.generation,
+            "seq": opened["seq"] - 1,
+        }
+    )[0]
+    assert bad["error"]["code"] == "STALE_CURSOR"
+    assert connection.emit("s1") == []
+    accepted = {
+        "type": "accept",
+        "streamId": "st1",
+        "generation": connection.generation,
+        "seq": opened["seq"],
+    }
+    assert connection.handle(accepted) == []
+    again = connection.handle(accepted)[0]
+    assert again["type"] == "error"
+    assert again["error"]["code"] == "PROTOCOL_ERROR"
+
+
+def test_open_keys_filter_snapshot_and_patches() -> None:
+    session = live_session()
+    service = HarnessSessionService()
+    service.register(session)
+    connection = MuxConnection(service)
+    opened = connection.handle(
+        {
+            "type": "open",
+            "streamId": "st1",
+            "sessionId": "s1",
+            "keys": ["sessionList"],
+        }
+    )[0]
+    assert set(opened["snapshot"]["projections"]) == {"sessionList"}
+    connection.handle(
+        {
+            "type": "accept",
+            "streamId": "st1",
+            "generation": connection.generation,
+            "seq": opened["seq"],
+        }
+    )
+    session.append(
+        "user/message",
+        {"role": "user", "content": [{"type": "text", "text": "one"}]},
+    )
+    items = connection.emit("s1")
+    assert items
+    assert {patch["key"] for patch in items[0]["patches"]} == {"sessionList"}
 
 
 def test_close_ends_streams() -> None:
