@@ -1,5 +1,10 @@
 {
-  "generatedAt": "2026-12-11T20:13:04.529868+00:00",
+  "generatedAt": "2026-12-11T20:52:20.929927+00:00",
+  "provenance": {
+    "commit": "b7ff4ae0616ead55612db377366f311f3c27d768",
+    "dirty": true,
+    "command": "python scripts/v1_10b_shadow.py"
+  },
   "status": "passed",
   "questionSha256": "508e38241eb510e7",
   "old": {
@@ -7,23 +12,22 @@
     "model": "mimo-v2.6-flash",
     "status": "ok",
     "answer": {
-      "chars": 352,
-      "sha256": "a7fd73b1af8d03fe",
-      "head": "张家口的一家大酒店里，郭靖初到中土、正啃着牛肉面饼，看见店伙在呵斥一个抢馒头的“小乞儿”，于是替她付帐、请她上桌吃饭——"
+      "chars": 390,
+      "sha256": "ca08ddfa472ebc47",
+      "head": "**判断**：郭靖第一次见黄蓉，是在张家口的一家酒店门口——当时黄蓉是扮作一个偷馒头的肮脏小乞儿，郭靖并不知道她是姑娘，"
     },
     "citations": 12,
     "usage": {
-      "prompt_tokens": 4641,
-      "completion_tokens": 434,
+      "prompt_tokens": 1835,
+      "completion_tokens": 438,
       "reasoning_tokens": 0,
-      "cached_tokens": 12096,
+      "cached_tokens": 14208,
       "cache_miss_tokens": 0,
       "llm_calls": 3,
-      "tool_calls": 3,
+      "tool_calls": 2,
       "web_calls": 0
     },
     "tools": [
-      "search_text",
       "search_text",
       "read_chapter"
     ]
@@ -33,31 +37,26 @@
     "model": "mimo-v2.6-flash",
     "status": "ok",
     "answer": {
-      "chars": 272,
-      "sha256": "8ff1b9780f1619b3",
-      "head": "郭靖第一次见到黄蓉，是在**张家口的一家大酒店**里——当时黄蓉还是个满脸煤黑、抢馒头的\"小乞儿\"，郭靖并不知道她是姑娘"
+      "chars": 214,
+      "sha256": "9c05470180b84403",
+      "head": "郭靖第一次见到黄蓉，是在**张家口的一家大酒店里**——她当时扮成一个满脸煤黑、抢馒头的小乞儿。 原文依据（第07章 比"
     },
     "citations": 12,
     "usage": {
-      "inputTokens": 10973,
-      "outputTokens": 1306,
-      "totalTokens": 61687,
-      "cacheReadTokens": 49408,
+      "inputTokens": 5269,
+      "outputTokens": 423,
+      "totalTokens": 26748,
+      "cacheReadTokens": 21056,
       "reasoningTokens": 0
     },
     "tools": [
       "search_text",
-      "search_text",
-      "search_text",
-      "list_chapters",
-      "search_text",
-      "search_text",
-      "search_text",
+      "book_memory",
       "search_text",
       "read_chapter"
     ],
-    "sessionId": "99f03e158db6",
-    "messageCount": 17
+    "sessionId": "bc438e697b27",
+    "messageCount": 10
   },
   "comparison": {
     "statusMatch": true,
@@ -68,20 +67,20 @@
     ],
     "usageRecorded": true,
     "oldUsage": {
-      "prompt_tokens": 4641,
-      "completion_tokens": 434,
+      "prompt_tokens": 1835,
+      "completion_tokens": 438,
       "reasoning_tokens": 0,
-      "cached_tokens": 12096,
+      "cached_tokens": 14208,
       "cache_miss_tokens": 0,
       "llm_calls": 3,
-      "tool_calls": 3,
+      "tool_calls": 2,
       "web_calls": 0
     },
     "newUsage": {
-      "inputTokens": 10973,
-      "outputTokens": 1306,
-      "totalTokens": 61687,
-      "cacheReadTokens": 49408,
+      "inputTokens": 5269,
+      "outputTokens": 423,
+      "totalTokens": 26748,
+      "cacheReadTokens": 21056,
       "reasoningTokens": 0
     },
     "toolOverlap": [
@@ -90,7 +89,7 @@
     ],
     "oldOnlyTools": [],
     "newOnlyTools": [
-      "list_chapters"
+      "book_memory"
     ]
   },
   "openItems": []

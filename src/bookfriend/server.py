@@ -1066,12 +1066,18 @@ def read_chapter(
 
 @app.get("/api/sessions/{session_id}/journal")
 def get_session_journal(session_id: str) -> dict[str, Any]:
-    from .harness.session.types import SessionValidationError
+    from .harness.session.types import (
+        CorruptSessionError,
+        SessionNotFoundError,
+        SessionValidationError,
+    )
 
     try:
         return production_harness.journal_entries(session_id)
-    except (KeyError, SessionValidationError):
+    except (KeyError, SessionNotFoundError, SessionValidationError):
         raise HTTPException(status_code=404, detail="找不到这个会话") from None
+    except CorruptSessionError as error:
+        raise HTTPException(status_code=500, detail=str(error)) from None
 
 
 _WEB_DIST = Path(

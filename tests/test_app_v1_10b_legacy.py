@@ -11,7 +11,10 @@ from bookfriend.app.legacy import (
     parity_session,
     read_legacy_sessions,
 )
-from bookfriend.harness.projection.definitions import SessionListProjection
+from bookfriend.harness.projection.definitions import (
+    SessionListProjection,
+    TranscriptProjection,
+)
 from bookfriend.harness.session.jsonl import JsonlSessionPersistence
 from bookfriend.library import BookRecord
 
@@ -393,6 +396,11 @@ def test_snapshot_only_turn_stays_out_of_transcript(tmp_path: Path) -> None:
             "turn_id": "t2",
             "text": "半截回答",
             "reasoning": "想法",
+            "status": "running",
+            "status_text": "生成中",
+            "process": ["思考", "检索"],
+            "last_event_seq": 7,
+            "elapsed_ms": 1234,
         },
     ]
     legacy = write_legacy(record, "pending-only", records)
@@ -414,6 +422,7 @@ def test_snapshot_only_turn_stays_out_of_transcript(tmp_path: Path) -> None:
         event for event in events if event.type == "legacy/pending-turn"
     )
     assert pending.data["snapshot"]["text"] == "半截回答"
+    assert pending.data["snapshot"]["elapsed_ms"] == 1234
 
     out_root = tmp_path / "export"
     export_session(
@@ -425,6 +434,12 @@ def test_snapshot_only_turn_stays_out_of_transcript(tmp_path: Path) -> None:
     types = [item["type"] for item in exported.records]
     assert types == ["turn", "turn_start", "turn_snapshot"]
     assert exported.meta["active_turn_id"] == "t2"
+    snapshot = exported.records[-1]
+    assert snapshot["status"] == "running"
+    assert snapshot["status_text"] == "生成中"
+    assert snapshot["process"] == ["思考", "检索"]
+    assert snapshot["last_event_seq"] == 7
+    assert snapshot["elapsed_ms"] == 1234
 
 
 def test_history_replaces_transcript_and_roundtrips(tmp_path: Path) -> None:
@@ -444,6 +459,8 @@ def test_history_replaces_transcript_and_roundtrips(tmp_path: Path) -> None:
             "answer": "答2",
             "status": "ok",
             "history": [
+                {"role": "system", "content": "历史摘要"},
+                {"role": "developer", "content": "历史约束"},
                 {"role": "user", "content": "历史问"},
                 {"role": "assistant", "content": "历史答"},
             ],
@@ -456,7 +473,7 @@ def test_history_replaces_transcript_and_roundtrips(tmp_path: Path) -> None:
 
     parity = parity_session(record, legacy, events, header)
     assert parity["pass"], parity["diffs"]
-    assert parity["messages"] == 2
+    assert parity["messages"] == 4
     texts = [
         block["text"]
         for event in events
@@ -474,6 +491,48 @@ def test_history_replaces_transcript_and_roundtrips(tmp_path: Path) -> None:
     assert anchor["history"] == records[1]["history"]
     reimport = parity_session(exported_record, exported, events, header)
     assert reimport["pass"], reimport["diffs"]
+
+
+def test_history_tool_role_is_export_only(tmp_path: Path) -> None:
+    record = make_record(tmp_path)
+    history = [
+        {"role": "user", "content": "历史问"},
+        {"role": "tool", "content": "工具输出"},
+        {"role": "assistant", "content": "历史答"},
+    ]
+    records = [
+        {
+            "type": "turn",
+            "turn_id": "t1",
+            "question": "问1",
+            "answer": "答1",
+            "status": "ok",
+            "history": history,
+        },
+    ]
+    legacy = write_legacy(record, "history-tool", records)
+    persistence = JsonlSessionPersistence(tmp_path / "harness" / "sessions")
+    import_session(persistence, legacy, record)
+    events, _ = open_events(persistence, "history-tool")
+
+    stored = next(event for event in events if event.type == "legacy/history")
+    assert stored.data["item"] == {"role": "tool", "content": "工具输出"}
+    visible = [
+        block["text"]
+        for event in events
+        if event.type == "user/message"
+        for block in event.data["content"]
+    ]
+    assert "工具输出" not in visible
+
+    out_root = tmp_path / "export"
+    export_session(
+        persistence, "history-tool", record, out_root / record.id / "sessions"
+    )
+    exported_record = copy.copy(record)
+    exported_record.bind(out_root / record.id)
+    exported = read_legacy_sessions(exported_record)[0]
+    assert exported.records[0]["history"] == history
 
 
 def test_interrupted_status_survives_import_and_export(tmp_path: Path) -> None:
@@ -886,6 +945,50 @@ def test_pending_ask_restored_when_hidden_turn_resolved_it(
     assert meta["pending_ask"]["question"] == "追问A"
 
 
+def test_ask_turn_without_meta_pending_ask_stays_cleared(
+    tmp_path: Path,
+) -> None:
+    record = make_record(tmp_path)
+    records = [
+        {
+            "type": "turn",
+            "turn_id": "t1",
+            "question": "问1",
+            "answer": "",
+            "status": "ask",
+            "ask": {"question": "追问X", "options": []},
+        }
+    ]
+    legacy = write_legacy(record, "ask-no-meta", records)
+    persistence = JsonlSessionPersistence(tmp_path / "harness" / "sessions")
+    import_session(persistence, legacy, record)
+    events, header = open_events(persistence, "ask-no-meta")
+
+    parity = parity_session(record, legacy, events, header)
+    assert parity["pass"], parity["diffs"]
+    resolved = [
+        event
+        for event in events
+        if event.type == "ask/resolved"
+        and event.data.get("reason") == "legacy-meta-empty"
+    ]
+    assert len(resolved) == 1
+    assert _new_messages(events) == [
+        {"role": "user", "content": "问1"},
+        {"role": "assistant", "content": "追问X"},
+    ]
+    out_root = tmp_path / "export"
+    export_session(
+        persistence, "ask-no-meta", record, out_root / record.id / "sessions"
+    )
+    meta = json.loads(
+        (out_root / record.id / "sessions" / "ask-no-meta.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert not meta["pending_ask"]
+
+
 def test_legacy_header_without_fingerprint_recovers_meta(tmp_path: Path) -> None:
     from bookfriend.harness.session import SessionHeader
 
@@ -1061,3 +1164,147 @@ def test_session_list_status_matches_old_semantics(tmp_path: Path) -> None:
     for event in events:
         state = projection.apply(state, event)
     assert projection.view(state)["status"] == "refused"
+
+
+def _transcript_messages(events, header) -> list[dict]:
+    projection = TranscriptProjection()
+    state = projection.init(header, 0)
+    for event in events:
+        state = projection.apply(state, event)
+    return projection.view(state)["messages"]
+
+
+def test_two_current_history_records_last_wins(tmp_path: Path) -> None:
+    record = make_record(tmp_path)
+    records = [
+        {
+            "type": "turn",
+            "turn_id": "t1",
+            "question": "问1",
+            "answer": "答1",
+            "status": "ok",
+            "history": [
+                {"role": "user", "content": "历史问1"},
+                {"role": "assistant", "content": "历史答1"},
+            ],
+        },
+        {
+            "type": "turn",
+            "turn_id": "t2",
+            "question": "问2",
+            "answer": "答2",
+            "status": "ok",
+            "history": [
+                {"role": "user", "content": "历史问2"},
+                {"role": "assistant", "content": "历史答2"},
+            ],
+        },
+    ]
+    legacy = write_legacy(record, "history-last-wins", records)
+    persistence = JsonlSessionPersistence(tmp_path / "harness" / "sessions")
+    import_session(persistence, legacy, record)
+    events, header = open_events(persistence, "history-last-wins")
+
+    parity = parity_session(record, legacy, events, header)
+    assert parity["pass"], parity["diffs"]
+    texts = [
+        block.get("text", "")
+        for event in events
+        if event.type == "user/message"
+        for block in event.data.get("content") or []
+        if isinstance(block, dict)
+    ]
+    assert "历史问2" in texts
+    assert "历史问1" not in texts
+
+
+def test_imported_citations_keep_raw_shape_without_end(tmp_path: Path) -> None:
+    record = make_record(tmp_path)
+    raw_citation = {
+        "chapter": 1,
+        "title": "第一回",
+        "line": 2,
+        "text": "原文",
+        "kind": "quoted",
+        "quote_hash": "hash",
+    }
+    records = [
+        {
+            "type": "turn",
+            "turn_id": "t1",
+            "question": "问1",
+            "answer": "答1",
+            "status": "ok",
+            "citations": [raw_citation],
+        }
+    ]
+    legacy = write_legacy(record, "raw-citation", records)
+    persistence = JsonlSessionPersistence(tmp_path / "harness" / "sessions")
+    import_session(persistence, legacy, record)
+    events, header = open_events(persistence, "raw-citation")
+
+    parity = parity_session(record, legacy, events, header)
+    assert parity["pass"], parity["diffs"]
+    messages = _transcript_messages(events, header)
+    assistant = next(
+        item for item in messages if item["type"] == "assistant/message"
+    )
+    citations = assistant["message"]["citations"]
+    assert citations == [raw_citation]
+    assert "end" not in citations[0]
+
+    out_root = tmp_path / "export"
+    export_session(
+        persistence, "raw-citation", record, out_root / record.id / "sessions"
+    )
+    exported_record = copy.copy(record)
+    exported_record.bind(out_root / record.id)
+    exported = read_legacy_sessions(exported_record)[0]
+    assert exported.records[0]["citations"] == [raw_citation]
+
+
+def test_transcript_turn_status_for_imported_reasons(tmp_path: Path) -> None:
+    record = make_record(tmp_path)
+    records = [
+        {
+            "type": "turn",
+            "turn_id": "t1",
+            "question": "问1",
+            "answer": "",
+            "status": "ask",
+            "ask": {"question": "追问1", "options": []},
+        },
+        {
+            "type": "turn",
+            "turn_id": "t2",
+            "question": "问2",
+            "answer": "失败答",
+            "status": "failed",
+        },
+        {
+            "type": "turn",
+            "turn_id": "t3",
+            "question": "问3",
+            "answer": "拒绝答",
+            "status": "refused",
+        },
+    ]
+    legacy = write_legacy(
+        record,
+        "turn-statuses",
+        records,
+        meta_extra={"pending_ask": {"question": "追问1", "options": []}},
+    )
+    persistence = JsonlSessionPersistence(tmp_path / "harness" / "sessions")
+    import_session(persistence, legacy, record)
+    events, header = open_events(persistence, "turn-statuses")
+
+    parity = parity_session(record, legacy, events, header)
+    assert parity["pass"], parity["diffs"]
+    messages = _transcript_messages(events, header)
+    statuses = {
+        entry["turn"]: entry.get("turnStatus")
+        for entry in messages
+        if entry.get("turn") is not None
+    }
+    assert statuses == {1: "ask", 2: "failed", 3: "refused"}

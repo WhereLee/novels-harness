@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import json
+import subprocess
 import sys
 import tempfile
 from datetime import datetime, timezone
@@ -17,6 +18,26 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+
+
+def _provenance() -> dict:
+    try:
+        commit = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
+        ).strip()
+        dirty = bool(
+            subprocess.check_output(
+                ["git", "status", "--porcelain"], cwd=ROOT, text=True
+            ).strip()
+        )
+    except (OSError, subprocess.CalledProcessError):
+        commit, dirty = "", None
+    return {
+        "commit": commit,
+        "dirty": dirty,
+        "command": "python scripts/" + Path(__file__).name
+        + "".join(f" {arg}" for arg in sys.argv[1:]),
+    }
 
 from bookfriend.app.legacy import (  # noqa: E402
     import_session,
@@ -46,7 +67,21 @@ def collect(
             handle.close()
         result = parity_session(record, legacy, events, header)
         result["imported"] = imported
-        result["logPath"] = str(legacy.log_path)
+        result["logPath"] = str(legacy.log_path) if legacy.log_path else ""
+        result["recordCount"] = len(legacy.records)
+        result["hasLog"] = bool(
+            legacy.log_path is not None and legacy.log_path.is_file()
+        )
+        roles: dict[str, int] = {}
+        for source in legacy.records:
+            history = source.get("history")
+            if not isinstance(history, list):
+                continue
+            for item in history:
+                if isinstance(item, dict):
+                    role = str(item.get("role") or "")
+                    roles[role] = roles.get(role, 0) + 1
+        result["historyRoles"] = roles
         results.append(result)
     return results
 
@@ -73,13 +108,36 @@ def main() -> int:
                 collect(archived_record, persistence, backup_root=None)
             )
 
-    results = active + archived
+    results = [*active, *archived]
+    for result in active:
+        result["source"] = "active"
+    for result in archived:
+        result["source"] = "archived"
+    counts_by_id: dict[str, int] = {}
+    for result in results:
+        session_id = str(result["sessionId"])
+        counts_by_id[session_id] = counts_by_id.get(session_id, 0) + 1
+    for result in results:
+        session_id = str(result["sessionId"])
+        if counts_by_id[session_id] > 1:
+            result["duplicateOf"] = session_id
+    results.sort(key=lambda item: (str(item["sessionId"]), item["source"]))
     passed = sum(1 for result in results if result["pass"])
+    metadata_only = sum(1 for result in results if not result["hasLog"])
+    history_roles: dict[str, int] = {}
+    for result in results:
+        for role, count in result.get("historyRoles", {}).items():
+            history_roles[role] = history_roles.get(role, 0) + count
     payload = {
         "generatedAt": datetime.now(timezone.utc).isoformat(),
+        "provenance": _provenance(),
+        "historyRoles": history_roles,
         "total": len(results),
         "passed": passed,
         "failed": len(results) - passed,
+        "uniqueSessions": len(counts_by_id),
+        "duplicateRows": sum(1 for count in counts_by_id.values() if count > 1),
+        "metadataOnly": metadata_only,
         "active": {
             "total": len(active),
             "passed": sum(1 for result in active if result["pass"]),

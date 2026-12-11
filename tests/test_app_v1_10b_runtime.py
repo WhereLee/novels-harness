@@ -114,6 +114,55 @@ def test_create_list_journal_and_delete(tmp_path: Path) -> None:
     assert harness.book_sessions(record.id) == []
 
 
+def test_journal_keeps_legacy_failed_status(tmp_path: Path) -> None:
+    harness, record = make_harness(tmp_path)
+    session_id = harness.create_session(record.id)["id"]
+    handle = harness.persistence.open(session_id, access="write")
+    try:
+        handle.session.append("turn/start", {"turn": 1, "turn_id": "t1"})
+        handle.session.append(
+            "user/message",
+            {
+                "id": "u1",
+                "role": "user",
+                "content": [{"type": "text", "text": "问1"}],
+            },
+        )
+        handle.session.append(
+            "assistant/message",
+            {
+                "turn": 1,
+                "step": 1,
+                "message": {
+                    "role": "assistant",
+                    "content": [{"type": "text", "text": "半截答"}],
+                },
+                "stream": [{"kind": "text", "text": "半截答", "time": 1}],
+            },
+        )
+        handle.session.append(
+            "legacy/turn",
+            {
+                "turn": 1,
+                "status": "failed",
+                "question": "问1",
+                "answer": "半截答",
+                "error": "boom",
+            },
+            ignorable=True,
+        )
+        handle.session.append(
+            "turn/end",
+            {"turn": 1, "reason": {"kind": "completed", "legacyStatus": "failed"}},
+        )
+        handle.session.flush()
+    finally:
+        handle.close()
+
+    entry = harness.journal_entries(session_id)["entries"][0]
+    assert entry["status"] == "failed"
+
+
 def test_journal_digest_drops_stale_fingerprint(tmp_path: Path) -> None:
     harness, record = make_harness(tmp_path)
     session_id = harness.create_session(record.id)["id"]
@@ -298,7 +347,15 @@ def test_clear_pending_asks_appends_resolution(tmp_path: Path) -> None:
     finally:
         handle.close()
 
+    harness._register_read(session_id)
+    snapshot = harness.service.snapshot(session_id)
+    assert (
+        snapshot["projections"]["pendingAsk"]["value"]["question"]
+        == "你读到哪了？"
+    )
     assert harness.clear_pending_asks(record.id) == 1
+    snapshot = harness.service.snapshot(session_id)
+    assert snapshot["projections"]["pendingAsk"]["value"] is None
     handle = harness.persistence.open(session_id, access="read")
     try:
         types = [event.type for event in handle.session.events]
@@ -411,6 +468,103 @@ def test_replace_guard_blocks_sessions_and_resets_book_cache(
     assert record.id not in harness._books
     assert harness.begin_replace(record.id) == ""
     harness.end_replace(record.id)
+
+
+def test_book_sessions_preserves_legacy_answered_count(tmp_path: Path) -> None:
+    import json as jsonlib
+
+    harness, record = make_harness(tmp_path)
+    records = [
+        {
+            "type": "turn",
+            "turn_id": "t1",
+            "question": "取消问",
+            "answer": "取消答",
+            "status": "cancelled",
+            "ts": "2026-12-11T00:00:00Z",
+        }
+    ]
+    (record.sessions_dir / "legacy-answered.jsonl").write_text(
+        "".join(jsonlib.dumps(item, ensure_ascii=False) + "\n" for item in records),
+        encoding="utf-8",
+    )
+    (record.sessions_dir / "legacy-answered.json").write_text(
+        jsonlib.dumps(
+            {
+                "id": "legacy-answered",
+                "title": "旧会话",
+                "created_at": "2026-12-11T00:00:00Z",
+                "corpus_fingerprint": "fp-1",
+                "answered_count": 1,
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    harness.bootstrap()
+    rows = harness.book_sessions(record.id)
+    assert rows[0]["id"] == "legacy-answered"
+    assert rows[0]["answered_count"] == 1
+
+
+def test_submit_rejected_while_delete_closes_runtime(tmp_path: Path) -> None:
+    import threading
+    from types import SimpleNamespace
+
+    import pytest
+
+    from bookfriend.app.runtime import SessionBusy
+
+    harness, record = make_harness(tmp_path)
+    session_id = harness.create_session(record.id)["id"]
+    started = threading.Event()
+    release = threading.Event()
+
+    class SlowRuntime:
+        busy = False
+
+        def __init__(self) -> None:
+            self.record = record
+            self.session = SimpleNamespace(id=session_id)
+
+        def close(self) -> None:
+            started.set()
+            release.wait(2)
+
+    harness._runtimes[session_id] = SlowRuntime()  # type: ignore[assignment]
+    worker = threading.Thread(target=harness.delete_session, args=(session_id,))
+    worker.start()
+    assert started.wait(2)
+    try:
+        with pytest.raises(SessionBusy):
+            harness.submit(session_id, "删除中")
+    finally:
+        release.set()
+        worker.join(5)
+    assert not harness.persistence.path(session_id).is_file()
+    assert harness.book_sessions(record.id) == []
+
+
+def test_journal_missing_after_delete_race_raises_keyerror(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import pytest
+
+    from bookfriend.harness.session.types import SessionNotFoundError
+
+    harness, record = make_harness(tmp_path)
+    session_id = harness.create_session(record.id)["id"]
+    original = harness.persistence.open
+
+    def flaky_open(session_id_arg: str, *, access: str = "read"):
+        if session_id_arg == session_id and access == "read":
+            harness.persistence.path(session_id).unlink(missing_ok=True)
+            raise SessionNotFoundError(session_id)
+        return original(session_id_arg, access=access)
+
+    monkeypatch.setattr(harness.persistence, "open", flaky_open)
+    with pytest.raises(KeyError):
+        harness.journal_entries(session_id)
 
 
 def test_delete_unregisters_service_snapshot(tmp_path: Path) -> None:

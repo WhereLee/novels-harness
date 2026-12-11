@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import subprocess
 import sys
 import time
 from datetime import datetime, timezone
@@ -17,6 +18,26 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+
+
+def _provenance() -> dict:
+    try:
+        commit = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
+        ).strip()
+        dirty = bool(
+            subprocess.check_output(
+                ["git", "status", "--porcelain"], cwd=ROOT, text=True
+            ).strip()
+        )
+    except (OSError, subprocess.CalledProcessError):
+        commit, dirty = "", None
+    return {
+        "commit": commit,
+        "dirty": dirty,
+        "command": "python scripts/" + Path(__file__).name
+        + "".join(f" {arg}" for arg in sys.argv[1:]),
+    }
 
 from novel_harness.config import (  # noqa: E402
     get_model,
@@ -141,6 +162,7 @@ def main() -> int:
                 pass
         payload = {
             "generatedAt": datetime.now(timezone.utc).isoformat(),
+            "provenance": _provenance(),
             "status": "skipped",
             "reason": "RUN_LIVE_LLM!=1",
         }
@@ -197,6 +219,7 @@ def main() -> int:
 
     payload = {
         "generatedAt": datetime.now(timezone.utc).isoformat(),
+        "provenance": _provenance(),
         "status": "passed" if not open_items else "open",
         "questionSha256": hashlib.sha256(QUESTION.encode("utf-8")).hexdigest()[:16],
         "old": old,

@@ -1,6 +1,6 @@
 # V1-10b：旧数据迁移 + cutover / 删除
 
-> 状态：S8 Round 6 证据审计待跑（2026-12-12，未验收）；S4 偏离已纠正（STATE/证据/DECISIONS 同步、98/98 parity、server.py 收尾与 journal 恢复）；round 1-3 阻塞已修；Round 5 runtime/legacy 复审发现 1 blocking + 4 residual，已修复并补测试（D-74/D-75），926 passed/4 skipped；Round 6 按 `V1-10b-verification-contract.md` 复验。S0 拆分沿用 `STATE.json` scope_rulings 的 V1-10 裁决与 404 §2.11；本阶段不再拆 V1。
+> 状态：Round 6 修复完成，待独立 A/B/C 复验（2026-12-12）；S4 偏离已纠正（STATE/证据/DECISIONS 同步、98 行/96 唯一会话 parity、server.py 收尾与 journal 恢复）；round 1-5 阻塞已修；Round 6 复审发现 C5 快照字段丢失、C10 provenance 缺失/STATE 陈旧、F4 journal 500、F5 pending_ask 反推、F6 journal 状态漂移、C3 tool 角色、C9 扫描口径与 parity 行膨胀，已按 D-76~D-82 修复并生成 concurrency/rollback/evidence-scan/mutations 证据；936 passed/4 skipped。S0 拆分沿用 `STATE.json` scope_rulings 的 V1-10 裁决与 404 §2.11；本阶段不再拆 V1。
 > 事实来源优先级：DSH 源码 > wiki > 404 > 代码现状。DSH pin `da0d9842537f4ce472691d53ad9467eaa5a0b0a8`。
 
 ## 1. 目标
@@ -91,9 +91,9 @@ app/
 | `turn`（cancelled/error） | `turn/start` + ignorable `legacy/turn`（question/answer/status/error/citations/storedCitations）+ `turn/end aborted/error` | 旧读路径 `messages()` 隐藏这些 turn；文本保留在 legacy 事件、导出用 storedCitations 还原原始引用；隐藏 turn 不发 `ask/request`，有 question 时仅 `ask/resolved`（D-61/D-68） |
 | `turn`（status=interrupted/refused） | 可见 user/assistant 消息 + `turn/end interrupted` 或 completed+`reason.legacyStatus` | 旧读路径显示它们且计入 answered；interrupted 读面为 interrupted、refused 读面为 refused；导出写回原 status 与 error（D-70/D-71/D-74） |
 | `turn`（指纹与当前书不一致） | 同 cancelled/error 的 hidden 处理，`turn/end completed` | 旧 `messages()`/`_turn_citations` 对过期 turn 隐藏/返回空（D-61） |
-| `turn` 的 `citations` | `citation/attached`（仅可见且有 assistant 消息时）；否则留在 `legacy/turn` | `storedCitations` 原样保存；`citation/attached` 为证据投影补齐 chapter/title/line/end/text/kind/quote_hash（end 缺省 0）；无 messageSeq 不伪造（D-61） |
+| `turn` 的 `citations` | `citation/attached`（仅可见且有 assistant 消息时）；否则留在 `legacy/turn` | `storedCitations` 原样保存；`citation/attached` 同时写规范化 `citations` 与原样 `rawCitations`，读面/导出优先原样值，回滚不注入 `end`（D-61/D-71/D-77）；无 messageSeq 不伪造 |
 | `turn` 的 `observed_spans` | `citation/attached.observedSpans` 或 `legacy/turn` | 旧字段兼容；可见 turn 即使 citations 为空，只要 `observed_spans>0` 也写 `citation/attached` 以支持导出（D-75） |
-| `turn_start` 无终态 + snapshot | 仅 ignorable `legacy/pending-turn`（turn_id/ts/question/snapshot） | 旧 `messages()` 不显示该轮、也不计入 turns/answered；导出写回 `turn_start`+`turn_snapshot` 并回填 meta.active_*（D-69） |
+| `turn_start` 无终态 + snapshot | 仅 ignorable `legacy/pending-turn`（turn_id/ts/question/完整 snapshot） | 旧 `messages()` 不显示该轮、也不计入 turns/answered；导出按原字段写回 `turn_start`+`turn_snapshot` 并回填 meta.active_*（D-69/D-76，Round 6 保真 status/status_text/process/last_event_seq/elapsed_ms） |
 | `turn.tool_trace` / `trace` | ignorable `legacy/tool`、`legacy/trace` | 不进入模型历史；journal 从 legacy/tool 读工具名 |
 | `compaction` | `compaction/start` + `compaction/end` + ignorable `legacy/compaction` | log-only；旧 history 无 seq 来源，不伪造 shadow 集合，新引擎按需重压（D-67 修正 D-53） |
 | `SessionMeta.pending_ask` | `ask/request`（尾部） | 若最后一个 turn 已是 ask，则不重复 |
@@ -256,6 +256,9 @@ app/
 - S8 gate re-audit：freshness/artifacts/commands PASS；发现 round 4 文案滞后。
 - 修复：D-74/D-75；`jsonl.list` 跳过已消失文件；`book_sessions`/`clear_pending_asks` 跳过删除竞态；`CorruptSessionError`→500；新增 6 个回归测试；926 passed/4 skipped；parity 98/98；shadow passed；browser-ws 32 帧/12 引用。
 
-### Round 6（待执行）
+### Round 6（2026-12-12，修复记录）
 
-- 按 `V1-10b-verification-contract.md`：Round A 规格探针、Round B 变异/并发对抗、Round C 证据审计；zero_blocking 后进入 S9。
+- 6A/6B 复审：C5 导出 snapshot 只剩 text/reasoning；C10 证据无 commit/command 且 STATE.last_commit 落后；F4 journal 未处理 `SessionNotFoundError`（500）；F5 meta 无 pending_ask 时由 turn.ask 反推；F6 journal 把 legacy failed 改成 error；C3 history tool 角色；C9 `prompt_tokens` 误报；parity 行膨胀（98 行/96 唯一/2 副本/5 metadata-only）。
+- 修复：D-76 快照整记录回写；D-77 tool 角色只存 `legacy/history`+导出；D-78 无 meta pending_ask 时以 `ask/resolved(legacy-meta-empty)` 清空；D-79 journal 状态取 legacyStatus 原词表；D-80 自动 C9 扫描；D-81 native/imported 回滚演练口径；D-82 parity 行标注。新增 journal 404/500 路由映射、failed journal 状态、tool history、F5、C5 断言等回归测试。
+- 证据：`V1-10b-concurrency.json` 11/11（屏障交错/墓碑）、`V1-10b-rollback.json` 4/4（native+imported 导出回滚、旧路由/env 扫描 0）、`V1-10b-mutations.json` M1-M8 8/8 killed、`V1-10b-evidence-scan.json` 0 命中、parity 98/98（96 唯一）、936 passed/4 skipped；shadow/browser-ws 在最终 commit 重新生成。
+- 待办：A/B/C 独立复验 zero_blocking 后进入 S9。

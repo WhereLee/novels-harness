@@ -1,0 +1,20 @@
+{
+  "generatedAt": "2026-12-11T20:53:10.349370+00:00",
+  "provenance": {
+    "commit": "b7ff4ae0616ead55612db377366f311f3c27d768",
+    "dirty": true,
+    "command": "python scripts/v1_10b_evidence_scan.py"
+  },
+  "status": "passed",
+  "scanned": [
+    "docs\\harness-v1\\V1-10b-browser.json",
+    "docs\\harness-v1\\V1-10b-concurrency.json",
+    "docs\\harness-v1\\V1-10b-evidence-scan.json",
+    "docs\\harness-v1\\V1-10b-evidence.json",
+    "docs\\harness-v1\\V1-10b-parity.json",
+    "docs\\harness-v1\\V1-10b-rollback.json",
+    "docs\\harness-v1\\V1-10b-shadow.json",
+    "docs\\harness-v1\\V1-10b-trace.jsonl"
+  ],
+  "hits": []
+}

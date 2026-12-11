@@ -101,6 +101,32 @@ def _iso(ms: int) -> str:
     return datetime.fromtimestamp(ms / 1000, tz=timezone.utc).isoformat()
 
 
+def _legacy_answered_count(
+    header: SessionHeader, record: Any, session_id: str
+) -> int | None:
+    info = header.metadata.get("legacy")
+    if not isinstance(info, dict):
+        return None
+    if "answeredCount" in info:
+        try:
+            return int(info.get("answeredCount") or 0)
+        except (TypeError, ValueError):
+            return None
+    meta_path = record.sessions_dir / f"{session_id}.json"
+    if not meta_path.is_file():
+        return None
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(meta, dict) or "answered_count" not in meta:
+        return None
+    try:
+        return int(meta.get("answered_count") or 0)
+    except (TypeError, ValueError):
+        return None
+
+
 def _flag(name: str, default: str = "off") -> bool:
     return (
         os.environ.get(name, default).strip().lower()
@@ -377,13 +403,27 @@ class ProductionHarness:
             view["updated_at"] = _iso(int(view.get("updated_at") or stat.header.created_at))
             # Old session lists counted answered turns, not assistant
             # messages (one turn can stream several messages).
-            view["answered_count"] = sum(
-                1
-                for event in events
-                if event.type == "turn/end"
-                and str((event.data.get("reason") or {}).get("kind") or "completed")
-                not in {"aborted", "error"}
-            )
+            baseline = _legacy_answered_count(stat.header, record, stat.id)
+            import_at: int | None = None
+            if baseline is not None:
+                for index, event in enumerate(events):
+                    if event.type == "legacy/import":
+                        import_at = index + 1
+            if baseline is not None and import_at is None:
+                # All events are imported; the old meta count is the truth.
+                answered = baseline
+            else:
+                counted = events if import_at is None else events[import_at:]
+                answered = (baseline or 0) + sum(
+                    1
+                    for event in counted
+                    if event.type == "turn/end"
+                    and str(
+                        (event.data.get("reason") or {}).get("kind") or "completed"
+                    )
+                    not in {"aborted", "error"}
+                )
+            view["answered_count"] = answered
             view["turn_count"] = sum(
                 1 for event in events if event.type == "turn/start"
             )
@@ -500,6 +540,8 @@ class ProductionHarness:
         )
         from bookfriend.journal import JournalEntry
 
+        if self._is_deleted(session_id):
+            raise KeyError(f"unknown session: {session_id}")
         record, legacy = self._locate(session_id)
         with self._lock:
             runtime = self._runtimes.get(session_id)
@@ -510,7 +552,10 @@ class ProductionHarness:
             # A legacy session kept in the library but never imported (e.g.
             # created after bootstrap) still gets a journal on demand.
             self._ensure_imported(session_id, record, legacy)
-            handle = self.persistence.open(session_id, access="read")
+            try:
+                handle = self.persistence.open(session_id, access="read")
+            except SessionNotFoundError:
+                raise KeyError(f"unknown session: {session_id}") from None
             try:
                 header = handle.header
                 events = list(handle.session.events)
@@ -590,12 +635,12 @@ class ProductionHarness:
             elif event.type == "turn/end":
                 reason = event.data.get("reason") or {}
                 kind = str(reason.get("kind") or "completed")
-                status = {
+                # Old journal entries stored turn.status verbatim (D-79);
+                # legacyStatus preserves ask/failed/refused.
+                status = current["legacyStatus"] or {
                     "completed": "ok",
                     "aborted": "cancelled",
                 }.get(kind, kind)
-                if current["legacyStatus"] == "failed":
-                    status = "error"
                 turn = int(current["turn"])
                 entries.append(
                     JournalEntry(
@@ -808,6 +853,8 @@ class ProductionHarness:
                         cleared += 1
                 finally:
                     handle.close()
+                if cleared and stat.id in self.service.session_ids():
+                    self._register_read(stat.id)
         return cleared
 
     def close(self) -> None:

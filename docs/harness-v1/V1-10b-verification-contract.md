@@ -1,5 +1,6 @@
 # V1-10b Verification Contract
 
+> 责任：审查由独立 agent 全权执行；人不参与逐轮复审、签字或放行批准。
 > 冻结方式：本文件 + clause 表哈希在 Round 6 开始前固定；后续审查只按 clause 判定，不接受“代码看起来一致”。
 > 依据：`docs/开发404.md` §6、§7、§10；D-51~D-75。
 
@@ -65,11 +66,13 @@
 
 - Round 5 发现：ask/failed 最终状态 parity 矛盾（blocking）、refused sessionList 状态、无引用 observed_spans 导出丢失、删除/读取竞态、Corrupt 误映射 409。
 - 修复：D-74（legacyStatus 读面/导出分离）、D-75（observed_spans）；`jsonl.list` 跳过已消失文件；`book_sessions`/`clear_pending_asks` 跳过删除竞态；`CorruptSessionError`→500。
-- 待 Round 6 按本 contract 复验并回填证据。
+- Round 6 发现（已修复，D-76~D-82）：C5 snapshot 字段丢失；C10 provenance/STATE 陈旧；F4 journal `SessionNotFoundError` 500；F5 无 meta pending_ask 反推；F6 journal failed→error；C3 history tool 角色；C9 `prompt_tokens` 误报；parity 行膨胀。
+- 证据 artifact 均在 `docs/harness-v1/`：parity、shadow、browser、trace、concurrency、rollback、mutations、evidence-scan；C10 要求在最终 commit 上重生成（provenance.commit/dirty 必须为干净树）。
+- 待 Round A/B/C 独立复验，zero_blocking 后进入 S9。
 
-**Evidence**: `docs/开发404.md:409-413`
+**Evidence**: `docs/开发404.md:409-424`
 
 ```text
 审查不是"再读一遍"，而是由独立于构建者的验证者产出可复现证据。构建者自证、构建者测试、构建者叙述均不作为放行证据。
-1. **上下文独立**：验证者不复用构建者的对话、理由、实现者测试；Round A 只看合同与公开接口。
+**责任归属：审查由 agent 全权负责。** 主 agent 负责编排、修复与文档同步；Round A/B/C 由独立子 agent 执行；合同由编排 agent 从 404 与本 V1 契约派生并冻结；blocker 由最小可复现反例裁决，不由人逐轮复审、签字或批准放行。
 ```

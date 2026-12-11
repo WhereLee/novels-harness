@@ -1,0 +1,90 @@
+{
+  "generatedAt": "2026-12-11T20:52:50.651661+00:00",
+  "provenance": {
+    "commit": "b7ff4ae0616ead55612db377366f311f3c27d768",
+    "dirty": true,
+    "command": "python scripts/v1_10b_rollback.py"
+  },
+  "status": "passed",
+  "routeScan": {
+    "oldRoutes": [],
+    "envHits": [],
+    "pass": true
+  },
+  "total": 4,
+  "passed": 4,
+  "sessions": [
+    {
+      "sessionId": "13b9ab61b20b",
+      "mode": "imported",
+      "status": "passed",
+      "pass": true,
+      "checks": {
+        "legacyReadable": true,
+        "metaParse": true,
+        "parity": true
+      },
+      "turns": 4,
+      "messages": 0,
+      "statusValue": "completed",
+      "diffs": [],
+      "activeTurnId": "",
+      "metaPath": "13b9ab61b20b.json",
+      "logPath": "13b9ab61b20b.jsonl"
+    },
+    {
+      "sessionId": "2c7e59998b8f",
+      "mode": "imported",
+      "status": "passed",
+      "pass": true,
+      "checks": {
+        "legacyReadable": true,
+        "metaParse": true,
+        "parity": true
+      },
+      "turns": 2,
+      "messages": 4,
+      "statusValue": "completed",
+      "diffs": [],
+      "activeTurnId": "",
+      "metaPath": "2c7e59998b8f.json",
+      "logPath": "2c7e59998b8f.jsonl"
+    },
+    {
+      "sessionId": "4237157bd679",
+      "mode": "imported",
+      "status": "passed",
+      "pass": true,
+      "checks": {
+        "legacyReadable": true,
+        "metaParse": true,
+        "parity": true
+      },
+      "turns": 7,
+      "messages": 0,
+      "statusValue": "completed",
+      "diffs": [],
+      "activeTurnId": "",
+      "metaPath": "4237157bd679.json",
+      "logPath": "4237157bd679.jsonl"
+    },
+    {
+      "sessionId": "4a41ebba458f",
+      "mode": "native",
+      "status": "passed",
+      "pass": true,
+      "checks": {
+        "legacyReadable": true,
+        "metaParse": true,
+        "parity": true
+      },
+      "turns": 3,
+      "messages": 5,
+      "statusValue": "aborted",
+      "diffs": [],
+      "activeTurnId": "",
+      "metaPath": "4a41ebba458f.json",
+      "logPath": "4a41ebba458f.jsonl"
+    }
+  ]
+}

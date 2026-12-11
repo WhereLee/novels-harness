@@ -114,7 +114,7 @@
     "V1-10b": {
       "module": "in_progress",
       "wired": "partial",
-      "note": "S4 完成；S5 926 passed/4 skipped；Round 5 复审 1 blocking（ask/failed 状态 parity）+4 residual 已修（D-74/D-75），parity 98/98、shadow passed、browser-ws 32 帧/12 引用；Round 6 按 V1-10b-verification-contract.md 待审"
+      "note": "S4 完成；S5 936 passed/4 skipped；Round 1-5 阻塞已修；Round 6 复审发现 C5 snapshot 字段、C10 provenance/STATE、F4 journal 500、F5 pending_ask、F6 journal 状态、C3 tool 角色、C9 扫描口径、parity 行膨胀，按 D-76~D-82 修复；证据 concurrency 11/11、rollback 4/4、mutations 8/8、evidence-scan 0 命中、parity 98/98（96 唯一）；待 Round A/B/C 独立复验 zero_blocking"
     },
     "V1-11": {
       "module": "not_started",
@@ -182,13 +182,13 @@
     },
     {
       "id": "V1-10b-T9",
-      "desc": "S5 回归：926 passed/4 skipped、ruff clean、evidence 1365/0、C12 seed 写入 7b、断言审计无空断言、前端 69 tests+lint+build",
+      "desc": "S5 回归：936 passed/4 skipped、ruff clean、evidence 扫描 0 命中、C12 seed 写入；新增 Round 6 回归测试（journal 路由/状态、tool history、F5、C5 快照字段）。",
       "status": "done",
       "step": "S5"
     },
     {
       "id": "V1-10b-T10",
-      "desc": "S6 自审 + S7/S8 独立审查：round 1-5 阻塞已修（Round 5：ask/failed 状态 parity、refused sessionList、observed_spans 导出、删除/读取竞态、Corrupt→409）；Round 6 按 V1-10b-verification-contract.md 跑 Round A/B/C，zero_blocking 后落 gate/ledger",
+      "desc": "S6 设计 + S7/S8 独立审查：round 1-6 阻塞已修（含 Round 6 D-76~D-82 与 concurrency/rollback/mutations/evidence-scan 证据）；待按 V1-10b-verification-contract.md 执行 Round A/B/C 复验，zero_blocking 后写 gate/ledger。",
       "status": "in_progress",
       "step": "S6-S8"
     },
@@ -228,7 +228,11 @@
     "parity_v1_10b": "docs/harness-v1/V1-10b-parity.json",
     "browser_v1_10b": "docs/harness-v1/V1-10b-browser.json",
     "shadow_v1_10b": "docs/harness-v1/V1-10b-shadow.json",
-    "trace_v1_10b": "docs/harness-v1/V1-10b-trace.jsonl"
+    "trace_v1_10b": "docs/harness-v1/V1-10b-trace.jsonl",
+    "concurrency_v1_10b": "docs/harness-v1/V1-10b-concurrency.json",
+    "rollback_v1_10b": "docs/harness-v1/V1-10b-rollback.json",
+    "mutations_v1_10b": "docs/harness-v1/V1-10b-mutations.json",
+    "evidence_scan_v1_10b": "docs/harness-v1/V1-10b-evidence-scan.json"
   },
   "blockers": [],
   "rulings": [

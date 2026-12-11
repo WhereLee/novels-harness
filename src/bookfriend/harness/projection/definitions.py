@@ -46,7 +46,9 @@ def _is_context_message(message: dict[str, Any]) -> bool:
 
 def _attach_citations(state: list[dict], event: SessionEvent) -> list[dict]:
     message_seq = int(event.data.get("messageSeq", 0))
-    citations = [dict(item) for item in event.data.get("citations") or []]
+    raw = event.data.get("rawCitations")
+    source = raw if isinstance(raw, list) else event.data.get("citations")
+    citations = [dict(item) for item in source or []]
     observed = event.data.get("observedSpans")
     out: list[dict] = []
     for entry in state:

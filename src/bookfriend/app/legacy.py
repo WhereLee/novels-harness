@@ -126,15 +126,23 @@ def _created_ms(meta: dict[str, Any]) -> int:
 
 
 def header_for(legacy: LegacySession, record: BookRecord) -> SessionHeader:
+    legacy_info: dict[str, Any] = {
+        "source": legacy.log_path.name if legacy.log_path else "",
+        "sessionId": legacy.session_id,
+        "corpusFingerprint": legacy.corpus_fingerprint,
+    }
+    if "answered_count" in legacy.meta:
+        try:
+            legacy_info["answeredCount"] = int(
+                legacy.meta.get("answered_count") or 0
+            )
+        except (TypeError, ValueError):
+            pass
     metadata: dict[str, Any] = {
         "bookId": record.id,
         "title": _legacy_title(legacy),
         "corpusFingerprint": legacy.corpus_fingerprint or record.corpus_fingerprint,
-        "legacy": {
-            "source": legacy.log_path.name if legacy.log_path else "",
-            "sessionId": legacy.session_id,
-            "corpusFingerprint": legacy.corpus_fingerprint,
-        },
+        "legacy": legacy_info,
     }
     return SessionHeader(
         id=legacy.session_id,
@@ -210,9 +218,9 @@ def _legacy_citations(
         return []
     stored = turn.get("citations")
     if isinstance(stored, list) and stored:
-        return [
-            item for item in (_citation_record(c) for c in stored if isinstance(c, dict)) if item
-        ]
+        # Old SessionStore returned stored citations untouched (some lack
+        # `end`); keep the raw shape for parity and export.
+        return [dict(item) for item in stored if isinstance(item, dict)]
     trace = turn.get("tool_trace")
     if not isinstance(trace, list):
         return []
@@ -467,12 +475,20 @@ def import_events(legacy: LegacySession, record: BookRecord) -> list[SessionEven
             observed_spans = int(record_.get("observed_spans") or 0)
             if not citations and not observed_spans:
                 return
+            normalized = [
+                item
+                for item in (
+                    _citation_record(c) for c in citations if isinstance(c, dict)
+                )
+                if item
+            ]
             emit(
                 "citation/attached",
                 {
                     "turn": turn,
                     "messageSeq": message.seq,
-                    "citations": citations,
+                    "citations": normalized,
+                    "rawCitations": stored_citations or citations,
                     "observedSpans": observed_spans,
                 },
                 time=turn_time,
@@ -605,14 +621,7 @@ def import_events(legacy: LegacySession, record: BookRecord) -> list[SessionEven
                 "turn_id": turn_id,
                 "ts": record_.get("ts"),
                 "question": str(record_.get("question") or ""),
-                "snapshot": (
-                    {
-                        "text": str(snapshot.get("text") or ""),
-                        "reasoning": str(snapshot.get("reasoning") or ""),
-                    }
-                    if isinstance(snapshot, dict)
-                    else None
-                ),
+                "snapshot": dict(snapshot) if isinstance(snapshot, dict) else None,
             },
             time=turn_time,
             ignorable=True,
@@ -620,14 +629,8 @@ def import_events(legacy: LegacySession, record: BookRecord) -> list[SessionEven
 
     pending_ask = legacy.meta.get("pending_ask")
     if isinstance(pending_ask, dict) and pending_ask.get("question"):
-        current_pending = ""
-        for event in events:
-            if event.type == "ask/request":
-                current_pending = str(event.data.get("question") or "")
-            elif event.type == "ask/resolved":
-                current_pending = ""
         question = str(pending_ask.get("question"))
-        if current_pending != question:
+        if _new_pending_ask(events) != question:
             options = pending_ask.get("options")
             emit(
                 "ask/request",
@@ -639,6 +642,11 @@ def import_events(legacy: LegacySession, record: BookRecord) -> list[SessionEven
                 },
                 time=last_turn_time,
             )
+    elif _new_pending_ask(events):
+        # F5: the old read face took pending_ask from meta only. A turn-level
+        # ask without a meta entry was visible as an assistant message but
+        # never as a pending ask after refresh.
+        emit("ask/resolved", {"reason": "legacy-meta-empty"}, time=last_turn_time)
 
     source = legacy.log_path
     digest = ""
@@ -835,12 +843,24 @@ def _new_citations_per_turn(events: list[SessionEvent]) -> list[list[dict[str, A
             out.append([])
             turn = int(event.data.get("turn") or turn + 1)
         elif event.type == "citation/attached" and out:
-            out[-1] = [dict(item) for item in event.data.get("citations") or []]
+            raw = event.data.get("rawCitations")
+            source = raw if isinstance(raw, list) else event.data.get("citations")
+            out[-1] = [dict(item) for item in source or []]
         elif event.type == "legacy/turn":
             index = int(event.data.get("turn") or turn) - 1
-            citations = [
-                dict(item) for item in event.data.get("citations") or []
-            ]
+            stored = event.data.get("storedCitations")
+            visible = event.data.get("citations")
+            # Old read face hides citations for cancelled/error/stale turns;
+            # only use the raw stored array when the visible array is non-empty.
+            source = (
+                stored
+                if isinstance(stored, list)
+                and stored
+                and isinstance(visible, list)
+                and visible
+                else visible
+            )
+            citations = [dict(item) for item in source or []]
             if 0 <= index < len(out) and citations:
                 hidden[index] = citations
     for index, citations in hidden.items():
@@ -1038,6 +1058,7 @@ def export_session(
         handle.close()
 
     citations: dict[int, list[dict[str, Any]]] = {}
+    raw_citations: dict[int, list[dict[str, Any]]] = {}
     observed_spans: dict[int, int] = {}
     tools_by_turn: dict[int, list[dict[str, Any]]] = {}
     stored_citations: dict[int, list[dict[str, Any]]] = {}
@@ -1050,6 +1071,11 @@ def export_session(
             citations[turn] = [
                 dict(item) for item in event.data.get("citations") or []
             ]
+            raw = event.data.get("rawCitations")
+            if isinstance(raw, list):
+                raw_citations[turn] = [
+                    dict(item) for item in raw if isinstance(item, dict)
+                ]
             if event.data.get("observedSpans") is not None:
                 observed_spans[turn] = int(event.data.get("observedSpans") or 0)
         elif event.type == "legacy/tool":
@@ -1218,6 +1244,7 @@ def export_session(
                     "tool_trace": tools_by_turn.get(turn, []),
                     "citations": (
                         stored_citations.get(turn)
+                        or raw_citations.get(turn)
                         or citations.get(turn)
                         or []
                     ),
@@ -1259,21 +1286,9 @@ def export_session(
             + "\n"
         )
         snapshot = pending.get("snapshot")
-        if isinstance(snapshot, dict) and (
-            snapshot.get("text") or snapshot.get("reasoning")
-        ):
-            log_lines.append(
-                json.dumps(
-                    {
-                        "type": "turn_snapshot",
-                        "turn_id": turn_id,
-                        "text": str(snapshot.get("text") or ""),
-                        "reasoning": str(snapshot.get("reasoning") or ""),
-                    },
-                    ensure_ascii=False,
-                )
-                + "\n"
-            )
+        if isinstance(snapshot, dict) and snapshot:
+            record_ = {**snapshot, "type": "turn_snapshot", "turn_id": turn_id}
+            log_lines.append(json.dumps(record_, ensure_ascii=False) + "\n")
     log_path.write_text("".join(log_lines), encoding="utf-8")
     last_time = events[-1].time if events else header.created_at
     last_pending = pending_turns[-1] if pending_turns else {}

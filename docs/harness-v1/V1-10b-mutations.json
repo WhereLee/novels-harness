@@ -1,0 +1,61 @@
+{
+  "generatedAt": "2026-12-11T20:55:44.564210+00:00",
+  "provenance": {
+    "commit": "b7ff4ae0616ead55612db377366f311f3c27d768",
+    "dirty": true,
+    "command": "python scripts/v1_10b_mutations.py"
+  },
+  "status": "passed",
+  "total": 8,
+  "killed": 8,
+  "mutations": [
+    {
+      "id": "M1",
+      "probe": "tests/test_app_v1_10b_legacy.py::test_hidden_turns_keep_text_and_parity",
+      "killed": true,
+      "detail": "1 failed in 0.44s"
+    },
+    {
+      "id": "M2",
+      "probe": "tests/test_app_v1_10b_legacy.py::test_two_current_history_records_last_wins",
+      "killed": true,
+      "detail": "1 failed in 0.42s"
+    },
+    {
+      "id": "M3",
+      "probe": "tests/test_app_v1_10b_legacy.py::test_hidden_turn_does_not_raise_pending_ask",
+      "killed": true,
+      "detail": "1 failed in 0.44s"
+    },
+    {
+      "id": "M4",
+      "probe": "tests/test_app_v1_10b_legacy.py::test_hidden_turn_keeps_stored_citations_for_export",
+      "killed": true,
+      "detail": "1 failed in 0.44s"
+    },
+    {
+      "id": "M5",
+      "probe": "tests/test_app_v1_10b_runtime.py::test_submit_rejected_while_delete_closes_runtime",
+      "killed": true,
+      "detail": "1 failed in 0.72s"
+    },
+    {
+      "id": "M6",
+      "probe": "tests/test_app_v1_10b_runtime.py::test_submit_rejected_while_replace_guard_held",
+      "killed": true,
+      "detail": "1 failed in 0.69s"
+    },
+    {
+      "id": "M7",
+      "probe": "tests/test_app_v1_10b_legacy.py::test_snapshot_only_turn_stays_out_of_transcript",
+      "killed": true,
+      "detail": "1 failed in 0.44s"
+    },
+    {
+      "id": "M8",
+      "probe": "tests/test_app_v1_10b_legacy.py::test_transcript_turn_status_for_imported_reasons",
+      "killed": true,
+      "detail": "1 failed in 0.42s"
+    }
+  ]
+}

@@ -27,7 +27,7 @@
 
 【实现事实】`ProductionHarness` 持有 LlmRuntime、JsonlSessionPersistence、HarnessSessionService、session→book 索引与每会话 `BookSessionRuntime`；旧 server 的 turn runtime/SSE 全局已删除。
 
-**Evidence** `src/bookfriend/app/runtime.py:109-130`
+**Evidence** `src/bookfriend/app/runtime.py:137-147`
 
 ```python
 class ProductionHarness:

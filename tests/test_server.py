@@ -228,3 +228,27 @@ def test_knowledge_endpoints_read_wiki_priors_and_probes(
         f"/api/books/{book['id']}/knowledge/reports"
     ).json()
     assert reports == {"selection": None, "eval": None}
+
+
+def test_journal_route_maps_session_errors(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    from bookfriend.harness.session.types import (
+        CorruptSessionError,
+        SessionNotFoundError,
+    )
+
+    client = make_client(tmp_path, monkeypatch)
+
+    def missing(session_id: str) -> dict:
+        raise SessionNotFoundError(session_id)
+
+    monkeypatch.setattr(server.production_harness, "journal_entries", missing)
+    assert client.get("/api/sessions/gone/journal").status_code == 404
+
+    def corrupt(session_id: str) -> dict:
+        raise CorruptSessionError("bad log")
+
+    monkeypatch.setattr(server.production_harness, "journal_entries", corrupt)
+    assert client.get("/api/sessions/bad/journal").status_code == 500

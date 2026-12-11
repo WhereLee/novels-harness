@@ -1,8 +1,17 @@
 {
-  "generatedAt": "2026-12-11T20:11:55.049114+00:00",
+  "generatedAt": "2026-12-11T20:51:09.860538+00:00",
+  "provenance": {
+    "commit": "b7ff4ae0616ead55612db377366f311f3c27d768",
+    "dirty": true,
+    "command": "python scripts/v1_10b_parity.py"
+  },
+  "historyRoles": {},
   "total": 98,
   "passed": 98,
   "failed": 0,
+  "uniqueSessions": 96,
+  "duplicateRows": 2,
+  "metadataOnly": 5,
   "active": {
     "total": 3,
     "passed": 3
@@ -12,57 +21,6 @@
     "passed": 95
   },
   "sessions": [
-    {
-      "sessionId": "13b9ab61b20b",
-      "bookId": "射雕英雄传-20261207190821",
-      "pass": true,
-      "title": "洪七公为什么把丐帮帮主传给黄蓉，而不是郭靖？先给判断，再",
-      "messages": 0,
-      "citationTurns": 0,
-      "turns": 4,
-      "answered": 3,
-      "status": "completed",
-      "askEvents": 0,
-      "historyRecords": 0,
-      "headerTitle": "洪七公为什么把丐帮帮主传给黄蓉，而不是郭靖？先给判断，再",
-      "diffs": [],
-      "imported": false,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\library\\射雕英雄传-20261207190821\\sessions\\13b9ab61b20b.jsonl"
-    },
-    {
-      "sessionId": "2c7e59998b8f",
-      "bookId": "射雕英雄传-20261207190821",
-      "pass": true,
-      "title": "你觉得书中诸多角色，哪一个对于郭靖的影响最大。",
-      "messages": 4,
-      "citationTurns": 2,
-      "turns": 2,
-      "answered": 2,
-      "status": "completed",
-      "askEvents": 0,
-      "historyRecords": 0,
-      "headerTitle": "你觉得书中诸多角色，哪一个对于郭靖的影响最大。",
-      "diffs": [],
-      "imported": false,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\library\\射雕英雄传-20261207190821\\sessions\\2c7e59998b8f.jsonl"
-    },
-    {
-      "sessionId": "4237157bd679",
-      "bookId": "射雕英雄传-20261207190821",
-      "pass": true,
-      "title": "第一次华山论剑时，各人使用的都是什么功夫，境地如何。",
-      "messages": 0,
-      "citationTurns": 0,
-      "turns": 7,
-      "answered": 7,
-      "status": "completed",
-      "askEvents": 0,
-      "historyRecords": 0,
-      "headerTitle": "第一次华山论剑时，各人使用的都是什么功夫，境地如何。",
-      "diffs": [],
-      "imported": false,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\library\\射雕英雄传-20261207190821\\sessions\\4237157bd679.jsonl"
-    },
     {
       "sessionId": "0768408211d7",
       "bookId": "射雕英雄传-20261207190821",
@@ -78,7 +36,11 @@
       "headerTitle": "你觉得对郭靖影响最大的是谁",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\0768408211d7.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\0768408211d7.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "0a61c304f8e1",
@@ -95,7 +57,11 @@
       "headerTitle": "评价一下黄药师，先给判断，100字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\0a61c304f8e1.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\0a61c304f8e1.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "0f48c4cdc516",
@@ -112,7 +78,11 @@
       "headerTitle": "新对话",
       "diffs": [],
       "imported": true,
-      "logPath": "None"
+      "logPath": "",
+      "recordCount": 0,
+      "hasLog": false,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "0f99b23ae685",
@@ -129,7 +99,11 @@
       "headerTitle": "你觉得对郭靖影响最大的是谁",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\0f99b23ae685.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\0f99b23ae685.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "125a75f71502",
@@ -146,7 +120,11 @@
       "headerTitle": "郭靖和欧阳锋三次饶命之约，具体是哪三次？每次郭靖为什么饶",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\125a75f71502.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\125a75f71502.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "12fb4c7463ec",
@@ -163,7 +141,33 @@
       "headerTitle": "直接说：杨康是怎么死的？可以剧透，100字内，不要绕。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\12fb4c7463ec.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\12fb4c7463ec.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
+    },
+    {
+      "sessionId": "13b9ab61b20b",
+      "bookId": "射雕英雄传-20261207190821",
+      "pass": true,
+      "title": "洪七公为什么把丐帮帮主传给黄蓉，而不是郭靖？先给判断，再",
+      "messages": 0,
+      "citationTurns": 0,
+      "turns": 4,
+      "answered": 3,
+      "status": "completed",
+      "askEvents": 0,
+      "historyRecords": 0,
+      "headerTitle": "洪七公为什么把丐帮帮主传给黄蓉，而不是郭靖？先给判断，再",
+      "diffs": [],
+      "imported": false,
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\library\\射雕英雄传-20261207190821\\sessions\\13b9ab61b20b.jsonl",
+      "recordCount": 4,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "active",
+      "duplicateOf": "13b9ab61b20b"
     },
     {
       "sessionId": "13b9ab61b20b",
@@ -180,7 +184,12 @@
       "headerTitle": "洪七公为什么把丐帮帮主传给黄蓉，而不是郭靖？先给判断，再",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\13b9ab61b20b.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\13b9ab61b20b.jsonl",
+      "recordCount": 4,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived",
+      "duplicateOf": "13b9ab61b20b"
     },
     {
       "sessionId": "16ec11742ea9",
@@ -197,7 +206,11 @@
       "headerTitle": "你觉得对郭靖影响最大的是谁",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\16ec11742ea9.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\16ec11742ea9.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "17f1a53a9f7b",
@@ -214,7 +227,11 @@
       "headerTitle": "用一句原文说明黄蓉第一次出场时的样子，50字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\17f1a53a9f7b.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\17f1a53a9f7b.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "180e67e7af94",
@@ -231,7 +248,11 @@
       "headerTitle": "郭靖第一次到张家口遇到谁？只回答一个人名，20字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\180e67e7af94.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\180e67e7af94.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "1c308735fe4f",
@@ -248,7 +269,11 @@
       "headerTitle": "郭靖第一次到张家口遇到谁？只回答一个人名，20字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\1c308735fe4f.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\1c308735fe4f.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "2219334dde5b",
@@ -265,7 +290,11 @@
       "headerTitle": "用一句原文说明黄蓉第一次出场时的样子，50字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\2219334dde5b.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\2219334dde5b.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "2225dd1ff2da",
@@ -282,7 +311,11 @@
       "headerTitle": "用一句原文说明黄蓉第一次出场时的样子，50字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\2225dd1ff2da.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\2225dd1ff2da.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "2265025e4600",
@@ -299,7 +332,11 @@
       "headerTitle": "你觉得对郭靖影响最大的是谁",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\2265025e4600.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\2265025e4600.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "26cc42f1f2a5",
@@ -316,7 +353,11 @@
       "headerTitle": "你觉得对郭靖影响最大的是谁",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\26cc42f1f2a5.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\26cc42f1f2a5.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "295ad8729c13",
@@ -333,7 +374,11 @@
       "headerTitle": "引用一句原文说明杨康是怎么死的，100字内，可以剧透。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\295ad8729c13.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\295ad8729c13.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "2be30b59a0c2",
@@ -350,7 +395,11 @@
       "headerTitle": "引用一句原文说明杨康是怎么死的，100字内，可以剧透。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\2be30b59a0c2.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\2be30b59a0c2.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "2be4749c39d1",
@@ -367,7 +416,11 @@
       "headerTitle": "郭靖第一次到张家口遇到谁？只回答一个人名，20字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\2be4749c39d1.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\2be4749c39d1.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "2c1b19d5c85b",
@@ -384,7 +437,32 @@
       "headerTitle": "新对话",
       "diffs": [],
       "imported": true,
-      "logPath": "None"
+      "logPath": "",
+      "recordCount": 0,
+      "hasLog": false,
+      "historyRoles": {},
+      "source": "archived"
+    },
+    {
+      "sessionId": "2c7e59998b8f",
+      "bookId": "射雕英雄传-20261207190821",
+      "pass": true,
+      "title": "你觉得书中诸多角色，哪一个对于郭靖的影响最大。",
+      "messages": 4,
+      "citationTurns": 2,
+      "turns": 2,
+      "answered": 2,
+      "status": "completed",
+      "askEvents": 0,
+      "historyRecords": 0,
+      "headerTitle": "你觉得书中诸多角色，哪一个对于郭靖的影响最大。",
+      "diffs": [],
+      "imported": false,
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\library\\射雕英雄传-20261207190821\\sessions\\2c7e59998b8f.jsonl",
+      "recordCount": 2,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "active"
     },
     {
       "sessionId": "2e69ae7e26e4",
@@ -401,7 +479,11 @@
       "headerTitle": "郭靖第一次到张家口遇到谁？只回答一个人名，20字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\2e69ae7e26e4.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\2e69ae7e26e4.jsonl",
+      "recordCount": 6,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "362d7a67e13e",
@@ -418,7 +500,11 @@
       "headerTitle": "《大军西征》是第几章？只回答章节标题，20字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\362d7a67e13e.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\362d7a67e13e.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "36da1fab2f5b",
@@ -435,7 +521,11 @@
       "headerTitle": "用一句原文说明黄蓉第一次出场时的样子，50字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\36da1fab2f5b.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\36da1fab2f5b.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "37306071895d",
@@ -452,7 +542,11 @@
       "headerTitle": "郭靖和欧阳锋三次饶命之约，具体是哪三次？每次郭靖为什么饶",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\37306071895d.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\37306071895d.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "3cbca662a395",
@@ -469,7 +563,11 @@
       "headerTitle": "《大军西征》是第几章？只回答章节标题，20字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\3cbca662a395.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\3cbca662a395.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "3d47af74b0b1",
@@ -486,7 +584,11 @@
       "headerTitle": "新对话",
       "diffs": [],
       "imported": true,
-      "logPath": "None"
+      "logPath": "",
+      "recordCount": 0,
+      "hasLog": false,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "4162698ce5ca",
@@ -503,7 +605,33 @@
       "headerTitle": "引用一句原文说明杨康是怎么死的，100字内，可以剧透。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\4162698ce5ca.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\4162698ce5ca.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
+    },
+    {
+      "sessionId": "4237157bd679",
+      "bookId": "射雕英雄传-20261207190821",
+      "pass": true,
+      "title": "第一次华山论剑时，各人使用的都是什么功夫，境地如何。",
+      "messages": 0,
+      "citationTurns": 0,
+      "turns": 7,
+      "answered": 7,
+      "status": "completed",
+      "askEvents": 0,
+      "historyRecords": 0,
+      "headerTitle": "第一次华山论剑时，各人使用的都是什么功夫，境地如何。",
+      "diffs": [],
+      "imported": false,
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\library\\射雕英雄传-20261207190821\\sessions\\4237157bd679.jsonl",
+      "recordCount": 7,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "active",
+      "duplicateOf": "4237157bd679"
     },
     {
       "sessionId": "4237157bd679",
@@ -520,7 +648,12 @@
       "headerTitle": "第一次华山论剑时，各人使用的都是什么功夫，境地如何。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\4237157bd679.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\4237157bd679.jsonl",
+      "recordCount": 17,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived",
+      "duplicateOf": "4237157bd679"
     },
     {
       "sessionId": "4383de4c70e2",
@@ -537,7 +670,11 @@
       "headerTitle": "你觉得对郭靖影响最大的是谁",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\4383de4c70e2.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\4383de4c70e2.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "4991ba458412",
@@ -554,7 +691,11 @@
       "headerTitle": "郭靖第一次到张家口遇到谁？只回答一个人名，20字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\4991ba458412.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\4991ba458412.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "4d10fd6e95cd",
@@ -571,7 +712,11 @@
       "headerTitle": "郭靖和欧阳锋三次饶命之约，具体是哪三次？每次郭靖为什么饶",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\4d10fd6e95cd.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\4d10fd6e95cd.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "530d6a77fc84",
@@ -588,7 +733,11 @@
       "headerTitle": "你觉得对郭靖影响最大的是谁",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\530d6a77fc84.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\530d6a77fc84.jsonl",
+      "recordCount": 3,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "550c8659d6ca",
@@ -605,7 +754,11 @@
       "headerTitle": "评价一下黄药师，先给判断，100字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\550c8659d6ca.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\550c8659d6ca.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "564ffcf23fef",
@@ -622,7 +775,11 @@
       "headerTitle": "你觉得对郭靖影响最大的是谁",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\564ffcf23fef.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\564ffcf23fef.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "56e30d6f2365",
@@ -639,7 +796,11 @@
       "headerTitle": "评价一下黄药师，先给判断，100字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\56e30d6f2365.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\56e30d6f2365.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "58a51551bb52",
@@ -656,7 +817,11 @@
       "headerTitle": "用一句原文说明黄蓉第一次出场时的样子，50字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\58a51551bb52.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\58a51551bb52.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "58af425bd3ff",
@@ -673,7 +838,11 @@
       "headerTitle": "用一句原文说明黄蓉第一次出场时的样子，50字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\58af425bd3ff.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\58af425bd3ff.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "5ce150a607e4",
@@ -690,7 +859,11 @@
       "headerTitle": "你觉得对郭靖影响最大的是谁",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\5ce150a607e4.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\5ce150a607e4.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "63f2c0c186e4",
@@ -707,7 +880,11 @@
       "headerTitle": "郭靖第一次到张家口遇到谁？只回答一个人名，20字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\63f2c0c186e4.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\63f2c0c186e4.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "656b22614c34",
@@ -724,7 +901,11 @@
       "headerTitle": "郭靖和欧阳锋三次饶命之约分别在哪些章、为什么饶？只列三次",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\656b22614c34.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\656b22614c34.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "66c9624f1f88",
@@ -741,7 +922,11 @@
       "headerTitle": "引用一句原文说明黄蓉第一次出场时的样子，50字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\66c9624f1f88.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\66c9624f1f88.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "72c30abbbec2",
@@ -758,7 +943,11 @@
       "headerTitle": "你觉得对郭靖影响最大的是谁",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\72c30abbbec2.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\72c30abbbec2.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "737482d9a13c",
@@ -775,7 +964,11 @@
       "headerTitle": "郭靖第一次到张家口遇到谁？只回答一个人名，20字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\737482d9a13c.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\737482d9a13c.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "7b97a611d949",
@@ -792,7 +985,11 @@
       "headerTitle": "用一句原文说明黄蓉第一次出场时的样子，50字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\7b97a611d949.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\7b97a611d949.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "7d5cd470271e",
@@ -809,7 +1006,11 @@
       "headerTitle": "引用一句原文说明杨康是怎么死的，100字内，可以剧透。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\7d5cd470271e.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\7d5cd470271e.jsonl",
+      "recordCount": 2,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "8294703448c1",
@@ -826,7 +1027,11 @@
       "headerTitle": "郭靖和欧阳锋三次饶命之约，具体是哪三次？每次郭靖为什么饶",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\8294703448c1.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\8294703448c1.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "87be2a15cf8e",
@@ -843,7 +1048,11 @@
       "headerTitle": "引用一句原文说明杨康是怎么死的，100字内，可以剧透。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\87be2a15cf8e.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\87be2a15cf8e.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "8ceaabdbdad7",
@@ -860,7 +1069,11 @@
       "headerTitle": "用一句原文说明黄蓉第一次出场时的样子，50字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\8ceaabdbdad7.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\8ceaabdbdad7.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "8e4265361b23",
@@ -877,7 +1090,11 @@
       "headerTitle": "新对话",
       "diffs": [],
       "imported": true,
-      "logPath": "None"
+      "logPath": "",
+      "recordCount": 0,
+      "hasLog": false,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "91e35afb1b85",
@@ -894,7 +1111,11 @@
       "headerTitle": "你觉得对郭靖影响最大的是谁",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\91e35afb1b85.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\91e35afb1b85.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "92a7a1f46fb1",
@@ -911,7 +1132,11 @@
       "headerTitle": "郭靖第一次到张家口遇到谁？只回答一个人名，20字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\92a7a1f46fb1.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\92a7a1f46fb1.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "955ba5ce6bcb",
@@ -928,7 +1153,11 @@
       "headerTitle": "引用一句原文说明杨康是怎么死的，100字内，可以剧透。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\955ba5ce6bcb.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\955ba5ce6bcb.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "969e4a18838e",
@@ -945,7 +1174,11 @@
       "headerTitle": "洪七公为什么把丐帮帮主传给黄蓉，而不是郭靖？先给判断，再",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\969e4a18838e.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\969e4a18838e.jsonl",
+      "recordCount": 3,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "96abfddc357c",
@@ -962,7 +1195,11 @@
       "headerTitle": "引用一句原文说明杨康是怎么死的，100字内，可以剧透。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\96abfddc357c.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\96abfddc357c.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "97f0d2d3f635",
@@ -979,7 +1216,11 @@
       "headerTitle": "郭靖第一次到张家口遇到谁？只回答一个人名，20字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\97f0d2d3f635.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\97f0d2d3f635.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "9cca88aba336",
@@ -996,7 +1237,11 @@
       "headerTitle": "郭靖第一次到张家口遇到谁？只回答一个人名，20字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\9cca88aba336.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\9cca88aba336.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "a1235c82de95",
@@ -1013,7 +1258,11 @@
       "headerTitle": "用一句原文说明黄蓉第一次出场时的样子，50字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\a1235c82de95.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\a1235c82de95.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "a44fcd42f137",
@@ -1030,7 +1279,11 @@
       "headerTitle": "引用一句原文说明杨康是怎么死的，100字内，可以剧透。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\a44fcd42f137.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\a44fcd42f137.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "a616c79a5b62",
@@ -1047,7 +1300,11 @@
       "headerTitle": "你觉得对郭靖影响最大的是谁",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\a616c79a5b62.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\a616c79a5b62.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "a669302cead2",
@@ -1064,7 +1321,11 @@
       "headerTitle": "郭靖和欧阳锋三次饶命之约，具体是哪三次？每次郭靖为什么饶",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\a669302cead2.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\a669302cead2.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "a9417254248e",
@@ -1081,7 +1342,11 @@
       "headerTitle": "你觉得对郭靖影响最大的是谁",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\a9417254248e.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\a9417254248e.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "aba0b6e662c4",
@@ -1098,7 +1363,11 @@
       "headerTitle": "《大军西征》是第几章？只回答章节标题，20字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\aba0b6e662c4.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\aba0b6e662c4.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "b1f431c09fdc",
@@ -1115,7 +1384,11 @@
       "headerTitle": "你觉得对郭靖影响最大的是谁",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\b1f431c09fdc.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\b1f431c09fdc.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "b78357690dc4",
@@ -1132,7 +1405,11 @@
       "headerTitle": "郭靖第一次到张家口遇到谁？只回答一个人名，20字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\b78357690dc4.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\b78357690dc4.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "c04f002d9f2a",
@@ -1149,7 +1426,11 @@
       "headerTitle": "黄蓉第一次正式出场在第几章？只回答章号和一句话场景，80",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\c04f002d9f2a.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\c04f002d9f2a.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "c0ee4adfe157",
@@ -1166,7 +1447,11 @@
       "headerTitle": "引用一句原文说明杨康是怎么死的，100字内，可以剧透。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\c0ee4adfe157.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\c0ee4adfe157.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "c1989585b16c",
@@ -1183,7 +1468,11 @@
       "headerTitle": "你觉得对郭靖影响最大的是谁",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\c1989585b16c.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\c1989585b16c.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "c768195685c4",
@@ -1200,7 +1489,11 @@
       "headerTitle": "《大军西征》是第几章？只回答章节标题，20字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\c768195685c4.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\c768195685c4.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "c8c65292a21b",
@@ -1217,7 +1510,11 @@
       "headerTitle": "郭靖第一次到张家口遇到谁？只回答一个人名，20字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\c8c65292a21b.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\c8c65292a21b.jsonl",
+      "recordCount": 2,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "ca27b31e63e4",
@@ -1234,7 +1531,11 @@
       "headerTitle": "郭靖第一次到张家口时遇到谁？只回答一个人名，20字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\ca27b31e63e4.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\ca27b31e63e4.jsonl",
+      "recordCount": 4,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "ca79c43d59cc",
@@ -1251,7 +1552,11 @@
       "headerTitle": "郭靖第一次到张家口遇到谁？只回答一个人名，20字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\ca79c43d59cc.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\ca79c43d59cc.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "cd452168342a",
@@ -1268,7 +1573,11 @@
       "headerTitle": "郭靖和欧阳锋三次饶命之约，具体是哪三次？每次郭靖为什么饶",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\cd452168342a.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\cd452168342a.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "cd8872290cf8",
@@ -1285,7 +1594,11 @@
       "headerTitle": "引用一句原文说明杨康是怎么死的，100字内，可以剧透。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\cd8872290cf8.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\cd8872290cf8.jsonl",
+      "recordCount": 2,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "d01e24151efe",
@@ -1302,7 +1615,11 @@
       "headerTitle": "你觉得黄药师这个人怎么样？一句话，别用工具。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\d01e24151efe.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\d01e24151efe.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "d07ecc5e9e5b",
@@ -1319,7 +1636,11 @@
       "headerTitle": "你觉得对郭靖影响最大的是谁",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\d07ecc5e9e5b.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\d07ecc5e9e5b.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "d58c7a05d18a",
@@ -1336,7 +1657,11 @@
       "headerTitle": "用阅读地图查第26章 新盟旧约的卡片概括，可以剧透，15",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\d58c7a05d18a.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\d58c7a05d18a.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "d5c9532fde9d",
@@ -1353,7 +1678,11 @@
       "headerTitle": "新对话",
       "diffs": [],
       "imported": true,
-      "logPath": "None"
+      "logPath": "",
+      "recordCount": 0,
+      "hasLog": false,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "d717c872b28e",
@@ -1370,7 +1699,11 @@
       "headerTitle": "用阅读地图查第26章 新盟旧约的卡片概括，可以剧透，10",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\d717c872b28e.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\d717c872b28e.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "da0506fb3680",
@@ -1387,7 +1720,11 @@
       "headerTitle": "引用一句原文说明杨康是怎么死的，100字内，可以剧透。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\da0506fb3680.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\da0506fb3680.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "dc3de2b851c2",
@@ -1404,7 +1741,11 @@
       "headerTitle": "用一句原文说明黄蓉第一次出场时的样子，50字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\dc3de2b851c2.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\dc3de2b851c2.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "dddae2cbd4c6",
@@ -1421,7 +1762,11 @@
       "headerTitle": "郭靖和欧阳锋三次饶命之约分别在哪些章、为什么饶？只列三次",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\dddae2cbd4c6.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\dddae2cbd4c6.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "de4a59027261",
@@ -1438,7 +1783,11 @@
       "headerTitle": "引用一句原文说明杨康是怎么死的，100字内，可以剧透。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\de4a59027261.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\de4a59027261.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "e13d2e5e7495",
@@ -1455,7 +1804,11 @@
       "headerTitle": "引用一句原文说明杨康是怎么死的，100字内，可以剧透。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\e13d2e5e7495.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\e13d2e5e7495.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "e20ad43190ea",
@@ -1472,7 +1825,11 @@
       "headerTitle": "用一句原文说明黄蓉第一次出场时的样子，50字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\e20ad43190ea.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\e20ad43190ea.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "e579fb0758ae",
@@ -1489,7 +1846,11 @@
       "headerTitle": "你觉得对郭靖影响最大的是谁",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\e579fb0758ae.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\e579fb0758ae.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "e60fc8f5f5dd",
@@ -1506,7 +1867,11 @@
       "headerTitle": "引用一句原文说明杨康是怎么死的，100字内，可以剧透。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\e60fc8f5f5dd.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\e60fc8f5f5dd.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "e8fa4ad2af36",
@@ -1523,7 +1888,11 @@
       "headerTitle": "引用一句原文说明杨康是怎么死的，100字内，可以剧透。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\e8fa4ad2af36.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\e8fa4ad2af36.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "ec400b237192",
@@ -1540,7 +1909,11 @@
       "headerTitle": "洪七公为什么把丐帮帮主传给黄蓉，而不是郭靖？先给判断，再",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\ec400b237192.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\ec400b237192.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "ed1e21171368",
@@ -1557,7 +1930,11 @@
       "headerTitle": "郭靖和欧阳锋三次饶命之约，具体是哪三次？每次郭靖为什么饶",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\ed1e21171368.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\ed1e21171368.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "eedf27669ca7",
@@ -1574,7 +1951,11 @@
       "headerTitle": "郭靖第一次到张家口遇到谁？只回答一个人名，20字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\eedf27669ca7.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\eedf27669ca7.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "eff53e298e2b",
@@ -1591,7 +1972,11 @@
       "headerTitle": "用一句原文说明黄蓉第一次出场时的样子，50字内。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\eff53e298e2b.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\eff53e298e2b.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "fabcbf006ff0",
@@ -1608,7 +1993,11 @@
       "headerTitle": "引用一句原文说明杨康是怎么死的，100字内，可以剧透。",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\fabcbf006ff0.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\fabcbf006ff0.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "fb70c655c3ef",
@@ -1625,7 +2014,11 @@
       "headerTitle": "你觉得对郭靖影响最大的是谁",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\fb70c655c3ef.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\fb70c655c3ef.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "fccf2de69ad1",
@@ -1642,7 +2035,11 @@
       "headerTitle": "你觉得对郭靖影响最大的是谁",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\fccf2de69ad1.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\fccf2de69ad1.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "fcf3a5bc91fd",
@@ -1659,7 +2056,11 @@
       "headerTitle": "你觉得对郭靖影响最大的是谁",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\fcf3a5bc91fd.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\fcf3a5bc91fd.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     },
     {
       "sessionId": "fe94d15c8469",
@@ -1676,7 +2077,11 @@
       "headerTitle": "你觉得对郭靖影响最大的是谁",
       "diffs": [],
       "imported": true,
-      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\fe94d15c8469.jsonl"
+      "logPath": "C:\\Users\\lrs\\Desktop\\btxt\\v2\\data\\backups\\sessions-cleanup-20261210-232830\\sessions\\fe94d15c8469.jsonl",
+      "recordCount": 1,
+      "hasLog": true,
+      "historyRoles": {},
+      "source": "archived"
     }
   ]
 }
