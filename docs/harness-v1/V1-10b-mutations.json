@@ -1,8 +1,8 @@
 {
-  "generatedAt": "2026-12-11T21:36:15.195382+00:00",
+  "generatedAt": "2026-12-11T22:13:25.736466+00:00",
   "provenance": {
-    "commit": "3633c71b52947d39f72254750652b40ebb6755de",
-    "codeCommit": "a945ff13552a937723824cb156af36cae946cd53",
+    "commit": "e727911dbb6c5dd996561a782174903dd31304d0",
+    "codeCommit": "dc63ba30a89c28e6d5105edd6c62cda9a11637b3",
     "dirty": false,
     "dirtyCode": false,
     "codePaths": [
@@ -22,49 +22,49 @@
       "id": "M1",
       "probe": "tests/test_app_v1_10b_legacy.py::test_hidden_turns_keep_text_and_parity",
       "killed": true,
-      "detail": "1 failed in 0.46s"
+      "detail": "1 failed in 0.49s"
     },
     {
       "id": "M2",
       "probe": "tests/test_app_v1_10b_legacy.py::test_two_current_history_records_last_wins",
       "killed": true,
-      "detail": "1 failed in 0.44s"
+      "detail": "1 failed in 0.49s"
     },
     {
       "id": "M3",
       "probe": "tests/test_app_v1_10b_legacy.py::test_hidden_turn_does_not_raise_pending_ask",
       "killed": true,
-      "detail": "1 failed in 0.43s"
+      "detail": "1 failed in 0.46s"
     },
     {
       "id": "M4",
       "probe": "tests/test_app_v1_10b_legacy.py::test_hidden_turn_keeps_stored_citations_for_export",
       "killed": true,
-      "detail": "1 failed in 0.43s"
+      "detail": "1 failed in 0.45s"
     },
     {
       "id": "M5",
       "probe": "tests/test_app_v1_10b_runtime.py::test_submit_rejected_while_delete_closes_runtime",
       "killed": true,
-      "detail": "1 failed in 0.71s"
+      "detail": "1 failed in 0.79s"
     },
     {
       "id": "M6",
       "probe": "tests/test_app_v1_10b_runtime.py::test_submit_rejected_while_replace_guard_held",
       "killed": true,
-      "detail": "1 failed in 0.68s"
+      "detail": "1 failed in 0.70s"
     },
     {
       "id": "M7",
       "probe": "tests/test_app_v1_10b_legacy.py::test_snapshot_only_turn_stays_out_of_transcript",
       "killed": true,
-      "detail": "1 failed in 0.43s"
+      "detail": "1 failed in 0.46s"
     },
     {
       "id": "M8",
       "probe": "tests/test_app_v1_10b_legacy.py::test_transcript_turn_status_for_imported_reasons",
       "killed": true,
-      "detail": "1 failed in 0.43s"
+      "detail": "1 failed in 0.46s"
     }
   ]
 }
