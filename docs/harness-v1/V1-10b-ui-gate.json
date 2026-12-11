@@ -40,5 +40,6 @@
     "answeredCount": 5,
     "turnCount": 9
   },
-  "notes": "AX/DOM snapshots plus backend journal/sessionList cross-check; cancelled excerpt now matches the old journal read face (D-84)."
+  "notes": "AX/DOM snapshots plus backend journal/sessionList cross-check; cancelled excerpt now matches the old journal read face (D-84).",
+  "commandNote": "provenance.command from the inline writer was 'python scripts/-'; corrected to the executed gate command"
 }
