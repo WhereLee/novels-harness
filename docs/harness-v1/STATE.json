@@ -4,7 +4,7 @@
   "dsh_path": "C:\\Users\\lrs\\Desktop\\btxt\\dsh-src",
   "dsh_commit": "da0d9842537f4ce472691d53ad9467eaa5a0b0a8",
   "current_v1": "V1-05",
-  "step": "S0",
+  "step": "S4",
   "status": "in_progress",
   "workflow": "S0 范围裁决 -> S1 取证 -> S2 设计 -> S3 确认 -> S4 实现 -> S5 回归 -> S6 自审 -> S7 独立审查 -> S8 修复复审 -> S9 接线 -> S10 文档同步 -> S11 提交 -> S12 下一阶段；Gate G0-G6 见 docs/开发404.md §5",
   "last_commit": "11eecf3",
@@ -19,19 +19,66 @@
     ]
   },
   "stages": {
-    "V1-01": {"module": "complete", "wired": "none", "note": "typed event / JSONL / repair / 5 projections；缺口 fork/checkpoint/query/restore 见 DECISIONS.md"},
-    "V1-02a": {"module": "complete", "wired": "none", "note": "三协议 runtime；retry 落账悬空 → V1-04"},
-    "V1-02b": {"module": "complete", "wired": "none", "note": "Messages adapter；真实 smoke 默认 skip，CI 不覆盖"},
-    "V1-03": {"module": "complete", "wired": "none", "note": "tool runtime；业务工具注册数 0，approval 服务缺失"},
-    "V1-04": {"module": "complete", "wired": "script", "note": "scripts/v1_04_smoke.py 消费者证明；生产未接入；series 与 dispose-race 回归承接 V1-05"},
-    "V1-05": {"module": "not_started", "wired": "none"},
-    "V1-06": {"module": "not_started", "wired": "none"},
-    "V1-07": {"module": "not_started", "wired": "none"},
-    "V1-08": {"module": "not_started", "wired": "none", "note": "Subagent activation（旧编号 V1-09）"},
-    "V1-09": {"module": "not_started", "wired": "none", "note": "JobRegistry（旧编号 V1-08）"},
-    "V1-10a": {"module": "not_started", "wired": "none"},
-    "V1-10b": {"module": "not_started", "wired": "none"},
-    "V1-11": {"module": "not_started", "wired": "none"}
+    "V1-01": {
+      "module": "complete",
+      "wired": "none",
+      "note": "typed event / JSONL / repair / 5 projections；缺口 fork/checkpoint/query/restore 见 DECISIONS.md"
+    },
+    "V1-02a": {
+      "module": "complete",
+      "wired": "none",
+      "note": "三协议 runtime；retry 落账悬空 → V1-04"
+    },
+    "V1-02b": {
+      "module": "complete",
+      "wired": "none",
+      "note": "Messages adapter；真实 smoke 默认 skip，CI 不覆盖"
+    },
+    "V1-03": {
+      "module": "complete",
+      "wired": "none",
+      "note": "tool runtime；业务工具注册数 0，approval 服务缺失"
+    },
+    "V1-04": {
+      "module": "complete",
+      "wired": "script",
+      "note": "scripts/v1_04_smoke.py 消费者证明；生产未接入；series 与 dispose-race 回归承接 V1-05"
+    },
+    "V1-05": {
+      "module": "in_progress",
+      "wired": "none",
+      "note": "S1 evidence 77 records audit pass；S2 design V1-05-context-compaction.md；D-24..D-27 已裁决；S4 实施中"
+    },
+    "V1-06": {
+      "module": "not_started",
+      "wired": "none"
+    },
+    "V1-07": {
+      "module": "not_started",
+      "wired": "none"
+    },
+    "V1-08": {
+      "module": "not_started",
+      "wired": "none",
+      "note": "Subagent activation（旧编号 V1-09）"
+    },
+    "V1-09": {
+      "module": "not_started",
+      "wired": "none",
+      "note": "JobRegistry（旧编号 V1-08）"
+    },
+    "V1-10a": {
+      "module": "not_started",
+      "wired": "none"
+    },
+    "V1-10b": {
+      "module": "not_started",
+      "wired": "none"
+    },
+    "V1-11": {
+      "module": "not_started",
+      "wired": "none"
+    }
   },
   "artifacts": {
     "decisions": "docs/harness-v1/DECISIONS.md",
@@ -41,10 +88,35 @@
   },
   "blockers": [],
   "prerequisites": [
-    {"id": "D1", "desc": "V1-02a 裁决 retry 持久化在 V1-04，原计划漏写；修订已纳入 V1-04 范围，须在实现中落账", "owner": "V1-04", "state": "resolved_in_plan_must_implement"},
-    {"id": "D2", "desc": "tool/call / tool/result / approval 审计事件原无 owner；修订已纳入 V1-04", "owner": "V1-04", "state": "resolved_in_plan_must_implement"},
-    {"id": "D3", "desc": "V1-05 依赖 V1-03 的配对契约；修订已补依赖边", "owner": "V1-05", "state": "resolved_in_plan"},
-    {"id": "D4", "desc": "V1-06 jobs/activations 投影改为只定义扩展点，对象在 V1-08/09 实现", "owner": "V1-06", "state": "resolved_in_plan"},
-    {"id": "D6", "desc": "V1-08/09 对调；subagent notice 独立于 jobs", "owner": "V1-08", "state": "resolved_in_plan"}
+    {
+      "id": "D1",
+      "desc": "V1-02a 裁决 retry 持久化在 V1-04，原计划漏写；修订已纳入 V1-04 范围，须在实现中落账",
+      "owner": "V1-04",
+      "state": "resolved_in_plan_must_implement"
+    },
+    {
+      "id": "D2",
+      "desc": "tool/call / tool/result / approval 审计事件原无 owner；修订已纳入 V1-04",
+      "owner": "V1-04",
+      "state": "resolved_in_plan_must_implement"
+    },
+    {
+      "id": "D3",
+      "desc": "V1-05 依赖 V1-03 的配对契约；修订已补依赖边",
+      "owner": "V1-05",
+      "state": "resolved_in_plan"
+    },
+    {
+      "id": "D4",
+      "desc": "V1-06 jobs/activations 投影改为只定义扩展点，对象在 V1-08/09 实现",
+      "owner": "V1-06",
+      "state": "resolved_in_plan"
+    },
+    {
+      "id": "D6",
+      "desc": "V1-08/09 对调；subagent notice 独立于 jobs",
+      "owner": "V1-08",
+      "state": "resolved_in_plan"
+    }
   ]
 }
