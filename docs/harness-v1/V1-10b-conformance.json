@@ -1,16 +1,18 @@
 {
-  "generatedAt": "2026-12-11T21:32:46.048108+00:00",
+  "generatedAt": "2026-12-11T21:35:47.203048+00:00",
   "provenance": {
-    "commit": "b4bae93ffef6e4cb73e3db12650ec261aee54120",
-    "dirty": true,
-    "dirtyCode": true,
+    "commit": "f0dbf9668a11b7608563e2a3a5d17fb9c2fdc6c3",
+    "codeCommit": "a945ff13552a937723824cb156af36cae946cd53",
+    "dirty": false,
+    "dirtyCode": false,
     "codePaths": [
       "src",
       "scripts",
       "tests",
       "web-next/src",
       "pyproject.toml"
-    ]
+    ],
+    "command": "python scripts/v1_10b_conformance.py"
   },
   "status": "passed",
   "total": 4,
