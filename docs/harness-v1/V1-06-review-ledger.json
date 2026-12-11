@@ -103,7 +103,7 @@
         "file_line": "src/bookfriend/harness/api/mux.py emit; src/bookfriend/harness/api/stream.py ProjectionStream.item",
         "evidence": "emit coalesced every change since the last emit into one item stamped with the session seq; the client treats any seq>last+1 as a gap, so an already-complete patch set was rejected and every emit forced a repair round-trip. V1-06-wiring.json recorded 'gap_result: repair:3' as a lost frame when it was only coalescing.",
         "fix_commit": "69e23e4",
-        "re_review": "pending"
+        "re_review": "pass"
       },
       {
         "id": "F-2",
@@ -111,7 +111,7 @@
         "file_line": "src/bookfriend/harness/api/fastapi.py remote_mux",
         "evidence": "The only emit trigger was emit_all() after an inbound client frame; an accepted stream received nothing while idle because Session appends had no subscription path.",
         "fix_commit": "69e23e4",
-        "re_review": "pending"
+        "re_review": "pass"
       },
       {
         "id": "F-3",
@@ -119,7 +119,7 @@
         "file_line": "src/bookfriend/harness/api/stream.py open",
         "evidence": "A same-generation open was accepted in ended/error states, so generation did not isolate stream incarnations.",
         "fix_commit": "69e23e4",
-        "re_review": "pending"
+        "re_review": "pass"
       },
       {
         "id": "F-4",
@@ -127,7 +127,7 @@
         "file_line": "src/bookfriend/harness/api/stream.py item, repair",
         "evidence": "No guard for state idle: item(gen 0, seq 1) was applied and repair() drove the stream live without any baseline.",
         "fix_commit": "69e23e4",
-        "re_review": "pending"
+        "re_review": "pass"
       },
       {
         "id": "F-5",
@@ -135,7 +135,7 @@
         "file_line": "src/bookfriend/harness/api/stream.py open, accept",
         "evidence": "open/accept never validated the snapshot shape; a baseline without seq raised KeyError instead of StreamProtocolError.",
         "fix_commit": "69e23e4",
-        "re_review": "pending"
+        "re_review": "pass"
       },
       {
         "id": "F-6",
@@ -143,7 +143,7 @@
         "file_line": "src/bookfriend/harness/api/mux.py _open, read_page",
         "evidence": "afterSeq was decoded and bounds-checked then ignored, and read_page had no transport caller; repair now has an in-band unary pages endpoint and afterSeq is documented as reserved.",
         "fix_commit": "69e23e4",
-        "re_review": "pending"
+        "re_review": "pass"
       },
       {
         "id": "F-7",
@@ -151,7 +151,7 @@
         "file_line": "src/bookfriend/harness/api/fastapi.py _default_principal; api/controller.py session_list",
         "evidence": "The default principal trusted ?principal= from the wire and session_list applied no authorization filter.",
         "fix_commit": "69e23e4",
-        "re_review": "pending"
+        "re_review": "pass"
       },
       {
         "id": "F-8",
@@ -159,6 +159,72 @@
         "file_line": "tests/test_api_contract.py; tests/test_api_reconnect.py; tests/test_harness_v1_06_presentation.py",
         "evidence": "The contract error list was hand-duplicated and weakly pinned; pytest.raises(Exception) accepted any crash as a rejection; the tool/call callView loop was vacuous; tuple/list fidelity was unpinned.",
         "fix_commit": "69e23e4",
+        "re_review": "pass"
+      }
+    ]
+  },
+  {
+    "round": 3,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-11",
+    "implementation_commit": "69e23e4",
+    "fix_commit_under_review": "4b7982c",
+    "verdict": "blocking_open",
+    "findings": [
+      {
+        "id": "R3-1",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/api/controller.py read_page; api/fastapi.py session_page; api/stream.py repair; api/protocol.py decode_server_frame",
+        "evidence": "The only transport-documented repair source (unary GET /pages) returned an item with no streamId/generation, so decode_server_frame rejected it and ProjectionStream.repair refused it; the only working repair was MuxConnection.read_page, which no transport exposed.",
+        "fix_commit": "a34a66b",
+        "re_review": "pending"
+      },
+      {
+        "id": "R3-2",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/api/contract.py fixture_frames; docs/harness-v1/V1-06-contract.json",
+        "evidence": "Contract fixture drift: the item patch lacked stateVersion/viewSchema, and the server open frame carried an empty snapshot that ProjectionStream.open now rejects; the fixture decoded but was not client-applicable.",
+        "fix_commit": "a34a66b",
+        "re_review": "pending"
+      },
+      {
+        "id": "R3-3",
+        "severity": "non-blocking",
+        "file_line": "scripts/v1_06_smoke.py",
+        "evidence": "after_repair was a hardcoded string, never derived from the run, yet recorded in the artifact as a result.",
+        "fix_commit": "a34a66b",
+        "re_review": "pending"
+      },
+      {
+        "id": "R3-4",
+        "severity": "non-blocking",
+        "file_line": "tests/test_api_reconnect.py test_protocol_server_frame_validation",
+        "evidence": "Two pytest.raises(Exception) remained, so any crash satisfied the rejection assertions.",
+        "fix_commit": "a34a66b",
+        "re_review": "pending"
+      },
+      {
+        "id": "R3-5",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/api/controller.py patches_since; api/fastapi.py remote_mux",
+        "evidence": "Each append refolded the whole log on the loop thread (measured 0.9-83 ms at 0.5-8k events) and the outbox was unbounded; a sustained appender starved delivery for over 30 s in a stress probe.",
+        "fix_commit": "a34a66b",
+        "re_review": "pending"
+      },
+      {
+        "id": "R3-6",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/api/fastapi.py session_page",
+        "evidence": "The unary page ignored subscription filtering and mapped a negative afterSeq PROTOCOL_ERROR to HTTP 404.",
+        "fix_commit": "a34a66b",
+        "re_review": "pending"
+      },
+      {
+        "id": "R3-7",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/api/mux.py emit; controller.py unregister",
+        "evidence": "StreamHandle state mutated without a lock (safe only under loop affinity) and unregistering a session left live streams with no items and no end frame.",
+        "fix_commit": "a34a66b",
         "re_review": "pending"
       }
     ]
