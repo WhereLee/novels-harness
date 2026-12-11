@@ -1,0 +1,245 @@
+[
+  {
+    "round": 1,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-11",
+    "implementation_commit": "5155fc8",
+    "findings": [
+      {
+        "id": "B1",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/agent/loop.py:543-558",
+        "evidence": "System admission was applied inside attempt_factory after claimed user messages; derived roles user→system, Anthropic serializer rejects mid-conversation system.",
+        "fix_commit": "eb3bade",
+        "re_review": "pass"
+      },
+      {
+        "id": "B2",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/session/surface.py:61-62",
+        "evidence": "replace appended at surface tail instead of splicing at the shadowed position; manual compaction with a retained tail produced [sys, call, result, user, checkpoint].",
+        "fix_commit": "eb3bade",
+        "re_review": "pass",
+        "note": "Fix introduced round-2 blocking N1 in the meter fold."
+      },
+      {
+        "id": "B3",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/compaction/region.py:106-109",
+        "evidence": "The pair-split guard always returned None when the system head was node 0; retain sweep 80/120/200/300/400 refused valid ranges.",
+        "fix_commit": "eb3bade",
+        "re_review": "pass"
+      },
+      {
+        "id": "B4",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/context/admission.py:57-72",
+        "evidence": "Sections absent from a delta were never dropped; retiring a section rewrote the head every step and the retired name persisted.",
+        "fix_commit": "eb3bade",
+        "re_review": "pass"
+      },
+      {
+        "id": "B5",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/compaction/region.py:56-69",
+        "evidence": "unmatched compaction/start ignored a newer session/end-seed; compaction stayed busy after a crash-recovery seed.",
+        "fix_commit": "eb3bade",
+        "re_review": "pass"
+      },
+      {
+        "id": "N1",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/meter/meter.py:45-60,86-92",
+        "evidence": "Anchor usability compared the latest logged header instead of the header that produced the usage.",
+        "fix_commit": "eb3bade",
+        "re_review": "pass"
+      },
+      {
+        "id": "N2",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/session/events.py:294-297",
+        "evidence": "shadowedRange.start > end was rejected although DSH records descending endpoints.",
+        "fix_commit": "eb3bade",
+        "re_review": "pass"
+      },
+      {
+        "id": "N3",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/compaction/engine.py:50-62; summarizer.py:59-78",
+        "evidence": "Summary input excluded the system head/header tools, flattened roles, and never received cancel signal; no summary_error_recover seam.",
+        "fix_commit": "eb3bade",
+        "re_review": "pass"
+      },
+      {
+        "id": "N4",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/agent/loop.py:1040-1049",
+        "evidence": "Model-switch compaction failure serialized as turn/end code UNKNOWN.",
+        "fix_commit": "eb3bade",
+        "re_review": "pass"
+      },
+      {
+        "id": "N5",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/agent/loop.py:488-495",
+        "evidence": "max_overflow_retries > 1 was ignored.",
+        "fix_commit": "eb3bade",
+        "re_review": "pass"
+      },
+      {
+        "id": "N6",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/context/system_prompt.py:142-144",
+        "evidence": "Registering any section discarded default_text.",
+        "fix_commit": "eb3bade",
+        "re_review": "pass"
+      },
+      {
+        "id": "N7",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/context/system_prompt.py:200-203",
+        "evidence": "Multiple complete sections were concatenated instead of rejected.",
+        "fix_commit": "eb3bade",
+        "re_review": "pass"
+      },
+      {
+        "id": "N8",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/context/admission.py; system_prompt.py",
+        "evidence": "No assemble_listeners waterfall seam; delta admission writes no per-section replacement/retirement notices (full-snapshot head replacement instead).",
+        "owner": "V1-05",
+        "close_date": "V1-05 exit: doc must record the deliberate deviation"
+      },
+      {
+        "id": "N9",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/context/runtime.py:105-111",
+        "evidence": "Projection marked context retained before the message was appended; a cancel between pre-step and step lost it.",
+        "fix_commit": "eb3bade",
+        "re_review": "pass"
+      },
+      {
+        "id": "N10",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/agent/loop.py:828-830; meter",
+        "evidence": "Tool schemas were not passed to pressure measurement; header stored names only.",
+        "fix_commit": "eb3bade",
+        "re_review": "pass"
+      },
+      {
+        "id": "N11",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/compaction/region.py:238-247",
+        "evidence": "Automatic compaction did not verify the open turn matches owner.",
+        "fix_commit": "eb3bade",
+        "re_review": "pass"
+      },
+      {
+        "id": "N12",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/compaction/region.py:275-281",
+        "evidence": "Shrink gate used estimate_text+4 instead of estimate_message.",
+        "fix_commit": "eb3bade",
+        "re_review": "pass"
+      },
+      {
+        "id": "N13",
+        "severity": "non-blocking",
+        "file_line": "tests/test_compaction_transaction.py:68; tests/test_compaction_pruner.py:74-76",
+        "evidence": "Tests encoded tail placement of replacements.",
+        "fix_commit": "eb3bade",
+        "re_review": "pass"
+      },
+      {
+        "id": "N14",
+        "severity": "non-blocking",
+        "file_line": "docs/harness-v1/V1-05-context-compaction.md §16; docs/开发404.md §2.0; STATE.json",
+        "evidence": "Stage docs/state still pending S10 sync.",
+        "owner": "V1-05",
+        "close_date": "V1-05 S10"
+      }
+    ],
+    "verdict": "blocking_open"
+  },
+  {
+    "round": 2,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-11",
+    "implementation_commit": "5155fc8",
+    "fix_commit_under_review": "eb3bade",
+    "findings": [
+      {
+        "id": "B1",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/agent/loop.py",
+        "evidence": "Verified derived roles start system→user; serialize_request accepted every agent call; two rebuilds kept one system node first.",
+        "re_review": "pass"
+      },
+      {
+        "id": "B2",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/session/surface.py:61-65",
+        "evidence": "Checkpoint lands at the shadowed index; non-tail prune keeps following messages; wire order remains tool_use→tool_result.",
+        "re_review": "pass"
+      },
+      {
+        "id": "B3",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/compaction/region.py",
+        "evidence": "8-pair retain sweep 0-590: every non-None range balanced; None only when retain covers the compactable prefix.",
+        "re_review": "pass"
+      },
+      {
+        "id": "B4",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/context/admission.py",
+        "evidence": "Retire produces exactly one replacement then empty; admission converges to the remaining section.",
+        "re_review": "pass"
+      },
+      {
+        "id": "B5",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/compaction/region.py",
+        "evidence": "Newer end-seed clears earlier start; later start survives; compact_now proceeds.",
+        "re_review": "pass"
+      },
+      {
+        "id": "N1",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/meter/surface_fold.py:35-36,64,81; src/bookfriend/harness/compaction/region.py:82-84",
+        "evidence": "Splice-in-place keeps the session surface in positional order, but fold_surface re-inserts a replacement at the dict tail. Probe: surface (3,1,2) vs measure().nodes [1,2,3] → select_range raises RangeChangedError. After the first head-replacing admission/rebuild (any section text change, {{turn}}, compaction rebuild), pre-step pressure compaction stops silently and overflow cannot recover; compact_now raises. One compaction per session, then unbounded growth. Regression caused by the B2 fix.",
+        "status": "open",
+        "owner": "V1-05"
+      },
+      {
+        "id": "N2",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/compaction/engine.py:223-226",
+        "evidence": "compact_now measures/selects outside its try block, so a concurrent change leaks RangeChangedError instead of ManualCompactionError code=changed.",
+        "status": "open"
+      },
+      {
+        "id": "N3",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/agent/loop.py:462",
+        "evidence": "Pre-step compact failure warning is reported without the error object, hiding the N1 failure.",
+        "status": "open"
+      },
+      {
+        "id": "N4",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/compaction/region.py:82-84",
+        "evidence": "Legacy pre-fix surfaces compacted from before the system node derive user→system; migration should either refuse or reorder. Not reachable from fresh sessions.",
+        "status": "open"
+      },
+      {
+        "id": "N5",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/context/admission.py:82-121",
+        "evidence": "No per-section replacement/retirement notice in the durable log; doc §5.3 promises notices. Behaviour converges (B4), but durable observability differs.",
+        "status": "open"
+      }
+    ],
+    "verdict": "blocking_open"
+  }
+]

@@ -4,10 +4,10 @@
   "dsh_path": "C:\\Users\\lrs\\Desktop\\btxt\\dsh-src",
   "dsh_commit": "da0d9842537f4ce472691d53ad9467eaa5a0b0a8",
   "current_v1": "V1-05",
-  "step": "S4",
+  "step": "S8",
   "status": "in_progress",
   "workflow": "S0 范围裁决 -> S1 取证 -> S2 设计 -> S3 确认 -> S4 实现 -> S5 回归 -> S6 自审 -> S7 独立审查 -> S8 修复复审 -> S9 接线 -> S10 文档同步 -> S11 提交 -> S12 下一阶段；Gate G0-G6 见 docs/开发404.md §5",
-  "last_commit": "11eecf3",
+  "last_commit": "eb3bade",
   "updated_at": "2026-12-11",
   "user_authorization": {
     "date": "2026-12-11",
@@ -47,7 +47,7 @@
     "V1-05": {
       "module": "in_progress",
       "wired": "none",
-      "note": "S1 evidence 77 records audit pass；S2 design V1-05-context-compaction.md；D-24..D-27 已裁决；S4 实施中"
+      "note": "S4 实现 + S5 回归 746 passed；S7 两轮独立审查：round1 B1-B5 已修复（eb3bade），round2 新阻塞 N1（splice 修复导致 meter fold 顺序回归）。按授权连续两轮阻塞停下报告"
     },
     "V1-06": {
       "module": "not_started",
@@ -86,7 +86,33 @@
     "conformance_seeds": "docs/harness-v1/CONFORMANCE-SEEDS.md",
     "history": "docs/harness-v1/HISTORY.md"
   },
-  "blockers": [],
+  "blockers": [
+    {
+      "id": "V1-05-R2-N1",
+      "desc": "meter fold 节点顺序与 splice 后的 surface 不一致：surface (3,1,2) vs nodes [1,2,3]，select_range 抛 RangeChanged；第二次压缩/重建后自动压缩失效，overflow 无法恢复。owner V1-05 S8",
+      "state": "open"
+    },
+    {
+      "id": "V1-05-R2-N2",
+      "desc": "compact_now 的 measure/select 在 try 外，并发变化泄漏 RangeChangedError 而非 ManualCompactionError code=changed",
+      "state": "open"
+    },
+    {
+      "id": "V1-05-R2-N3",
+      "desc": "pre-step 压缩失败告警丢失 error 对象，掩盖 N1",
+      "state": "open"
+    },
+    {
+      "id": "V1-05-R2-N4",
+      "desc": "旧版 user→system surface 迁移后顺序非法，需拒绝或重排",
+      "state": "open"
+    },
+    {
+      "id": "V1-05-R2-N5",
+      "desc": "admission 缺 per-section replacement/retirement notice；doc §5.3 需记录 full-snapshot 偏差",
+      "state": "open"
+    }
+  ],
   "prerequisites": [
     {
       "id": "D1",
