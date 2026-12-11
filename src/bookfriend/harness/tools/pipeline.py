@@ -161,6 +161,7 @@ class ToolPipeline:
         approval_audit: ApprovalAudit | None = None,
         source_registry: ToolRegistry | None = None,
         checkpoint: Callable[[], None] | None = None,
+        agent: Any | None = None,
     ) -> None:
         self.registry = registry
         self.approval = approval
@@ -169,6 +170,7 @@ class ToolPipeline:
         self.approval_audit = approval_audit
         self.source_registry = source_registry
         self.checkpoint = checkpoint
+        self.agent = agent
 
     def prepare(
         self,
@@ -322,6 +324,7 @@ class ToolPipeline:
             tool_name=definition.name,
             arguments=prepared.execution.arguments,
             cancel=tracker.combined,
+            agent=self.agent,
         )
         try:
             if tracker.caller_won:

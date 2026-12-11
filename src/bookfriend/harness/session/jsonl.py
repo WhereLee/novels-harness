@@ -207,23 +207,33 @@ class JsonlSessionPersistence(SessionPersistence):
         self,
         header: SessionHeader,
         *,
-        inherited_event_count: int = 0,
+        inherited_event_count: int | None = None,
+        seed_events: Sequence[SessionEvent] = (),
     ) -> SessionHandle:
         path = self.path(header.id)
         if path.exists():
             raise SessionAlreadyExistsError(f"session {header.id!r} already exists")
+        seed = list(seed_events)
+        inherited = len(seed) if inherited_event_count is None else inherited_event_count
+        if inherited < 0 or inherited > len(seed):
+            raise SessionValidationError(
+                "inherited_event_count must be between 0 and the seed length"
+            )
         lease = self._leases.acquire(header.id)
         try:
-            self._write_header(path, header, inherited_event_count)
+            self._write_header(path, header, inherited)
+            if seed:
+                _JsonlSink(path).append(seed)
             session = Session(
                 header,
-                (),
-                inherited_event_count=inherited_event_count,
+                seed,
+                inherited_event_count=inherited,
                 sink=_JsonlSink(path),
             )
             return JsonlSessionHandle(session, "write", lease=lease)
         except Exception:
             lease.release()
+            path.unlink(missing_ok=True)
             raise
 
     def open(

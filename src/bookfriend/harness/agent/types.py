@@ -45,6 +45,8 @@ class AgentOptions:
     turn_token_budget: int | None = None
     max_parallel_tools: int = 10
     route_plan: RoutePlan | None = None
+    tool_filter: tuple[str, ...] | None = None
+    subagent_depth: int | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.provider, str) or not self.provider:
@@ -63,6 +65,18 @@ class AgentOptions:
             raise ValueError("max_parallel_tools must be a positive integer")
         if self.route_plan is not None and not isinstance(self.route_plan, RoutePlan):
             raise TypeError("route_plan must be a RoutePlan")
+        if self.tool_filter is not None:
+            if not isinstance(self.tool_filter, tuple) or not all(
+                isinstance(name, str) and name for name in self.tool_filter
+            ):
+                raise ValueError("tool_filter must be a tuple of non-empty tool names")
+        if self.subagent_depth is not None:
+            if (
+                isinstance(self.subagent_depth, bool)
+                or not isinstance(self.subagent_depth, int)
+                or self.subagent_depth < 0
+            ):
+                raise ValueError("subagent_depth must be a non-negative integer")
 
     def call_controls(self) -> dict:
         return {

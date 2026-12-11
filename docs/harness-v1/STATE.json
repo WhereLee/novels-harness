@@ -3,9 +3,21 @@
   "plan": "docs/开发404.md",
   "dsh_path": "C:\\Users\\lrs\\Desktop\\btxt\\dsh-src",
   "dsh_commit": "da0d9842537f4ce472691d53ad9467eaa5a0b0a8",
-  "current_v1": "V1-08",
+  "current_v1": "V1-08a",
   "step": "S0",
   "status": "in_progress",
+  "scope_rulings": [
+    {
+      "v1": "V1-08",
+      "date": "2026-12-11",
+      "ruling": "split",
+      "parts": {
+        "V1-08a": "子代理运行时核心：child session/身份/catalog/descriptor；activation 状态机与收据；异步委派与 completion notice（idle/busy/teardown）；cancel 传播与 dispose 顺序；send/interrupt/list/wait 服务与工具；capacity/depth typed error；structured output；fork seed；per-child options/tool-filter seam；统一 stop reason/diagnostic；重启孤儿 interrupted；投影 + 脚本消费者证明",
+        "V1-08b": "控制面：FastAPI 子代理端点（list/send/interrupt）+ web-next 子代理面板（树、child transcript、发消息、停止、状态）+ 脚本与真实浏览器接线证明"
+      },
+      "note": "全部原定范围保留，仅拆分为两个连续可审查阶段；同 V1-02a/02b、V1-10a/10b 先例"
+    }
+  ],
   "workflow": "S0 范围裁决 -> S1 取证 -> S2 设计 -> S3 确认 -> S4 实现 -> S5 回归 -> S6 自审 -> S7 独立审查 -> S8 修复复审 -> S9 接线 -> S10 文档同步 -> S11 提交 -> S12 下一阶段；Gate G0-G6 见 docs/开发404.md §5",
   "last_commit": "f33698d",
   "updated_at": "2026-12-11",
@@ -59,10 +71,15 @@
       "wired": "script+browser",
       "note": "web-next projection store/mux transport/optimistic input/reconnect/repair + /harness 页面；三轮回审查 zero_blocking；C08 53 tests；两标签真实浏览器 trace；commit 1c0bb7e；D-30 延期旧前端删除至 V1-10b"
     },
-    "V1-08": {
+    "V1-08a": {
       "module": "not_started",
       "wired": "none",
-      "note": "S0 范围裁决：Subagent activation（原 V1-09）；依赖 V1-01、V1-04、V1-06"
+      "note": "S0 拆分裁决：子代理运行时核心（原 V1-08 主体）；依赖 V1-01、V1-04、V1-06"
+    },
+    "V1-08b": {
+      "module": "not_started",
+      "wired": "none",
+      "note": "S0 拆分裁决：控制面 API + web-next 面板 + 浏览器证明；依赖 V1-08a、V1-06、V1-07"
     },
     "V1-09": {
       "module": "not_started",

@@ -244,6 +244,7 @@ class ToolRunContext:
     tool_name: str
     arguments: Mapping[str, Any]
     cancel: CancelToken
+    agent: Any | None = None
 
 
 @dataclass(frozen=True)

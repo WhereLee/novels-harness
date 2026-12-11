@@ -136,20 +136,38 @@ class AgentLoop:
         self.error_listener = error_listener
         self.stream_listener = stream_listener
 
-    def create(self, session: Session, options: AgentOptions) -> AgentHandle:
-        return AgentHandle(Agent(self, session, options))
+    def create(
+        self,
+        session: Session,
+        options: AgentOptions,
+        registry: ToolRegistry | None = None,
+    ) -> AgentHandle:
+        return AgentHandle(Agent(self, session, options, registry=registry))
 
-    def resume(self, session: Session, options: AgentOptions) -> AgentHandle:
-        agent = Agent(self, session, options)
+    def resume(
+        self,
+        session: Session,
+        options: AgentOptions,
+        registry: ToolRegistry | None = None,
+    ) -> AgentHandle:
+        agent = Agent(self, session, options, registry=registry)
         agent.inbox.restore_interrupted()
         return AgentHandle(agent)
 
 
 class Agent:
-    def __init__(self, loop: AgentLoop, session: Session, options: AgentOptions) -> None:
+    def __init__(
+        self,
+        loop: AgentLoop,
+        session: Session,
+        options: AgentOptions,
+        *,
+        registry: ToolRegistry | None = None,
+    ) -> None:
         self.loop = loop
         self.session = session
         self.options = options
+        self.registry = registry or loop.tool_registry
         self.id = session.id
         self.inbox = AgentInbox(session)
         self._lock = threading.RLock()
@@ -423,7 +441,7 @@ class Agent:
                 return None
             if decision.messages is not None:
                 messages = tuple(decision.messages)
-        tool_step = ToolStep.capture(self.loop.tool_registry)
+        tool_step = ToolStep.capture(self.registry, self.options.tool_filter)
         assembly = self.loop.prompt_assembler.assemble(
             session=self.session,
             turn=turn,
@@ -454,7 +472,7 @@ class Agent:
                 owner=turn,
                 header=self._header if switch else None,
                 require_below_threshold=switch,
-                tools=self.loop.tool_registry.model_schemas(),
+                tools=self.registry.model_schemas(),
             )
         except CompactionError as error:
             if switch:
@@ -905,7 +923,8 @@ class Agent:
             pre_execute=self.loop.pre_execute,
             post_execute=self.loop.post_execute,
             approval_audit=_StepAudit(self, turn, step),
-            source_registry=self.loop.tool_registry,
+            source_registry=self.registry,
+            agent=self,
         )
         call_seqs: dict[str, int] = {}
 

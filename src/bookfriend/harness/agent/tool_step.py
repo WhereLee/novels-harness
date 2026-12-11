@@ -22,8 +22,18 @@ class ToolStep:
     entries: Mapping[str, ToolDefinition]
 
     @classmethod
-    def capture(cls, registry: ToolRegistry) -> "ToolStep":
-        return cls(MappingProxyType({tool.name: tool for tool in registry.get_all()}))
+    def capture(
+        cls,
+        registry: ToolRegistry,
+        allow: tuple[str, ...] | None = None,
+    ) -> "ToolStep":
+        allowed = None if allow is None else frozenset(allow)
+        entries = {
+            tool.name: tool
+            for tool in registry.get_all()
+            if allowed is None or tool.name in allowed
+        }
+        return cls(MappingProxyType(entries))
 
     def definition(self, name: str) -> ToolDefinition | None:
         return self.entries.get(name)

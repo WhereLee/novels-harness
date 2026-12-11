@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from typing import Any, Iterable
 
 from .types import (
     KNOWN_SESSION_EVENT_TYPES,
+    SUBAGENT_STOP_REASONS,
     SURFACE_EVENT_TYPES,
     TURN_END_KINDS,
     SessionEvent,
@@ -233,6 +235,33 @@ def _validate_user_message_source(source: Any) -> None:
                 )
         if source.get("sections") is not None:
             _validate_sections(source.get("sections"), require_text=False)
+        return
+    if kind == "agent-message":
+        form = _require_str(source.get("form"), "message.source.form")
+        if form != "relay":
+            raise SessionValidationError(
+                "agent-message source.form must be 'relay'"
+            )
+        _require_str(source.get("senderSessionId"), "message.source.senderSessionId")
+        return
+    if kind == "subagent-settled":
+        form = _require_str(source.get("form"), "message.source.form")
+        if form != "notice":
+            raise SessionValidationError(
+                "subagent-settled source.form must be 'notice'"
+            )
+        _require_str(source.get("summary"), "message.source.summary")
+        _require_str(
+            source.get("senderSessionId"), "message.source.senderSessionId"
+        )
+        if source.get("stopReason") is not None:
+            stop_reason = _require_str(
+                source.get("stopReason"), "message.source.stopReason"
+            )
+            if stop_reason not in SUBAGENT_STOP_REASONS:
+                raise SessionValidationError(
+                    f"unsupported subagent stop reason: {stop_reason!r}"
+                )
         return
     raise SessionValidationError(
         f"unsupported user message source kind: {kind!r}"
@@ -527,6 +556,110 @@ def validate_event_data(event_type: str, data: dict[str, Any]) -> None:
             _require_str(data.get("error"), "error")
     elif event_type == "compaction/prune":
         _validate_shadowed_ref("", data)
+    elif event_type == "subagent/catalog":
+        _validate_subagent_catalog(data)
+    elif event_type == "subagent/descriptor":
+        _validate_subagent_descriptor(data)
+    elif event_type == "subagent/start":
+        _validate_subagent_run(data, ended=False)
+    elif event_type == "subagent/end":
+        _validate_subagent_run(data, ended=True)
+
+
+_AGENT_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
+_SUBAGENT_DESCRIPTOR_KEYS = frozenset(
+    {
+        "version",
+        "mode",
+        "provider",
+        "label",
+        "agentProvider",
+        "agentModel",
+        "agentReasoningEffort",
+        "persona",
+        "toolFilter",
+    }
+)
+
+
+def _validate_agent_name(value: Any, name: str) -> str:
+    text = _require_str(value, name)
+    if not _AGENT_NAME_PATTERN.fullmatch(text) or text == "lead":
+        raise SessionValidationError(
+            f"{name} must match 1-32 lower-case letters, digits, or hyphens "
+            "starting with a letter, other than 'lead'"
+        )
+    return text
+
+
+def _validate_subagent_catalog(data: dict[str, Any]) -> None:
+    if _require_int(data.get("version"), "version", minimum=1) != 3:
+        raise SessionValidationError("subagent/catalog version must be 3")
+    _require_str(data.get("childId"), "childId")
+    _require_int(data.get("childCreatedAt"), "childCreatedAt")
+    if data.get("mode") != "continuable":
+        raise SessionValidationError("subagent/catalog mode must be 'continuable'")
+    _require_str(data.get("label"), "label", allow_empty=True)
+    _validate_agent_name(data.get("name"), "name")
+
+
+def _validate_subagent_descriptor(data: dict[str, Any]) -> None:
+    unknown = set(data) - _SUBAGENT_DESCRIPTOR_KEYS
+    if unknown:
+        raise SessionValidationError(
+            "subagent/descriptor has unknown field: " + ", ".join(sorted(unknown))
+        )
+    if _require_int(data.get("version"), "version", minimum=1) != 3:
+        raise SessionValidationError("subagent/descriptor version must be 3")
+    if data.get("mode") != "continuable":
+        raise SessionValidationError("subagent/descriptor mode must be 'continuable'")
+    _require_str(data.get("provider"), "provider")
+    _require_str(data.get("label"), "label", allow_empty=True)
+    for key in ("agentProvider", "agentModel", "agentReasoningEffort", "persona"):
+        if data.get(key) is not None:
+            _require_str(data.get(key), key, allow_empty=True)
+    filter_value = data.get("toolFilter")
+    if filter_value is not None:
+        filter_value = _require_dict(filter_value, "toolFilter")
+        unknown_filter = set(filter_value) - {"allow", "deny"}
+        if unknown_filter:
+            raise SessionValidationError(
+                "subagent/descriptor toolFilter has unknown field: "
+                + ", ".join(sorted(unknown_filter))
+            )
+        for key in ("allow", "deny"):
+            if filter_value.get(key) is None:
+                continue
+            for index, entry in enumerate(
+                _require_list(filter_value.get(key), f"toolFilter.{key}")
+            ):
+                _require_str(entry, f"toolFilter.{key}[{index}]")
+
+
+def _validate_subagent_run(data: dict[str, Any], *, ended: bool) -> None:
+    _require_str(data.get("runId"), "runId")
+    _require_str(data.get("provider"), "provider")
+    _require_str(data.get("parentSessionId"), "parentSessionId")
+    _require_str(data.get("id"), "id")
+    if data.get("local") is not True:
+        raise SessionValidationError("subagent run events require local=true")
+    if not ended:
+        return
+    stop_reason = _require_str(data.get("stopReason"), "stopReason")
+    if stop_reason not in SUBAGENT_STOP_REASONS:
+        raise SessionValidationError(
+            f"unsupported subagent stop reason: {stop_reason!r}"
+        )
+    if data.get("lastAssistantMessage") is not None:
+        _validate_blocks(
+            data.get("lastAssistantMessage"),
+            allow_tool_call=True,
+            allow_reasoning=True,
+        )
+    if data.get("diagnostic") is not None:
+        diagnostic = _require_str(data.get("diagnostic"), "diagnostic", allow_empty=True)
+        if len(diagnostic.encode("utf-8")) > 4096:
+            raise SessionValidationError("diagnostic must be at most 4096 UTF-8 bytes")
 
 
 def validate_event(event: SessionEvent) -> None:

@@ -111,6 +111,11 @@ KNOWN_SESSION_EVENT_TYPES = frozenset(
         "compaction/summary",
         "compaction/end",
         "compaction/prune",
+        # V1-08a subagent durable vocabulary (log-only).
+        "subagent/catalog",
+        "subagent/descriptor",
+        "subagent/start",
+        "subagent/end",
     }
 )
 
@@ -126,6 +131,10 @@ SURFACE_EVENT_TYPES = frozenset(
 
 TURN_END_KINDS = frozenset(
     {"completed", "aborted", "blocked", "error", "max-tokens", "interrupted", "forked"}
+)
+
+SUBAGENT_STOP_REASONS = frozenset(
+    {"completed", "aborted", "error", "max-tokens", "refusal"}
 )
 
 SURFACE_OPS = frozenset({"append", "replace"})
@@ -416,6 +425,7 @@ __all__ = [
     "SESSION_FORMAT_VERSION",
     "SURFACE_EVENT_TYPES",
     "SURFACE_OPS",
+    "SUBAGENT_STOP_REASONS",
     "TURN_END_KINDS",
     "CorruptSessionError",
     "EventInput",
