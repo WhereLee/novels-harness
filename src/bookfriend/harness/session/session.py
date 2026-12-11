@@ -130,6 +130,13 @@ class Session:
         return self._surface.nodes
 
     @property
+    def surface_generation(self) -> int:
+        """Monotonic count of applied surface replacements."""
+
+        with self._lock:
+            return self._surface.generation
+
+    @property
     def read_only(self) -> bool:
         return self._read_only
 

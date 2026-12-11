@@ -22,7 +22,7 @@ from ..llm.attempts import (
     SuccessOutcome,
 )
 from ..llm.cancel import CancelReason, CancelToken
-from ..llm.errors import LlmError, normalize_failure
+from ..llm.errors import CONTEXT_WINDOW_EXCEEDED, LlmError, normalize_failure
 from ..llm.fallback import (
     FallbackExecutor,
     FallbackSchedule,
@@ -38,7 +38,9 @@ from ..llm.types import (
     ToolCallBlock,
     ToolSchema,
 )
-from ..session import Session, ToolCallRecovery, now_ms
+from ..compaction.types import CompactionError
+from ..context.runtime import RuntimeContextProjection, render_context_sections
+from ..session import Session, SurfaceOp, ToolCallRecovery, now_ms
 from ..tools import (
     ApprovalAudit,
     ApprovalProvider,
@@ -57,7 +59,12 @@ from .errors import (
 )
 from .inbox import AgentInbox
 from .messages import request_messages
-from .prompt import PromptAssembler, PromptAssembly, StaticSystemPrompt
+from .prompt import (
+    PromptAssembler,
+    PromptAssembly,
+    StaticSystemPrompt,
+    SystemUpdate,
+)
 from .stream import AssistantStreamAttempt
 from .tool_step import ToolStep
 from .types import (
@@ -85,6 +92,9 @@ class AgentHandle:
     def dispose(self) -> None:
         self.agent.dispose()
 
+    def compact_now(self) -> Any:
+        return self.agent.compact_now()
+
 
 class AgentLoop:
     """Dependency container and agent factory."""
@@ -95,23 +105,33 @@ class AgentLoop:
         llm: LlmRuntime,
         tool_registry: ToolRegistry,
         prompt_assembler: PromptAssembler | None = None,
+        system_prompt: Any | None = None,
+        token_meter: Any | None = None,
+        compaction: Any | None = None,
         approval: ApprovalProvider | None = None,
         pre_execute: Callable[[Any], PreToolDecision] | None = None,
         post_execute: Callable[[Any, ToolResult], PostToolDecision | None] | None = None,
         pre_step_hook: PreStepHook | None = None,
         turn_stopping_hook: TurnStoppingHook | None = None,
+        request_error_hook: Callable[[LlmError, Any, int, int], bool] | None = None,
         status_listener: Callable[[AgentStatus], None] | None = None,
         error_listener: Callable[[BaseException], None] | None = None,
         stream_listener: Callable[[dict], None] | None = None,
     ) -> None:
         self.llm = llm
         self.tool_registry = tool_registry
+        self.system_prompt = system_prompt
+        if prompt_assembler is None and system_prompt is not None:
+            prompt_assembler = system_prompt
         self.prompt_assembler = prompt_assembler or StaticSystemPrompt()
+        self.token_meter = token_meter
+        self.compaction = compaction
         self.approval = approval
         self.pre_execute = pre_execute
         self.post_execute = post_execute
         self.pre_step_hook = pre_step_hook
         self.turn_stopping_hook = turn_stopping_hook
+        self.request_error_hook = request_error_hook
         self.status_listener = status_listener
         self.error_listener = error_listener
         self.stream_listener = stream_listener
@@ -142,6 +162,8 @@ class Agent:
         self._header: dict | None = _last_request_data(session, "request/header")
         self._context: dict | None = _last_request_data(session, "request/context")
         self._header_logged = False
+        self._logged_surface_generation = session.surface_generation
+        self._runtime_projection = RuntimeContextProjection(session)
         self._system_record = _last_system_message(session)
         self._assistant_revision = 0
         self._attempt_counter = 0
@@ -205,6 +227,14 @@ class Agent:
                 self._set_phase(IdlePhase(maintenance.last_turn))
                 if maintenance.wake_requested and self.inbox.has_pending:
                     self._wake_driver()
+
+    def compact_now(self) -> Any:
+        engine = self.loop.compaction
+        if engine is None:
+            raise AgentError(f'agent "{self.id}" has no compaction engine')
+        return self.run_maintenance(
+            lambda token: engine.compact_now(self.session, signal=token)
+        )
 
     def when_idle(self) -> None:
         while True:
@@ -384,6 +414,7 @@ class Agent:
         self, target: str, turn: int, step: int
     ) -> tuple[tuple[dict, ...], PromptAssembly, ToolStep] | None:
         self._checkpoint()
+        self._compact_before_step(turn)
         claimed = self.inbox.claim(target, turn)  # type: ignore[arg-type]
         messages: tuple[dict, ...] = tuple(claimed)
         if self.loop.pre_step_hook is not None:
@@ -399,7 +430,47 @@ class Agent:
             step=step,
             tools=tool_step.tool_schemas(),
         )
+        if assembly.contexts:
+            context = self._runtime_projection.project(
+                render_context_sections(assembly.contexts)
+            )
+            if context is not None:
+                messages = (*messages, context)
         return messages, assembly, tool_step
+
+    def _compact_before_step(self, turn: int) -> None:
+        engine = self.loop.compaction
+        if engine is None:
+            return
+        route = self._plan().routes[0]
+        switch = self._header is not None and (
+            self._header.get("provider"),
+            self._header.get("model"),
+        ) != (route.provider, route.model)
+        try:
+            engine.compact_if_needed(
+                self.session,
+                trigger="pre-step",
+                owner=turn,
+                header=self._header if switch else None,
+                require_below_threshold=switch,
+            )
+        except CompactionError:
+            if switch:
+                raise
+            self._report_warning()
+        except Exception as error:
+            if switch:
+                raise
+            self._report_warning(error)
+
+    def _report_warning(self, error: BaseException | None = None) -> None:
+        if self.loop.error_listener is None:
+            return
+        try:
+            self.loop.error_listener(error or RuntimeError("compaction failed"))
+        except Exception:
+            pass
 
     def _step(
         self,
@@ -410,9 +481,69 @@ class Agent:
         step: int,
         token: CancelToken,
     ) -> dict | None:
-        self._admit_system(assembly.system_messages, turn, step)
-        for message in messages:
-            self.session.append("user/message", message)
+        try:
+            return self._step_attempts(
+                messages, assembly, tool_step, turn, step, token
+            )
+        except LlmError as error:
+            engine = self.loop.compaction
+            if (
+                error.failure.code != CONTEXT_WINDOW_EXCEEDED
+                or engine is None
+                or getattr(engine.spec, "max_overflow_retries", 1) < 1
+            ):
+                raise
+            generation = self.session.surface_generation
+            hooked = False
+            if self.loop.request_error_hook is not None:
+                try:
+                    hooked = bool(
+                        self.loop.request_error_hook(
+                            error, self.session, turn, step
+                        )
+                    )
+                except Exception:
+                    hooked = False
+            if not hooked:
+                try:
+                    engine.compact_if_needed(
+                        self.session,
+                        trigger="context-overflow",
+                        owner=turn,
+                    )
+                except Exception:
+                    raise error
+            if self.session.surface_generation <= generation:
+                raise
+            return self._step_attempts(
+                messages,
+                assembly,
+                tool_step,
+                turn,
+                step,
+                token,
+                retry=True,
+                append_messages=False,
+            )
+
+    def _step_attempts(
+        self,
+        messages: tuple[dict, ...],
+        assembly: PromptAssembly,
+        tool_step: ToolStep,
+        turn: int,
+        step: int,
+        token: CancelToken,
+        *,
+        retry: bool = False,
+        append_messages: bool = True,
+    ) -> dict | None:
+        if assembly.system_updates is None and not retry:
+            self._admit_system(assembly.system_messages, turn, step)
+        if append_messages:
+            for message in messages:
+                self.session.append("user/message", message)
+        first_attempt = not retry
         plan = self._plan()
         policy = self.loop.llm.provider_retry_policy(self.options.provider)
         last_failure = None
@@ -420,6 +551,12 @@ class Agent:
 
         def attempt_factory(route: Route):
             def make(_state: RetryState) -> AttemptRun:
+                nonlocal first_attempt
+                if assembly.system_updates is not None:
+                    self._apply_system_update(
+                        assembly.system_updates(not first_attempt), turn, step
+                    )
+                first_attempt = False
                 config = LlmCallConfig(
                     provider=route.provider,
                     model=route.model,
@@ -583,6 +720,27 @@ class Agent:
             )
         return None
 
+    def _apply_system_update(
+        self,
+        update: SystemUpdate,
+        turn: int,
+        step: int,
+    ) -> None:
+        if not update.system_messages:
+            return
+        if update.replace_seq is None:
+            for payload in update.system_messages:
+                self.session.append("system/message", payload)
+            return
+        seq = update.replace_seq
+        for payload in update.system_messages:
+            self.session.append(
+                "system/message",
+                payload,
+                surface_op=SurfaceOp("replace", seq, seq),
+                source_event_seqs=(seq,),
+            )
+
     def _admit_system(self, messages: tuple[dict, ...], turn: int, step: int) -> None:
         for message in messages:
             if message == self._system_record:
@@ -670,12 +828,19 @@ class Agent:
         schemas: list[ToolSchema] = list(tool_step.tool_schemas())
         if schemas:
             header["tools"] = [{"name": schema.name} for schema in schemas]
+        generation = self.session.surface_generation
+        series = generation != self._logged_surface_generation
         if not self._header_logged:
             reason = "initial" if self._header is None else "resume"
             self.session.append("request/header", {"header": header, "reason": reason})
             self._header_logged = True
+            self._logged_surface_generation = generation
         elif header != self._header:
             self.session.append("request/header", {"header": header, "reason": "change"})
+            self._logged_surface_generation = generation
+        elif series:
+            self.session.append("request/header", {"header": header, "reason": "series"})
+            self._logged_surface_generation = generation
         self._header = header
         context = {
             "provider": config.provider,

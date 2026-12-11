@@ -145,6 +145,12 @@ def _validate_message(
     )
     if expected_role == "assistant":
         _validate_message_source(message.get("source"))
+    elif expected_role == "user" and message.get("source") is not None:
+        _validate_user_message_source(message.get("source"))
+    elif expected_role == "system":
+        _validate_system_message_source(message.get("source"))
+    elif expected_role == "developer":
+        _validate_user_message_source(message.get("source"))
     if expected_role == "tool":
         _require_str(message.get("toolCallId"), "message.toolCallId")
         if message.get("isError") is not None and not isinstance(
@@ -169,6 +175,144 @@ def _validate_message_source(source: Any) -> None:
             _assert_lossless(replay_state, "message.source.replayState")
         except TypeError as exc:
             raise SessionValidationError(str(exc)) from exc
+
+
+CONTEXT_SOURCE_KINDS = frozenset(
+    {
+        "runtime-context",
+        "compact-checkpoint",
+        "system-prompt",
+        "agent-instructions",
+        "time-context",
+        "session-reference",
+    }
+)
+
+
+def _validate_sections(sections: Any, *, require_text: bool) -> None:
+    for index, section in enumerate(_require_list(sections, "source.sections")):
+        section = _require_dict(section, f"source.sections[{index}]")
+        _require_str(section.get("name"), f"source.sections[{index}].name")
+        if require_text:
+            _require_str(
+                section.get("text"),
+                f"source.sections[{index}].text",
+                allow_empty=True,
+            )
+
+
+def _validate_user_message_source(source: Any) -> None:
+    """Validate durable context citations carried by user/developer messages."""
+
+    if source is None:
+        return
+    source = _require_dict(source, "message.source")
+    kind = _require_str(source.get("kind"), "message.source.kind")
+    if kind == "compact-checkpoint":
+        _require_str(source.get("compactionId"), "message.source.compactionId")
+        if source.get("sourceCommandId") is not None:
+            _require_str(
+                source.get("sourceCommandId"), "message.source.sourceCommandId"
+            )
+        return
+    if kind == "runtime-context":
+        form = _require_str(source.get("form"), "message.source.form")
+        if form != "snapshot":
+            raise SessionValidationError(
+                "runtime-context source.form must be 'snapshot'"
+            )
+        _validate_sections(source.get("sections"), require_text=True)
+        return
+    if kind in CONTEXT_SOURCE_KINDS:
+        form = source.get("form")
+        if form is not None:
+            form = _require_str(form, "message.source.form")
+            if form not in {"snapshot", "recall"}:
+                raise SessionValidationError(
+                    f"unsupported context source form: {form!r}"
+                )
+        if source.get("sections") is not None:
+            _validate_sections(source.get("sections"), require_text=False)
+        return
+    raise SessionValidationError(
+        f"unsupported user message source kind: {kind!r}"
+    )
+
+
+def _validate_system_message_source(source: Any) -> None:
+    """Validate the durable admission snapshot carried by system messages."""
+
+    if source is None:
+        return
+    source = _require_dict(source, "message.source")
+    kind = _require_str(source.get("kind"), "message.source.kind")
+    if kind != "system-prompt":
+        raise SessionValidationError(
+            "system message source.kind must be 'system-prompt'"
+        )
+    sections = _require_list(source.get("sections"), "message.source.sections")
+    for index, section in enumerate(sections):
+        section = _require_dict(section, f"source.sections[{index}]")
+        _require_str(section.get("name"), f"source.sections[{index}].name")
+        _require_str(
+            section.get("contentIndex"),
+            f"source.sections[{index}].contentIndex",
+            allow_empty=True,
+        )
+        state = _require_str(
+            section.get("state"), f"source.sections[{index}].state"
+        )
+        if state not in {"active", "retired"}:
+            raise SessionValidationError(
+                f"unsupported system section state: {state!r}"
+            )
+        order = section.get("order")
+        if order is not None:
+            if isinstance(order, bool) or not isinstance(order, int):
+                raise SessionValidationError(
+                    f"source.sections[{index}].order must be an integer"
+                )
+    for flag in ("reset", "complete"):
+        if source.get(flag) is not None and not isinstance(
+            source.get(flag), bool
+        ):
+            raise SessionValidationError(
+                f"message.source.{flag} must be a boolean"
+            )
+
+
+def _validate_shadowed_ref(prefix: str, data: dict[str, Any]) -> None:
+    shadow_range = _require_dict(
+        data.get("shadowedRange"), f"{prefix}shadowedRange"
+    )
+    start = _require_int(
+        shadow_range.get("start"), f"{prefix}shadowedRange.start"
+    )
+    end = _require_int(
+        shadow_range.get("end"), f"{prefix}shadowedRange.end"
+    )
+    if start > end:
+        raise SessionValidationError(
+            f"{prefix}shadowedRange.start must be <= end"
+        )
+    seqs = _require_list(data.get("shadowedSeqs"), f"{prefix}shadowedSeqs")
+    if not seqs:
+        raise SessionValidationError(f"{prefix}shadowedSeqs must not be empty")
+    seen: set[int] = set()
+    for index, seq in enumerate(seqs):
+        value = _require_int(seq, f"{prefix}shadowedSeqs[{index}]")
+        if value in seen:
+            raise SessionValidationError(
+                f"{prefix}shadowedSeqs must be unique"
+            )
+        seen.add(value)
+        if value < start or value > end:
+            raise SessionValidationError(
+                f"{prefix}shadowedSeqs[{index}] must fall inside shadowedRange"
+            )
+    _require_int(
+        data.get("shadowedTokenCount"), f"{prefix}shadowedTokenCount"
+    )
 
 
 def _validate_usage(usage: Any) -> None:
@@ -347,6 +491,50 @@ def validate_event_data(event_type: str, data: dict[str, Any]) -> None:
                 _require_str(option, f"options[{index}]")
     elif event_type == "ask/resolved":
         _require_str(data.get("reason"), "reason")
+    elif event_type == "compaction/start":
+        _require_str(data.get("compactionId"), "compactionId")
+        if data.get("sourceCommandId") is not None:
+            _require_str(data.get("sourceCommandId"), "sourceCommandId")
+        if data.get("turn") is not None:
+            _require_int(data.get("turn"), "turn")
+    elif event_type == "compaction/summary":
+        _require_str(data.get("compactionId"), "compactionId")
+        if data.get("sourceCommandId") is not None:
+            _require_str(data.get("sourceCommandId"), "sourceCommandId")
+        _validate_blocks(data.get("summary"), allow_tool_call=False)
+        _validate_shadowed_ref("", data)
+        _require_str(data.get("provider"), "provider")
+        _require_str(data.get("model"), "model")
+        if data.get("maxTokens") is not None:
+            _require_int(data.get("maxTokens"), "maxTokens")
+        if data.get("usage") is not None:
+            _validate_usage(data.get("usage"))
+        raw_output = data.get("rawOutput")
+        if raw_output is not None:
+            _validate_blocks(
+                raw_output, allow_tool_call=False, allow_reasoning=True
+            )
+            if data.get("llmStreamCall") is not True:
+                raise SessionValidationError(
+                    "rawOutput requires llmStreamCall=true"
+                )
+        elif data.get("llmStreamCall") is not None:
+            raise SessionValidationError("llmStreamCall requires rawOutput")
+        if (
+            data.get("llmStreamCall") is not None
+            and data.get("llmStreamCall") is not True
+        ):
+            raise SessionValidationError("llmStreamCall must be true")
+    elif event_type == "compaction/end":
+        _require_str(data.get("compactionId"), "compactionId")
+        if data.get("sourceCommandId") is not None:
+            _require_str(data.get("sourceCommandId"), "sourceCommandId")
+        if data.get("turn") is not None:
+            _require_int(data.get("turn"), "turn")
+        if data.get("error") is not None:
+            _require_str(data.get("error"), "error")
+    elif event_type == "compaction/prune":
+        _validate_shadowed_ref("", data)
 
 
 def validate_event(event: SessionEvent) -> None:

@@ -18,10 +18,17 @@ class SessionSurface:
     """
 
     _nodes: list[int] = field(default_factory=list)
+    _generation: int = 0
 
     @property
     def nodes(self) -> tuple[int, ...]:
         return tuple(self._nodes)
+
+    @property
+    def generation(self) -> int:
+        """Number of ``replace`` operations applied to this surface."""
+
+        return self._generation
 
     def apply(self, event: SessionEvent) -> None:
         if event.surface_op is None:
@@ -53,6 +60,7 @@ class SessionSurface:
             )
         self._nodes = [seq for seq in self._nodes if not (start <= seq <= end)]
         self._nodes.append(event.seq)
+        self._generation += 1
 
     def apply_all(self, events: Iterable[SessionEvent]) -> None:
         for event in events:

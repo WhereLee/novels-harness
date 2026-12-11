@@ -106,6 +106,11 @@ KNOWN_SESSION_EVENT_TYPES = frozenset(
         # Project extension: a generic agent-to-user clarification request.
         "ask/request",
         "ask/resolved",
+        # V1-05 compaction durable vocabulary (log-only).
+        "compaction/start",
+        "compaction/summary",
+        "compaction/end",
+        "compaction/prune",
     }
 )
 
