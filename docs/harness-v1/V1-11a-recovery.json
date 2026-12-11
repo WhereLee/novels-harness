@@ -1,0 +1,150 @@
+{
+  "stage": "V1-11a",
+  "generatedAt": "2026-12-11T23:57:04Z",
+  "provenance": {
+    "commit": "e80548edb709197257f8f90053a5410c7fa72171",
+    "codeCommit": "e80548edb709197257f8f90053a5410c7fa72171",
+    "dirty": true,
+    "dirtyCode": false,
+    "codePaths": [
+      "src",
+      "scripts",
+      "tests",
+      "web-next/src",
+      "pyproject.toml"
+    ],
+    "command": "python scripts/v1_11a_recovery.py"
+  },
+  "status": "passed",
+  "elapsedMs": 907,
+  "probes": [
+    {
+      "name": "crash_cold_read",
+      "status": "passed",
+      "checks": [
+        {
+          "check": "disk_has_open_turn",
+          "ok": true,
+          "detail": "['session/header', 'turn/start', 'user/message', 'assistant/message']"
+        },
+        {
+          "check": "journal_turn_count",
+          "ok": true,
+          "detail": "1"
+        },
+        {
+          "check": "journal_last_status_interrupted",
+          "ok": true,
+          "detail": "interrupted"
+        },
+        {
+          "check": "list_status_interrupted",
+          "ok": true,
+          "detail": "{\"id\": \"93db98c24727\", \"title\": \"第 1 个问题\", \"user_message_count\": 1, \"assistant_message_count\": 1, \"tool_result_count\": 0, \"message_count\": 2, \"active_turn\": 0, \"status\": \"interrupted\", \"updated_at\": \"2026-12-11T23:57:03.893000+00:00\", \"bookId\": \"book-1\", \"created_at\": \"2026-12-11T23:57:03.878000+00:00\", \"answered_count\": 1, \"turn_count\": 1}"
+        },
+        {
+          "check": "disk_untouched_by_cold_read",
+          "ok": true,
+          "detail": "bytes=848 types=4"
+        }
+      ]
+    },
+    {
+      "name": "restart_tombstone",
+      "status": "passed",
+      "checks": [
+        {
+          "check": "tombstone_written",
+          "ok": true,
+          "detail": "<session>.deleted"
+        },
+        {
+          "check": "restart_rows_consistent",
+          "ok": true,
+          "detail": "before=[('b552ce5b9831', 'completed')] after=[('b552ce5b9831', 'completed')]"
+        },
+        {
+          "check": "restart_journal_consistent",
+          "ok": true,
+          "detail": "before=1"
+        },
+        {
+          "check": "tombstone_survives_restart",
+          "ok": true,
+          "detail": "hidden=True"
+        },
+        {
+          "check": "tombstone_file_still_present",
+          "ok": true,
+          "detail": "<session>.deleted"
+        }
+      ]
+    },
+    {
+      "name": "multi_tab_mux",
+      "status": "passed",
+      "checks": [
+        {
+          "check": "open_frame_tab_0",
+          "ok": true,
+          "detail": "open"
+        },
+        {
+          "check": "open_frame_tab_1",
+          "ok": true,
+          "detail": "open"
+        },
+        {
+          "check": "both_snapshots_see_pending_ask",
+          "ok": true,
+          "detail": "<pending ask present>"
+        },
+        {
+          "check": "unaccepted_open",
+          "ok": true,
+          "detail": "open"
+        },
+        {
+          "check": "clear_pending_asks_count",
+          "ok": true,
+          "detail": "1"
+        },
+        {
+          "check": "both_receive_item",
+          "ok": true,
+          "detail": "['item', 'item']"
+        },
+        {
+          "check": "same_seq",
+          "ok": true,
+          "detail": "3 vs 3"
+        },
+        {
+          "check": "same_patches",
+          "ok": true,
+          "detail": "[[[\"pendingAsk\", null]], [[\"pendingAsk\", null]]]"
+        },
+        {
+          "check": "pending_ask_cleared",
+          "ok": true,
+          "detail": "[{\"key\": \"pendingAsk\", \"stateVersion\": 1, \"viewSchema\": \"pendingAsk.v1\", \"value\": null}]"
+        },
+        {
+          "check": "final_snapshot_pending_ask_null",
+          "ok": true,
+          "detail": "{\"key\": \"pendingAsk\", \"stateVersion\": 1, \"viewSchema\": \"pendingAsk.v1\", \"value\": null}"
+        },
+        {
+          "check": "snapshot_transcript_equal",
+          "ok": true,
+          "detail": "messages=1"
+        },
+        {
+          "check": "unaccepted_stream_gets_nothing",
+          "ok": true,
+          "detail": "null"
+        }
+      ]
+    }
+  ]
+}

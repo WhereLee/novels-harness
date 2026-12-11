@@ -1,0 +1,93 @@
+{
+  "stage": "V1-11a",
+  "generatedAt": "2026-12-11T23:57:14Z",
+  "provenance": {
+    "commit": "e80548edb709197257f8f90053a5410c7fa72171",
+    "codeCommit": "e80548edb709197257f8f90053a5410c7fa72171",
+    "dirty": true,
+    "dirtyCode": false,
+    "codePaths": [
+      "src",
+      "scripts",
+      "tests",
+      "web-next/src",
+      "pyproject.toml"
+    ],
+    "command": "python scripts/v1_11a_perf.py"
+  },
+  "status": "passed",
+  "server": {
+    "port": 7737,
+    "up": true,
+    "health": {
+      "ok": true,
+      "model": "mimo-flash",
+      "provider": "mimo",
+      "protocol": "responses",
+      "fallback": "chat_completions",
+      "fallback_model": "",
+      "api_key_configured": true,
+      "web_built": true
+    }
+  },
+  "firstFrame": {
+    "budgetMs": 2000,
+    "path": "/books/<book>/sessions/4a41ebba458f",
+    "messageCount": 62,
+    "samplesMs": [
+      478,
+      401,
+      884
+    ],
+    "p50Ms": 478,
+    "maxMs": 884,
+    "status": "passed"
+  },
+  "firstToken": {
+    "budgetMs": 30000,
+    "samplesMs": [
+      1007,
+      1051,
+      1167
+    ],
+    "p50Ms": 1051,
+    "maxMs": 1167,
+    "disposableSessionDeleted": true,
+    "provider": "mimo",
+    "model": "mimo-flash",
+    "status": "passed"
+  },
+  "longSession": {
+    "status": "passed",
+    "budgets": {
+      "snapshotMs": 2000,
+      "journalMs": 1500,
+      "listMs": 500
+    },
+    "snapshotMs": [
+      13,
+      13,
+      13
+    ],
+    "journalMs": [
+      39,
+      24,
+      24
+    ],
+    "listMs": [
+      58,
+      59,
+      60
+    ],
+    "p50": {
+      "snapshotMs": 13,
+      "journalMs": 24,
+      "listMs": 59
+    },
+    "checks": {
+      "turns": 300,
+      "rowMessages": 600
+    }
+  },
+  "elapsedMs": 9944
+}

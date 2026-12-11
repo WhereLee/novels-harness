@@ -1,0 +1,118 @@
+{
+  "stage": "V1-11a",
+  "generatedAt": "2026-12-11T23:57:02Z",
+  "provenance": {
+    "commit": "e80548edb709197257f8f90053a5410c7fa72171",
+    "codeCommit": "e80548edb709197257f8f90053a5410c7fa72171",
+    "dirty": true,
+    "dirtyCode": false,
+    "codePaths": [
+      "src",
+      "scripts",
+      "tests",
+      "web-next/src",
+      "pyproject.toml"
+    ],
+    "command": "python scripts/v1_11a_browser.py"
+  },
+  "status": "passed",
+  "elapsedMs": 5722,
+  "result": {
+    "bookId": "<redacted>",
+    "sessionId": "5915cfb99f64",
+    "turn1": {
+      "status": "completed",
+      "elapsedMs": 3258,
+      "firstTextMs": 2324,
+      "answerChars": 38,
+      "journalStatus": "ok",
+      "answerCharsJournal": 38,
+      "citations": 0
+    },
+    "turn2": {
+      "status": "aborted",
+      "partialChars": 0,
+      "cancelled": true,
+      "journalStatus": "cancelled"
+    },
+    "health": {
+      "ok": true,
+      "model": "mimo-flash",
+      "provider": "mimo",
+      "protocol": "responses",
+      "fallback": "chat_completions",
+      "fallback_model": "",
+      "api_key_configured": true,
+      "web_built": true
+    },
+    "disposableSessionDeleted": true,
+    "framesIn": 25,
+    "framesOut": 2,
+    "frames": 25,
+    "checks": [
+      {
+        "check": "mux_open",
+        "ok": true,
+        "detail": "open"
+      },
+      {
+        "check": "submit_accepted",
+        "ok": true,
+        "detail": 200
+      },
+      {
+        "check": "turn1_completed",
+        "ok": true,
+        "detail": "completed"
+      },
+      {
+        "check": "turn1_has_text",
+        "ok": true,
+        "detail": 38
+      },
+      {
+        "check": "turn1_journal_ok",
+        "ok": true,
+        "detail": "ok"
+      },
+      {
+        "check": "submit2_accepted",
+        "ok": true,
+        "detail": 200
+      },
+      {
+        "check": "cancel_requested",
+        "ok": true,
+        "detail": true
+      },
+      {
+        "check": "turn2_observed",
+        "ok": true,
+        "detail": "aborted"
+      },
+      {
+        "check": "turn2_cancelled",
+        "ok": true,
+        "detail": "aborted"
+      },
+      {
+        "check": "turn2_journal_cancelled",
+        "ok": true,
+        "detail": "cancelled"
+      },
+      {
+        "check": "disposable_session_deleted",
+        "ok": true,
+        "detail": ""
+      }
+    ],
+    "status": "passed"
+  },
+  "trace": {
+    "file": "V1-11a-trace.jsonl",
+    "frames": 25,
+    "framesIn": 25,
+    "framesOut": 2,
+    "bytes": 22987
+  }
+}

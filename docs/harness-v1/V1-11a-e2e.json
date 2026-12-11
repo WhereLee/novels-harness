@@ -1,0 +1,196 @@
+{
+  "stage": "V1-11a",
+  "generatedAt": "2026-12-11T23:56:56Z",
+  "provenance": {
+    "commit": "e80548edb709197257f8f90053a5410c7fa72171",
+    "codeCommit": "e80548edb709197257f8f90053a5410c7fa72171",
+    "dirty": true,
+    "dirtyCode": false,
+    "codePaths": [
+      "src",
+      "scripts",
+      "tests",
+      "web-next/src",
+      "pyproject.toml"
+    ],
+    "command": "python scripts/v1_11a_e2e.py"
+  },
+  "status": "passed",
+  "expectedTests": 17,
+  "counts": {
+    "total": 17,
+    "passed": 17,
+    "failed": 0,
+    "skipped": 0
+  },
+  "build": {
+    "exitCode": 0
+  },
+  "playwright": {
+    "exitCode": 0,
+    "elapsedMs": 27731,
+    "stdoutTail": [
+      "  ok 15 [desktop] › e2e\\stream-states.spec.ts:220:1 › error turn shows failure note (793ms)",
+      "  ok 16 [desktop] › e2e\\visual.spec.ts:3:1 › library layout snapshots at three widths (2.1s)",
+      "  ok 17 [mobile] › e2e\\mobile.spec.ts:4:1 › mobile drawer opens and closes without horizontal overflow (1.1s)",
+      "",
+      "  17 passed (22.9s)"
+    ]
+  },
+  "trace": "retain-on-failure",
+  "specs": [
+    {
+      "file": "reader.spec.ts",
+      "title": "library lists books and opens the reader",
+      "ok": true,
+      "statuses": [
+        "expected"
+      ],
+      "durationMs": 1734
+    },
+    {
+      "file": "reader.spec.ts",
+      "title": "upload dialog prefills the title and can cancel",
+      "ok": true,
+      "statuses": [
+        "expected"
+      ],
+      "durationMs": 838
+    },
+    {
+      "file": "reader.spec.ts",
+      "title": "session delete API removes a disposable session",
+      "ok": true,
+      "statuses": [
+        "expected"
+      ],
+      "durationMs": 54
+    },
+    {
+      "file": "reader.spec.ts",
+      "title": "deleting the active session asks in-app and leaves a usable page",
+      "ok": true,
+      "statuses": [
+        "expected"
+      ],
+      "durationMs": 1069
+    },
+    {
+      "file": "reader.spec.ts",
+      "title": "citation drawer opens the original text and closes with Escape",
+      "ok": true,
+      "statuses": [
+        "expected"
+      ],
+      "durationMs": 1025
+    },
+    {
+      "file": "reader.spec.ts",
+      "title": "citation drawer traps focus and restores it",
+      "ok": true,
+      "statuses": [
+        "expected"
+      ],
+      "durationMs": 1003
+    },
+    {
+      "file": "reader.spec.ts",
+      "title": "responsive widths keep the reader usable",
+      "ok": true,
+      "statuses": [
+        "expected"
+      ],
+      "durationMs": 1744
+    },
+    {
+      "file": "reader.spec.ts",
+      "title": "long answer scrolls without breaking the reading column",
+      "ok": true,
+      "statuses": [
+        "expected"
+      ],
+      "durationMs": 999
+    },
+    {
+      "file": "reader.spec.ts",
+      "title": "reduced motion collapses animations",
+      "ok": true,
+      "statuses": [
+        "expected"
+      ],
+      "durationMs": 734
+    },
+    {
+      "file": "reader.spec.ts",
+      "title": "1440 layout keeps a readable measure and an accessible composer",
+      "ok": true,
+      "statuses": [
+        "expected"
+      ],
+      "durationMs": 818
+    },
+    {
+      "file": "stream-states.spec.ts",
+      "title": "ask card offers options and sends the chosen one",
+      "ok": true,
+      "statuses": [
+        "expected"
+      ],
+      "durationMs": 1321
+    },
+    {
+      "file": "stream-states.spec.ts",
+      "title": "cancelled turn renders stopped state and keeps partial text",
+      "ok": true,
+      "statuses": [
+        "expected"
+      ],
+      "durationMs": 895
+    },
+    {
+      "file": "stream-states.spec.ts",
+      "title": "reconnect after dropped stream reloads without duplicate bubbles",
+      "ok": true,
+      "statuses": [
+        "expected"
+      ],
+      "durationMs": 1639
+    },
+    {
+      "file": "stream-states.spec.ts",
+      "title": "active turn snapshot reattaches after reload",
+      "ok": true,
+      "statuses": [
+        "expected"
+      ],
+      "durationMs": 1635
+    },
+    {
+      "file": "stream-states.spec.ts",
+      "title": "error turn shows failure note",
+      "ok": true,
+      "statuses": [
+        "expected"
+      ],
+      "durationMs": 793
+    },
+    {
+      "file": "visual.spec.ts",
+      "title": "library layout snapshots at three widths",
+      "ok": true,
+      "statuses": [
+        "expected"
+      ],
+      "durationMs": 2080
+    },
+    {
+      "file": "mobile.spec.ts",
+      "title": "mobile drawer opens and closes without horizontal overflow",
+      "ok": true,
+      "statuses": [
+        "expected"
+      ],
+      "durationMs": 1127
+    }
+  ]
+}

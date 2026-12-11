@@ -72,7 +72,7 @@
 - C6 增补 clear_pending_asks vs import 屏障（6 探针 + 13 pytest）；探针 suite 重冻 revision 2（D-88），7/7 exit 0。
 - Round C2 复核 C10 后写 gate/ledger，进入 S9/S10/S11。
 
-**Evidence**: `docs/开发404.md:409-424`
+**Evidence**: `docs/开发404.md:411-426`
 
 ```text
 审查不是"再读一遍"，而是由独立于构建者的验证者产出可复现证据。构建者自证、构建者测试、构建者叙述均不作为放行证据。

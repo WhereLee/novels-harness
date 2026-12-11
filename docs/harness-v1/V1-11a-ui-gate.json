@@ -1,0 +1,46 @@
+{
+  "stage": "V1-11a",
+  "mode": "in-app-browser",
+  "generatedAt": "2026-12-11T23:58:11Z",
+  "provenance": {
+    "commit": "e80548edb709197257f8f90053a5410c7fa72171",
+    "codeCommit": "e80548edb709197257f8f90053a5410c7fa72171",
+    "dirty": true,
+    "dirtyCode": false,
+    "codePaths": [
+      "src",
+      "scripts",
+      "tests",
+      "web-next/src",
+      "pyproject.toml"
+    ],
+    "command": "python scripts/v1_11a_ui_gate.py --session a9c8c66cbdf9 --journal-statuses ok,cancelled --stopped-notes 1 --session-deleted"
+  },
+  "command": "RUN_LIVE_LLM=1 python scripts/v1_11a_browser.py --serve --port 8765 + in-app browser agent gate + python scripts/v1_11a_ui_gate.py --session a9c8c66cbdf9 ...",
+  "page": "http://127.0.0.1:8765/books/<book>/sessions/a9c8c66cbdf9",
+  "status": "passed",
+  "checks": [
+    "bookOpened",
+    "submitted",
+    "streamCompleted",
+    "answerVisible",
+    "stopButtonVisible",
+    "stopClicked",
+    "stoppedNoteVisible",
+    "noEmptyPlaceholder",
+    "noOverflow",
+    "noConsoleErrors",
+    "disposableSessionDeleted"
+  ],
+  "observed": {
+    "journalStatuses": [
+      "ok",
+      "cancelled"
+    ],
+    "stoppedNotes": 1,
+    "placeholderNodes": 0,
+    "overflowPx": 0,
+    "consoleErrors": 0
+  },
+  "notes": "One cancelled turn shows exactly one stopped note even when the turn appended several tool-phase assistant entries (D-89/D-91); session deleted after the gate."
+}
