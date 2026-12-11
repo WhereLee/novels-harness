@@ -294,4 +294,19 @@ class ManualCompactionError(Exception): code in busy|cancelled|changed|summary|c
 
 | round | reviewer | findings | verdict |
 |---|---|---|---|
-| 待 S7 | independent-subagent | - | - |
+| 1 | independent-subagent | B1-B5 blocking（system 顺序、尾部 append、pair 切分拒绝、admission 不收敛、end-seed 不清锁）+ N1-N14 | blocking_open |
+| 2 | independent-subagent | B1-B5 fixed_verified；新增 N1 blocking：splice 后 meter fold 顺序与 surface 不一致 | blocking_open |
+| 3 | independent-subagent | N1 fixed_verified；新增 R3-B1/B2 blocking：shadowedRange/SurfaceOp 仍按数值区间 | blocking_open |
+| 4 | independent-subagent | R3-B1/B2 fixed_verified；全文 zero_blocking；R4 非阻塞项 N3/N4 随后修复，N1/N2 记录为文档化偏差 | zero_blocking |
+
+审查账本：`V1-05-review-ledger.json`（四轮、commit 可追溯）。
+
+## 17. 实现偏差与承接（S10）
+
+- **位置语义（D-28）**：surface replace 按当前位置 span 落位（原位 splice），`startSeq/endSeq` 数值允许倒置；`shadowedSeqs` 是显式列表，`shadowedRange` 不做数值包含校验。meter fold 与 `Session.compact` 同步位置化。
+- **admission 采用 full-snapshot**：每次 admission 写入完整 active section 快照并原位替换 system head；未实现 §5.3 的 per-section replacement/retirement notice 与 `assemble_listeners` waterfall（R3-N5/R1-N8）。行为收敛、可重建，notice 形式后置。
+- **runtime context**：投影在消息真正 append 后才 commit（取消安全）；step 内重试不重写 claimed 的 snapshot。
+- **summarizer**：输入包含 system head + selected messages，`signal` 透传；`SummaryInput.tools` 目前只有 header 名字，未随 GenerateOptions 下发（R4-N2，header 只存名字，schema 透传待 V1-10a 领域工具接线时补）。
+- **自动压缩错误包装**：`compact_region` 对 auto/manual 统一包装为 `ManualCompactionError`（R4-N1）；loop 仍 fail-closed，turn/end 保留 `MODEL_SWITCH_COMPACTION_FAILED`。
+- **D-24 关闭**：`request/header{reason:"series"}` 已由 `surface_generation` 前进触发并有回归测试。
+

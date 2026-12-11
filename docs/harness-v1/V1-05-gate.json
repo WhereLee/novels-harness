@@ -1,0 +1,51 @@
+[
+  {
+    "gate": "G0",
+    "command": "python --version; python -m pytest --version; python -m ruff --version; (cd ../dsh-src && git rev-parse HEAD)",
+    "output_summary": "Python 3.13.7; DSH HEAD da0d9842537f4ce472691d53ad9467eaa5a0b0a8 matches STATE.json pin; pytest/ruff available",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G1",
+    "command": "python -X utf8 scripts/audit_evidence.py",
+    "output_summary": "checked=1141 missing_path=0 bad_range=0 snippet_miss=0 page_without_evidence=0; V1-05-evidence.json 77 records source_verified",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G2",
+    "command": "python -X utf8 -m pytest tests -q; ruff check src/bookfriend/harness tests scripts; assert audit",
+    "output_summary": "754 passed, 4 skipped (live-LLM gated); ruff all checks passed; no bare asserts in production modules",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G3",
+    "command": "python -X utf8 -m pytest tests/test_context_*.py tests/test_meter.py tests/test_compaction_*.py tests/test_harness_v1_05_*.py -q",
+    "output_summary": "75 passed; C06 covers assembly/admission/runtime, meter anchor+shadow, pairing/range, transaction lock/summary/stability, shrink and unbalanced counterexamples, overflow/model-switch triggers, pruner, concurrent compaction, non-fiction smoke, review regressions (system order, positional spans, two compactions, overflow after rebuild)",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G4",
+    "command": "cat docs/harness-v1/V1-05-review-ledger.json",
+    "output_summary": "round1 blocking_open (B1-B5) -> eb3bade -> round2 blocking_open (N1 fold order) -> ea6b45e -> round3 blocking_open (R3-B1/B2 numeric spans) -> b2084a5 -> round4 zero_blocking; reviewer contexts independent; R4-N3/N4 fixed, N1/N2/N5 documented",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G5",
+    "command": "PYTHONPATH=src python scripts/v1_05_smoke.py",
+    "output_summary": "non-test consumer exit 0; verdict pass; compaction summary + checkpoint + completed turn; derived roles system-first; artifact docs/harness-v1/V1-05-wiring.json",
+    "result": "PASS",
+    "date": "2026-12-11"
+  },
+  {
+    "gate": "G6",
+    "command": "git status --porcelain; git log --oneline; python -X utf8 -m pytest tests -q",
+    "output_summary": "Phase commit contains V1-05 modules, tests, evidence, review-ledger, gate, wiring, HISTORY/404/STATE/DECISIONS sync; S11 SHA written back to STATE after commit",
+    "result": "PASS",
+    "date": "2026-12-11"
+  }
+]

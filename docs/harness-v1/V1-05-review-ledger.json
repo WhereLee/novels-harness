@@ -241,5 +241,108 @@
       }
     ],
     "verdict": "blocking_open"
+  },
+  {
+    "round": 3,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-11",
+    "implementation_commit": "5155fc8",
+    "fix_commit_under_review": "ea6b45e",
+    "findings": [
+      {
+        "id": "R3-N1",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/meter/surface_fold.py; session/surface.py",
+        "evidence": "Fold nodes now track the positional surface; two overflows with a rebuild between produced two summaries and a completed turn.",
+        "re_review": "pass"
+      },
+      {
+        "id": "R3-B1",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/session/events.py:294-309",
+        "evidence": "shadowedRange was validated as a numeric interval; after splice-in-place a positional span can invert or enclose unrelated seqs. Reproducer: system + 6 users, retained-tail compaction, growth, second compaction selected (9,12,(9,5,6,11,12)) and failed code=commit.",
+        "fix_commit": "b2084a5",
+        "re_review": "pass"
+      },
+      {
+        "id": "R3-B2",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/session/types.py:198",
+        "evidence": "SurfaceOp rejected start_seq > end_seq numerically, rejecting DSH-legal inverted positional spans; reachable after a retained-tail compaction with a head rebuild.",
+        "fix_commit": "b2084a5",
+        "re_review": "pass"
+      },
+      {
+        "id": "R3-N5",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/context/admission.py",
+        "evidence": "Admission writes full snapshots without per-section replacement/retirement notices; doc §5.3 promised notices.",
+        "owner": "V1-05",
+        "close_date": "V1-05 S10 (doc deviation recorded)"
+      }
+    ],
+    "verdict": "blocking_open"
+  },
+  {
+    "round": 4,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-11",
+    "implementation_commit": "5155fc8",
+    "fix_commit_under_review": "b2084a5",
+    "findings": [
+      {
+        "id": "R3-B1",
+        "severity": "blocking",
+        "evidence": "Positional shadowed validation passes; inverted ranges/seqs accepted, negatives/duplicates/booleans rejected.",
+        "re_review": "pass"
+      },
+      {
+        "id": "R3-B2",
+        "severity": "blocking",
+        "evidence": "Inverted SurfaceOp end-to-end: apply/splice, JSONL reload, second compact_now with span (9,6) succeeds; Session.compact resolves endpoints positionally.",
+        "re_review": "pass"
+      },
+      {
+        "id": "R4-N1",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/compaction/region.py:380-393",
+        "evidence": "Auto-path failures are wrapped as ManualCompactionError whereas doc §8.3.11 says auto re-raises the original error; loop still fails closed.",
+        "owner": "V1-05",
+        "close_date": "V1-05 S10 (documented)"
+      },
+      {
+        "id": "R4-N2",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/compaction/engine.py:75-80; summarizer.py:85-92",
+        "evidence": "SummaryInput.tools is populated from header names but not forwarded to GenerateOptions; header stores names only.",
+        "owner": "V1-05",
+        "close_date": "V1-05 S10 (documented seam)"
+      },
+      {
+        "id": "R4-N3",
+        "severity": "non-blocking",
+        "file_line": "src/bookfriend/harness/compaction/engine.py:234-262",
+        "evidence": "Second try block leaked raw ValueError from corrupt-surface validation.",
+        "fix_commit": "V1-05 final commit",
+        "re_review": "pass"
+      },
+      {
+        "id": "R4-N4",
+        "severity": "non-blocking",
+        "file_line": "tests/test_harness_v1_05_review_fixes.py:482",
+        "evidence": "Engine-level inverted-span regression was not locked; added test_engine_level_inverted_retained_tail_compaction asserting shadowedRange.start > end.",
+        "fix_commit": "V1-05 final commit",
+        "re_review": "pass"
+      },
+      {
+        "id": "R4-N5",
+        "severity": "non-blocking",
+        "file_line": "docs/harness-v1/V1-05-review-ledger.json; V1-05 doc §16; STATE.json",
+        "evidence": "Artifacts lagged the review state.",
+        "fix_commit": "V1-05 final commit",
+        "re_review": "pass"
+      }
+    ],
+    "verdict": "zero_blocking"
   }
 ]

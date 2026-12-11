@@ -232,7 +232,10 @@ class BasicCompactionEngine:
         if range_ is None:
             return None
         try:
-            validate_region(session, range_.start_seq, range_.end_seq)
+            try:
+                validate_region(session, range_.start_seq, range_.end_seq)
+            except ValueError as error:
+                raise ManualCompactionError(str(error), code="changed") from error
             def summarize(_input) -> SummaryOutput:
                 try:
                     return self._summarize(range_, session, signal)

@@ -54,3 +54,9 @@ V1-01~03 的 harness 代码只被自身测试 import；生产路径 `server.py �
 第二轮 9 项全部 `fixed_verified`、verdict `zero_blocking`，但新增 R1（恢复写预测 seq 被并发写击穿）与 R2（屏障预取顺序偏离 DSH）；修复后第三轮 R1/R2 `fixed_verified`，又抛 R3（双重恢复故障掩盖原始 step error，DSH 用 AggregateError）与 R4（gate 计数滞后）；R3 聚合原始错误、R4 刷新计数后收敛。全量 679 passed、ruff clean、证据审计 1064 条 0 漂移。
 
 非阻塞/承接：`request/header{reason:"series"}` 与 maintenance dispose-race 回归由 V1-05 关闭（D-24 / review-ledger round 2 N5）；生产路径仍未 import harness，双轨状态由 V1-10b 结束。
+
+## 9. V1-05 审查发现（2026-12-11，实现 `5155fc8`，修复 `eb3bade`/`ea6b45e`/`b2084a5`）
+
+四轮独立审查。round 1：B1 system admission 晚于 claimed 消息导致 user→system 非法；B2 replace 追加尾部；B3 pair 切分直接拒绝；B4 admission 不收敛；B5 end-seed 不清锁。修复 `eb3bade` 后 round 2 全部 fixed，但 splice 修复引入 N1 blocking：meter fold 顺序与 surface 不一致，二次压缩失效。`ea6b45e` 修复 fold 后 round 3 又暴露 R3-B1/B2：`shadowedRange` 与 `SurfaceOp` 仍按数值区间，保留尾部压缩后位置 span 数值倒置被拒。`b2084a5` 全面位置化后 round 4 `zero_blocking`；R4-N3/N4 随后修复，R4-N1/N2 与 N5 记录为文档化偏差（admission full-snapshot、summarizer tools 透传、auto 错误包装）。
+
+过程教训：surface 原语从 append-at-tail 改为位置 splice 后，所有 `start<=seq<=end` 假设都是隐患；范围端点必须按位置解析。全量 754 passed、4 skipped、ruff clean、证据审计 1141 条 0 漂移、wiring smoke pass。

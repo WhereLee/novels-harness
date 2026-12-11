@@ -518,3 +518,45 @@ def test_successive_compactions_with_retained_tail() -> None:
     roles = [message["role"] for message in session.derive_messages()]
     assert roles[0] == "system"
     assert all(role != "system" for role in roles[1:])
+
+
+def test_engine_level_inverted_retained_tail_compaction() -> None:
+    session = _session("inverted-engine")
+    session.append(
+        "system/message",
+        {
+            "turn": 1,
+            "step": 1,
+            "message": {
+                "role": "system",
+                "content": [{"type": "text", "text": "system"}],
+                "source": {
+                    "kind": "system-prompt",
+                    "sections": [
+                        {"name": "base", "state": "active", "contentIndex": "0"}
+                    ],
+                },
+            },
+        },
+    )
+    for index in range(6):
+        _user(session, f"p{index} " + "a" * 800)
+    engine = BasicCompactionEngine(
+        ask_model=lambda _input: _summary(),
+        meter=TokenMeter(),
+        spec=CompactSpec(
+            context_window=100_000, threshold_ratio=0.9, retain_tokens=200
+        ),
+    )
+    assert engine.compact_now(session) is not None
+    _user(session, "growth " + "b" * 800)
+    second = engine.compact_now(session)
+    assert second is not None
+    summary_events = [
+        e for e in session.events if e.type == "compaction/summary"
+    ]
+    shadowed_range = summary_events[-1].data["shadowedRange"]
+    assert shadowed_range["start"] > shadowed_range["end"]
+    assert session.surface_nodes[0] == next(
+        e.seq for e in session.events if e.type == "system/message"
+    )

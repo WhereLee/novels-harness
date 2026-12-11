@@ -1,0 +1,52 @@
+{
+  "session": "v1-05-wiring",
+  "seq": 27,
+  "model_calls": 3,
+  "compaction_id": "cmp_7cc59667a77248abb4cbae5934f5a667",
+  "summary_count": 1,
+  "checkpoint_count": 1,
+  "shadowed_seqs": [
+    5,
+    6,
+    9
+  ],
+  "turn_end": "completed",
+  "final_assistant_text": "continued draft",
+  "derived_roles": [
+    "system",
+    "user",
+    "user",
+    "user",
+    "assistant"
+  ],
+  "event_types": [
+    "agent/inbox/spliced",
+    "turn/start",
+    "agent/inbox/spliced",
+    "step/start",
+    "system/message",
+    "user/message",
+    "user/message",
+    "request/header",
+    "request/context",
+    "assistant/message",
+    "step/end",
+    "turn/end",
+    "compaction/start",
+    "compaction/summary",
+    "user/message",
+    "compaction/end",
+    "agent/inbox/spliced",
+    "turn/start",
+    "agent/inbox/spliced",
+    "step/start",
+    "system/message",
+    "user/message",
+    "user/message",
+    "request/header",
+    "assistant/message",
+    "step/end",
+    "turn/end"
+  ],
+  "verdict": "pass"
+}
