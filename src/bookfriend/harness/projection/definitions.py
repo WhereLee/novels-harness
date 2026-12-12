@@ -106,6 +106,7 @@ def _fold_turn(
     elif event.type == "turn/end":
         next_state["status"] = _status(event)
         next_state["reason"] = _reason(event)
+        next_state["ended_at"] = event.time
         if clear_on_end:
             return None
     return next_state

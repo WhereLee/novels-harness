@@ -59,6 +59,9 @@ def test_active_latest_and_session_list() -> None:
     assert view["latestTurn"]["status"] == "completed"
     assert view["latestTurn"]["text"] == "完整回答"
     assert view["latestTurn"]["reasoning"] == "想一想"
+    assert (
+        view["latestTurn"]["ended_at"] >= view["latestTurn"]["started_at"]
+    )
     assert view["sessionList"]["assistant_message_count"] == 1
     assert view["sessionList"]["active_turn"] == 0
     assert view["sessionList"]["status"] == "completed"

@@ -160,7 +160,7 @@ test("cancelled turn renders stopped state and keeps partial text", async ({
   expect(errors).toEqual([]);
 });
 
-test("tool phase shows a working placeholder until text arrives", async ({
+test("progress narration shows the current step and folds after completion", async ({
   page,
   request,
 }) => {
@@ -175,23 +175,43 @@ test("tool phase shows a working placeholder until text arrives", async ({
     list: { id: picked.session.id },
   });
   await mux.install(page);
+  const callEntry = {
+    seq: 2,
+    turn: 1,
+    type: "assistant/message",
+    message: {
+      role: "assistant",
+      content: [
+        {
+          type: "tool-call",
+          id: "c1",
+          name: "search_text",
+          arguments: '{"query":"陆三弦"}',
+        },
+      ],
+    },
+  };
+  const resultEntry = {
+    seq: 3,
+    type: "tool/result",
+    message: {
+      role: "tool",
+      toolCallId: "c1",
+      content: [{ type: "text", text: "命中一行" }],
+    },
+  };
   mockSubmit(page, async (body) => {
-    mux.emitTranscript(
-      [userEntry(body.clientMessageId ?? "u1", body.text ?? "", 1)],
-      {
-        active: mux.turn("running", ""),
-        list: { id: picked.session.id, message_count: 1 },
-      },
-    );
+    const user = userEntry(body.clientMessageId ?? "u1", body.text ?? "", 1);
+    mux.emitTranscript([user, callEntry], {
+      active: mux.turn("running", "", 1),
+      list: { id: picked.session.id, message_count: 1 },
+    });
     await new Promise((resolve) => setTimeout(resolve, 600));
     mux.emitTranscript(
-      [
-        userEntry(body.clientMessageId ?? "u1", body.text ?? "", 1),
-        assistantEntry("回答", 2, "completed", 1),
-      ],
+      [user, callEntry, resultEntry, assistantEntry("回答", 4, "completed", 1)],
       {
         active: null,
-        latest: mux.turn("completed", "回答"),
+        latest: mux.turn("completed", "回答", 1),
         list: { id: picked.session.id, message_count: 2 },
       },
     );
@@ -199,14 +219,19 @@ test("tool phase shows a working placeholder until text arrives", async ({
 
   await page.goto(picked.url);
   const composer = page.getByRole("textbox", { name: "输入问题" });
-  await composer.fill("谁在场？");
+  await composer.fill("陆三弦是谁？");
   await composer.press("Enter");
 
-  const working = page.getByTestId("assistant-working");
-  await expect(working).toBeVisible();
-  await expect(working).toContainText("在翻书…");
+  const current = page.getByTestId("progress-current");
+  await expect(current).toContainText("检索原文");
+  await expect(current).toContainText("陆三弦");
+
   await expect(page.getByText("回答")).toBeVisible();
-  await expect(working).toHaveCount(0);
+  const summary = page.getByTestId("progress-summary").first();
+  await expect(summary).toContainText("过程 1 步");
+  await summary.getByRole("button").click();
+  await expect(summary).toContainText("检索原文");
+  await expect(summary).toContainText("陆三弦");
   expect(errors).toEqual([]);
 });
 
@@ -276,11 +301,11 @@ test("active turn snapshot reattaches after reload", async ({
   await mux.install(page);
 
   await page.goto(picked.url);
-  await expect(page.getByText("在翻书…")).toBeVisible();
+  await expect(page.getByTestId("progress-writing")).toBeVisible();
   await expect(page.getByText("半截回答")).toBeVisible();
 
   await page.reload();
-  await expect(page.getByText("在翻书…")).toBeVisible();
+  await expect(page.getByTestId("progress-writing")).toBeVisible();
   await expect(page.getByText("半截回答")).toBeVisible();
 
   expect(errors).toEqual([]);

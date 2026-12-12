@@ -23,6 +23,8 @@ import { CitationDrawer } from "../citations/CitationDrawer";
 import { SessionSidebar } from "../sessions/SessionSidebar";
 import { Composer } from "../chat/Composer";
 import { MessageRow } from "../chat/MessageRow";
+import { stepsByTurn } from "../chat/progress";
+import { TurnProgress } from "../chat/TurnProgress";
 import { Modal } from "../../ui/Modal";
 import { CloseIcon, MenuIcon, PlusIcon } from "../../ui/icons";
 
@@ -236,10 +238,16 @@ function HarnessBookShell({
 
   const row = rows.find((item) => item.id === sessionId);
   const messages = useMemo(() => readerMessages(state), [state]);
-  const running = activeTurn(state) !== null;
+  const turn = activeTurn(state);
+  const running = turn !== null;
   const draftTurn = assistantDraft(state);
   const ask = pendingAsk(state);
   const failed = state.status === "error" || state.pending.some((p) => p.state === "failed");
+  const liveSteps = useMemo(
+    () =>
+      turn ? stepsByTurn(transcriptEntries(state)).get(turn.turn) ?? [] : [],
+    [state, turn],
+  );
 
   useEffect(() => {
     const node = scrollRef.current;
@@ -369,33 +377,18 @@ function HarnessBookShell({
                     onCitations={openCitations}
                   />
                 ))}
-                {draftTurn && (
+                {turn && (
                   <article className="message-assistant">
                     <div className="assistant-mark" aria-hidden="true">
                       书
                     </div>
                     <div className="assistant-content">
-                      <div className="status-line" aria-live="polite">
-                        <span className="status-dot" />
-                        <span>在翻书…</span>
-                      </div>
-                      {draftTurn.text && <p>{draftTurn.text}</p>}
-                    </div>
-                  </article>
-                )}
-                {running && !draftTurn && (
-                  <article
-                    className="message-assistant"
-                    data-testid="assistant-working"
-                  >
-                    <div className="assistant-mark" aria-hidden="true">
-                      书
-                    </div>
-                    <div className="assistant-content">
-                      <div className="status-line" aria-live="polite">
-                        <span className="status-dot" />
-                        <span>在翻书…</span>
-                      </div>
+                      <TurnProgress
+                        steps={liveSteps}
+                        startedAt={turn.started_at}
+                        writing={Boolean(draftTurn?.text)}
+                      />
+                      {draftTurn?.text && <p>{draftTurn.text}</p>}
                     </div>
                   </article>
                 )}
@@ -454,7 +447,13 @@ function HarnessBookShell({
 
 function readerMessages(state: ReturnType<typeof useSessionRuntime>["state"]): ChatMessage[] {
   const latest = state.rows.latestTurn?.value as
-    | { status?: string; interrupted?: boolean }
+    | {
+        status?: string;
+        interrupted?: boolean;
+        turn?: number;
+        started_at?: number;
+        ended_at?: number;
+      }
     | undefined;
   const entries = transcriptEntries(state);
   const lastAssistantSeq = [...entries]
@@ -474,6 +473,7 @@ function readerMessages(state: ReturnType<typeof useSessionRuntime>["state"]): C
     }
   }
   const emptyTerminalTurns = new Set<number>();
+  const lastAssistantByTurn = new Map<number, number>();
   const out: ChatMessage[] = [];
   for (const entry of entries) {
     if (entry.type !== "user/message" && entry.type !== "assistant/message") {
@@ -486,6 +486,7 @@ function readerMessages(state: ReturnType<typeof useSessionRuntime>["state"]): C
     const citations = (message as { citations?: Citation[] }).citations ?? [];
     const observed = (message as { observedSpans?: number }).observedSpans;
     const turnStatus = (entry as { turnStatus?: string }).turnStatus;
+    const entryTurn = (entry as { turn?: number }).turn;
     const isLatestAssistant =
       role === "assistant" && entry.seq === lastAssistantSeq;
     const status =
@@ -509,10 +510,9 @@ function readerMessages(state: ReturnType<typeof useSessionRuntime>["state"]): C
     if (!text) {
       // One stop/failure note per turn: a turn can append several tool-phase
       // assistant entries, and a turn with text already shows its own note.
-      const turn = (entry as { turn?: number }).turn;
-      if (typeof turn === "number") {
-        if (turnsWithText.has(turn) || emptyTerminalTurns.has(turn)) continue;
-        emptyTerminalTurns.add(turn);
+      if (typeof entryTurn === "number") {
+        if (turnsWithText.has(entryTurn) || emptyTerminalTurns.has(entryTurn)) continue;
+        emptyTerminalTurns.add(entryTurn);
       }
     }
     out.push({
@@ -523,7 +523,21 @@ function readerMessages(state: ReturnType<typeof useSessionRuntime>["state"]): C
       observedSpans: observed ?? citations.length,
       status,
     });
+    if (role === "assistant" && typeof entryTurn === "number") {
+      lastAssistantByTurn.set(entryTurn, out.length - 1);
+    }
   }
+  const progressByTurn = stepsByTurn(entries);
+  const durationFor = (turnNumber: number): number | undefined => {
+    if (
+      latest?.turn !== turnNumber ||
+      typeof latest.started_at !== "number" ||
+      typeof latest.ended_at !== "number"
+    ) {
+      return undefined;
+    }
+    return Math.max(0, latest.ended_at - latest.started_at);
+  };
   // A turn stopped before its first assistant entry has nothing to attach the
   // note to; surface the terminal state so the reader still sees the stop.
   const latestTurn = latest as { turn?: number; status?: string } | undefined;
@@ -544,7 +558,19 @@ function readerMessages(state: ReturnType<typeof useSessionRuntime>["state"]): C
       citations: [],
       observedSpans: 0,
       status: latestStatus,
+      process: progressByTurn.get(latestTurn.turn),
+      elapsedMs: durationFor(latestTurn.turn),
     });
+  }
+  for (const [turnNumber, steps] of progressByTurn) {
+    if (steps.length === 0) continue;
+    const index = lastAssistantByTurn.get(turnNumber);
+    if (index === undefined) continue;
+    out[index] = {
+      ...out[index],
+      process: steps,
+      elapsedMs: durationFor(turnNumber),
+    };
   }
   return out;
 }

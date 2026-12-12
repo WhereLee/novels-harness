@@ -1,6 +1,7 @@
 import type { ChatMessage, Citation } from "../../types";
 import { QuoteIcon } from "../../ui/icons";
 import { RichText } from "./RichText";
+import { ProgressSummary } from "./TurnProgress";
 
 type Props = {
   message: ChatMessage;
@@ -33,6 +34,13 @@ export function MessageRow({ message, onCitations }: Props) {
       <div className="assistant-content">
         {message.content.trim() ? (
           <RichText text={message.content} />
+        ) : null}
+
+        {message.process && message.process.length > 0 ? (
+          <ProgressSummary
+            steps={message.process}
+            durationMs={message.elapsedMs}
+          />
         ) : null}
 
         {visible.length > 0 && (

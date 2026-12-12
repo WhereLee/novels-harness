@@ -93,6 +93,7 @@ export type TurnView = {
   turn_id: string;
   status: string;
   started_at: number;
+  ended_at?: number;
   last_event_seq: number;
   step: number;
   text: string;
