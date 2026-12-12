@@ -459,3 +459,68 @@ def test_exception_path_keeps_partial_trace_and_usage(tmp_path: Path) -> None:
     assert answer.tool_trace[0]["tool"] == "read_chapter"
     assert "after idle" in answer.trace[0]
     assert answer.usage["tool_calls"] == 1
+
+
+def test_evaluation_cli_wires_harness_factory(tmp_path: Path, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from bookfriend import evaluation
+    from bookfriend.app import runtime as app_runtime
+
+    root = tmp_path / "library"
+    record = BookRecord(id="book-1", title="测试书").bind(root / "book-1")
+    record.save()
+    captured: dict[str, Any] = {}
+
+    class FakeHarness:
+        def __init__(self, library: Any) -> None:
+            self.provider = object()
+            self.library = library
+
+        def close(self) -> None:
+            captured["closed"] = True
+
+    class FakeRunner:
+        def __init__(
+            self,
+            record: Any,
+            factory: Any,
+            *,
+            min_pass_rate: float,
+            judge: Any,
+        ) -> None:
+            captured["factory"] = factory
+            captured["min_pass_rate"] = min_pass_rate
+
+        def run(self, *, include_holdout: bool) -> Any:
+            captured["include_holdout"] = include_holdout
+            return SimpleNamespace(
+                status="passed", to_dict=lambda: {"status": "passed"}
+            )
+
+    monkeypatch.setattr(
+        evaluation,
+        "get_model",
+        lambda alias: SimpleNamespace(provider="scripted", model="m"),
+    )
+    monkeypatch.setattr(
+        evaluation,
+        "get_provider_config",
+        lambda name: SimpleNamespace(name="scripted", api_key="k"),
+    )
+    monkeypatch.setattr(evaluation, "make_client", lambda provider, model: object())
+    monkeypatch.setattr(evaluation, "ProbeJudge", lambda client: None)
+    monkeypatch.setattr(evaluation, "EvalRunner", FakeRunner)
+    monkeypatch.setattr(app_runtime, "ProductionHarness", FakeHarness)
+
+    code = evaluation.main(
+        ["--book", "book-1", "--library-root", str(root)]
+    )
+
+    assert code == 0
+    assert captured["closed"] is True
+    assert captured["include_holdout"] is True
+    agent = captured["factory"]("先验正文", "p1")
+    assert isinstance(agent, HarnessProbeRunner)
+    assert agent.prior_text == "先验正文"
+    assert agent.prior_id == "p1"

@@ -169,7 +169,7 @@ export interface ToolDefinition extends ToolSchema {
  */
 ```
 
-**当前事实**：V1-10a 后 `BookTools.execute` 已改为 domain pack registry 派发；工具定义（参数/output schema、执行、presentation 接缝）在 `src/bookfriend/domains/novel/pack.py`。V1-10b 后生产聊天 turn 已经 harness 工具管线；`agent.py` 仅 knowledge 任务仍直连 `BookTools`（D-57）。
+**当前事实**：V1-10a 后 `BookTools.execute` 已改为 domain pack registry 派发；工具定义（参数/output schema、执行、presentation 接缝）在 `src/bookfriend/domains/novel/pack.py`。V1-10b 后生产聊天 turn 已经 harness 工具管线；`agent.py` 已随 V1-11b 删除，knowledge 探针改走 harness `HarnessProbeRunner`（D-57 关闭）。
 
 **Evidence** `src/bookfriend/tools.py:87-104`
 
@@ -376,9 +376,9 @@ export interface PromptSection {
 }
 ```
 
-**当前事实**：`build_system_prompt()` 返回一大段 f-string；`run_question` 再追加“立场连续性”等字符串。
+**当前事实**：`build_system_prompt()` 返回一大段 f-string；旧 `agent.py` 已删除，其“立场连续性”等追加逻辑随 D-57 关闭不再存在；harness 用 prompt sections 组装系统提示。
 
-**Evidence** `src/bookfriend/prompts.py:136-148`、`src/bookfriend/agent.py:497-507`
+**Evidence** `src/bookfriend/prompts.py:136-148`
 
 ```python
 def build_system_prompt(

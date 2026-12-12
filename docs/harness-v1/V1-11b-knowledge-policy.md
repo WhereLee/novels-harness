@@ -4,7 +4,7 @@
 
 ## 1. 目标
 
-1. knowledge 三个后台任务（consolidate / select-prior / eval）的探针执行从 `BookFriendAgent` 迁到 harness `AgentLoop` + domain pack 工具策略（knowledge policy），使 harness 成为唯一生产 agent 事实源。
+1. knowledge 探针任务（select-prior / eval）的执行从 `BookFriendAgent` 迁到 harness `AgentLoop` + domain pack 工具策略（knowledge policy），使 harness 成为唯一生产 agent 事实源；consolidate 仍走 `LibrarianRunner`（旧实现即客户端直连、无 agent 循环，不在本次迁移范围）。
 2. `?async=1` 的知识 job 从 server 内存 `_jobs/_submit_job/knowledge_job` 迁到 harness `JobRegistry`（unowned + book scope），端点与负载保持旧契约（legacy `/legacy` 知识面板以 2s 轮询消费）。
 3. 删除 `src/bookfriend/agent.py` 与其专属测试；关闭 D-57、D-65；`DELETE-LIST.md` 全部清零。
 
@@ -38,7 +38,7 @@
   - 每个探针使用独立 ephemeral Session（不跨探针复用对话），避免条件评分相互污染；旧实现同一 agent 连续 `run_question` 会有上下文残留。
   - 预算只保留 `turn_time_budget_s`（沿用 `BOOKFRIEND_TIME_BUDGET_S`）；不迁移 `max_steps/max_tool_calls` 旧挫断（DSH 无步数硬上限，D-05）。
   - 探针结果映射：turn 完成/`max-tokens`（截断但已有答案）→`ok`；abort/取消/时间预算→`cancelled`；error→`failed`；答案命中旧 `_REFUSAL_MARKERS` 时按旧语义置 `failed`（不迁移一次 refusal 重试）；`usage` 输出 legacy 键（`prompt_tokens/completion_tokens/cached_tokens/reasoning_tokens/cache_miss_tokens/llm_calls/tool_calls`）。
-  - knowledge async job 使用 `JobRegistry` unowned 作业并携带 `scope={"bookId": ...}`；端点返回 legacy 负载：`succeeded→completed`、`failed→failed`、其余 `running`，`result` 为 JSON 字符串解析后的 dict。
+  - knowledge async job 使用 `JobRegistry` unowned 作业并携带 `scope={"bookId": ...}`；端点返回 legacy 负载：`completed→succeeded`、`failed→failed`、其余 `running`，`result` 为 JSON 字符串解析后的 dict。
 - **D-57/D-65 关闭**：agent.py 删除后 `BookFriendAgent` 不再存在；knowledge job 不再有 server 内存状态机。
 
 ## 6. 设计契约
@@ -92,7 +92,7 @@
 ## 8. 测试计划
 
 - 单元：`tests/test_harness_v1_11b_probe.py`（ScriptedAdapter：纯文本答案、真实工具 trace/observation、失败/空答案/refusal→failed、时间预算 abort→cancelled、max-tokens→ok、deny 工具不可见且未过滤前已挂载、异常路径保留部分 trace/usage、cache_miss/reasoning usage、CLI dry-run 接线）。
-- job：`tests/test_harness_v1_11b_jobs.py`（submit/poll completed、失败 detail 截断、跨 book KeyError、controller 未 attach 错误、scope 仅非 None 输出、retain=50 边界、limit 429 映射）；`tests/test_server.py`（async legacy 负载、409 忙、429 映射、HTTPException detail、submit 失败释放忙标志、created_at 一致、非消费双 poll、runner 接线）。
+- job：`tests/test_harness_v1_11b_jobs.py`（submit/poll completed、失败 detail 截断、跨 book KeyError、controller 未 attach 错误、scope 仅非 None 输出、retain=50 边界、registry-friendly `JOB_LIMIT_REACHED`）；`tests/test_server.py`（async legacy 负载、409 忙、HTTP 429 映射、HTTPException detail、submit 失败释放忙标志、created_at 一致、非消费双 poll、runner 接线）；`test_evaluation_cli_wires_harness_factory`（evaluation CLI factory）。
 - 回归：`tests/test_evaluation.py`、`tests/test_prior_selection.py`（FakeAgent 换 ProbeAnswer）、`tests/test_server.py`（monkeypatch runner 的最小 server 测试仍过）。
 - conformance：C13 增加 `tests/test_harness_v1_11b_*.py` 模式；`CONFORMANCE-SEEDS.md` C13 描述更新。
 - lint/build：`ruff check src tests`、`npm run build`（web 无改动亦跑）。

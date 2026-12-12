@@ -172,7 +172,6 @@
 ### 13 current project
 
 - `src/bookfriend/server.py`
-- `src/bookfriend/agent.py`
 - `src/bookfriend/session.py`
 - `src/bookfriend/sessions.py`
 - `src/bookfriend/turns.py`
