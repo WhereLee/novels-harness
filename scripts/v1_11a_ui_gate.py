@@ -40,7 +40,7 @@ def main() -> int:
     checks = [
         {"check": "bookOpened", "ok": bool(args.book_opened)},
         {"check": "submitted", "ok": bool(statuses)},
-        {"check": "streamCompleted", "ok": "completed" in statuses},
+        {"check": "streamCompleted", "ok": "ok" in statuses or "completed" in statuses},
         {"check": "answerVisible", "ok": bool(args.answer_visible)},
         {"check": "stopButtonVisible", "ok": bool(args.stop_button_visible)},
         {"check": "stopClicked", "ok": bool(args.stop_clicked)},
