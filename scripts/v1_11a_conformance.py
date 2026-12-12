@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from evidence_provenance import provenance  # noqa: E402
 
-OUT = ROOT / "docs" / "harness-v1" / "V1-11a-conformance.json"
+DEFAULT_STAGE = "V1-11a"
 
 PYTEST_SEEDS = [
     ("C01", ["tests/test_harness_v1_01_*.py"]),
@@ -234,6 +234,12 @@ def check_artifacts(seed: str, names: list[str]) -> dict:
 
 
 def main() -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--stage", default=DEFAULT_STAGE)
+    stage = parser.parse_args().stage
+    out = ROOT / "docs" / "harness-v1" / f"{stage}-conformance.json"
     seeds: list[dict] = []
     for seed, patterns in PYTEST_SEEDS:
         result = run_pytest(seed, patterns)
@@ -253,7 +259,7 @@ def main() -> int:
 
     failed = [s for s in seeds if s["status"] != "passed"]
     artifact = {
-        "stage": "V1-11a",
+        "stage": stage,
         "generatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "provenance": provenance(),
         "status": "passed" if not failed else "failed",
@@ -264,8 +270,8 @@ def main() -> int:
             "failed": len(failed),
         },
     }
-    OUT.write_text(json.dumps(artifact, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(f"artifact: {OUT.relative_to(ROOT)} status={artifact['status']}")
+    out.write_text(json.dumps(artifact, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"artifact: {out.relative_to(ROOT)} status={artifact['status']}")
     return 0 if not failed else 1
 
 
