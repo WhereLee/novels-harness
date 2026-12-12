@@ -1,6 +1,6 @@
 # V1-11a：全量 conformance + 17 E2E + 崩溃恢复 + 性能
 
-> 状态：S0–S6 + Round 1 审查修复完成（2026-12-12）。代码提交 `8ca616d`；17/17 E2E 0 skip、C01–C13 全绿（C07 51 项、C13 3 项回归 + 6 份证据）、recovery 22/22、性能 3 采样全达标（首帧 max 893ms、首 token max 1592ms、300 turn snapshot 15ms）；Round 1/2 的 blocker 已修并重跑证据；Round 3 终审判定 1 blocker（客户端未完成 resync 闭环）与 end_replace 读模型丢失，已修复并在同一提交重跑全部证据；待 Round 4 确认与 S10/S11。
+> 状态：S0–S6 + Round 1 审查修复完成（2026-12-12）。代码提交 `a03958e`；17/17 E2E 0 skip、C01–C13 全绿（C07 51 项、C13 5 项回归 + 6 份证据）、recovery 22/22、性能 3 采样全达标（首帧 max 503ms、首 token max 1227ms、300 turn snapshot 15ms）；Round 1/2 的 blocker 已修并重跑证据；Round 3 终审判定 1 blocker（客户端未完成 resync 闭环）与 end_replace 读模型丢失，已修复并在同一提交重跑全部证据；Round 4 修复 end_replace 重建读模型的并发竞态（NEW-1/NEW-2），待 Round 5 确认与 S10/S11。
 > 事实来源优先级：DSH 源码 > wiki > 404 > 代码现状。DSH pin `da0d9842537f4ce472691d53ad9467eaa5a0b0a8`。
 
 ## 1. 目标
@@ -89,9 +89,9 @@ Mock 契约：`open` 回 `{type:"open",generation,seq:0,snapshot:{contractVersio
 | 证据 | 结果 |
 |---|---|
 | `V1-11a-e2e.json` | build + Playwright 17/17，0 failed，0 skipped，trace=retain-on-failure |
-| `V1-11a-conformance.json` | C01–C13 全 passed（15 seed 行）；C03 4 skips 均为 `test_harness_v1_02b_live.py` 的 RUN_LIVE_LLM gate（脚本校验 reason）；C07 51 项；C08 vitest 72/8 files；C13 3 项回归 + 6 份证据（全部 commit=8ca616d、dirtyCode=false） |
+| `V1-11a-conformance.json` | C01–C13 全 passed（15 seed 行）；C03 4 skips 均为 `test_harness_v1_02b_live.py` 的 RUN_LIVE_LLM gate（脚本校验 reason）；C07 51 项；C08 vitest 72/8 files；C13 5 项回归 + 6 份证据（全部 commit=8ca616d、dirtyCode=false） |
 | `V1-11a-recovery.json` | crash 5/5、restart/tombstone 5/5、multi-tab 12/12（真实空闲路径 + 未 accept 不推送） |
-| `V1-11a-perf.json` | 首帧 [493,893,422] ms（62 消息会话）、首 token [1426,1592,1432] ms（live，mimo-flash）、300 turn snapshot [13,15,15]、journal [45,26,21]、list [52,62,62] ms |
+| `V1-11a-perf.json` | 首帧 [422,438,503] ms（62 消息会话）、首 token [1152,1138,1227] ms（live，mimo-flash）、300 turn snapshot [15,13,10]、journal [32,45,41]、list [53,60,62] ms |
 | `V1-11a-browser.json` + `V1-11a-trace.jsonl` | 入帧 25 / 出帧 2，turn1 completed/journal ok，turn2 线上 aborted（journal cancelled）；trace 已脱敏（cwd/书名/问题/正文） |
 | `V1-11a-ui-gate.json` | 内置浏览器：流式上屏、停止按钮、每轮一条“这次已停止。”、无占位、overflow 0、console error 0 |
 
@@ -102,7 +102,7 @@ Mock 契约：`open` 回 `{type:"open",generation,seq:0,snapshot:{contractVersio
 - 墓碑：删除写 `<id>.deleted` 并跳过 unlink 日志（D-63）；重启探针验证 post-delete 视图与 tombstone 持久。
 - E2E mock 契约与 `harness/api/contract.py` 对齐（`viewSchema`、`stateVersion`、`open.snapshot.projections`）；重连快照沿用已收 seq，避免 store 拒绝 equal-generation baseline。
 - 性能探针首帧/首 token/长会话均记录 3 次采样（samplesMs + p50 + max），预算按单次最大判定；live 首 token 仅 `RUN_LIVE_LLM=1`，未开启时显式 skipped 且不计入通过。
-- S9 发现并修复 D-89：取消发生在工具阶段（assistant 无 text）时旧 `readerMessages` 整条丢弃，用户无停止反馈；修复后空文本终态仍渲染停止提示。Round 1 进一步发现同一轮多个工具步会重复提示，按 D-89 改为每轮一条，E2E 覆盖同轮双空条目，内置浏览器 gate 实测 1 条；Round 2 补齐 interrupted/aborted 行的停止提示，并在基线缩短时以 `resync` 结束流（D-91）；Round 3 发现 D-91 只完成服务端一半，补上客户端 `end(resync)`/`STALE_CURSOR` 重连与回退 baseline 接受，并修复替换正文后整本书会话读模型被移除（D-92）、零 assistant 条目取消无提示、取消失败冻结实时流；UI gate 证据改为逐项布尔校验，E2E 增加零条目取消用例。
+- S9 发现并修复 D-89：取消发生在工具阶段（assistant 无 text）时旧 `readerMessages` 整条丢弃，用户无停止反馈；修复后空文本终态仍渲染停止提示。Round 1 进一步发现同一轮多个工具步会重复提示，按 D-89 改为每轮一条，E2E 覆盖同轮双空条目，内置浏览器 gate 实测 1 条；Round 2 补齐 interrupted/aborted 行的停止提示，并在基线缩短时以 `resync` 结束流（D-91）；Round 3 发现 D-91 只完成服务端一半，补上客户端 `end(resync)`/`STALE_CURSOR` 重连与回退 baseline 接受，并修复替换正文后整本书会话读模型被移除（D-92）、零 assistant 条目取消无提示、取消失败冻结实时流；UI gate 证据改为逐项布尔校验，E2E 增加零条目取消用例；Round 4 发现并修复重建读模型与提交/删除的竞态（整个重建循环置于 harness 锁内，NEW-1/NEW-2），补两条并发回归测试。
 - D-87（非 submit turn 的导出指纹）仍按登记保留到 V1-11b 的 knowledge 路径迁移时验证。
 
 ### 12.3 残余风险

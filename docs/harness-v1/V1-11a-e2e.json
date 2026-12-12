@@ -1,9 +1,9 @@
 {
   "stage": "V1-11a",
-  "generatedAt": "2026-12-12T00:27:42Z",
+  "generatedAt": "2026-12-12T00:40:03Z",
   "provenance": {
-    "commit": "8ca616d38c8e11e82d9644bd0666a330661d901f",
-    "codeCommit": "8ca616d38c8e11e82d9644bd0666a330661d901f",
+    "commit": "a03958ef3ffc623395879da0e1455c78004ee94e",
+    "codeCommit": "a03958ef3ffc623395879da0e1455c78004ee94e",
     "dirty": true,
     "dirtyCode": false,
     "codePaths": [
@@ -28,13 +28,13 @@
   },
   "playwright": {
     "exitCode": 0,
-    "elapsedMs": 28069,
+    "elapsedMs": 27058,
     "stdoutTail": [
-      "  ok 15 [desktop] › e2e\\stream-states.spec.ts:239:1 › error turn shows failure note (873ms)",
+      "  ok 15 [desktop] › e2e\\stream-states.spec.ts:239:1 › error turn shows failure note (837ms)",
       "  ok 16 [desktop] › e2e\\visual.spec.ts:3:1 › library layout snapshots at three widths (2.1s)",
       "  ok 17 [mobile] › e2e\\mobile.spec.ts:4:1 › mobile drawer opens and closes without horizontal overflow (1.2s)",
       "",
-      "  17 passed (23.5s)"
+      "  17 passed (22.4s)"
     ]
   },
   "trace": "retain-on-failure",
@@ -46,7 +46,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 1329
+      "durationMs": 1426
     },
     {
       "file": "reader.spec.ts",
@@ -55,7 +55,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 832
+      "durationMs": 853
     },
     {
       "file": "reader.spec.ts",
@@ -64,7 +64,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 49
+      "durationMs": 45
     },
     {
       "file": "reader.spec.ts",
@@ -73,7 +73,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 990
+      "durationMs": 1030
     },
     {
       "file": "reader.spec.ts",
@@ -82,7 +82,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 1002
+      "durationMs": 992
     },
     {
       "file": "reader.spec.ts",
@@ -91,7 +91,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 984
+      "durationMs": 968
     },
     {
       "file": "reader.spec.ts",
@@ -100,7 +100,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 1700
+      "durationMs": 1705
     },
     {
       "file": "reader.spec.ts",
@@ -109,7 +109,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 958
+      "durationMs": 935
     },
     {
       "file": "reader.spec.ts",
@@ -118,7 +118,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 838
+      "durationMs": 762
     },
     {
       "file": "reader.spec.ts",
@@ -127,7 +127,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 857
+      "durationMs": 802
     },
     {
       "file": "stream-states.spec.ts",
@@ -136,7 +136,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 915
+      "durationMs": 900
     },
     {
       "file": "stream-states.spec.ts",
@@ -145,7 +145,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 930
+      "durationMs": 961
     },
     {
       "file": "stream-states.spec.ts",
@@ -154,7 +154,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 1643
+      "durationMs": 1662
     },
     {
       "file": "stream-states.spec.ts",
@@ -163,7 +163,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 1650
+      "durationMs": 1660
     },
     {
       "file": "stream-states.spec.ts",
@@ -172,7 +172,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 873
+      "durationMs": 837
     },
     {
       "file": "visual.spec.ts",
@@ -181,7 +181,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 2119
+      "durationMs": 2078
     },
     {
       "file": "mobile.spec.ts",
@@ -190,7 +190,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 1167
+      "durationMs": 1198
     }
   ]
 }
