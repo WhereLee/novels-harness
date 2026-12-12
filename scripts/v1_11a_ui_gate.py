@@ -31,17 +31,31 @@ def main() -> int:
     parser.add_argument("--overflow-px", type=int, default=0)
     parser.add_argument("--console-errors", type=int, default=0)
     parser.add_argument("--session-deleted", action="store_true")
+    parser.add_argument("--book-opened", action="store_true")
+    parser.add_argument("--answer-visible", action="store_true")
+    parser.add_argument("--stop-button-visible", action="store_true")
+    parser.add_argument("--stop-clicked", action="store_true")
     args = parser.parse_args()
     statuses = [item for item in args.journal_statuses.split(",") if item]
-    ok = (
-        args.stopped_notes >= 1
-        and args.placeholder_nodes == 0
-        and args.overflow_px <= 1
-        and args.console_errors == 0
-        and args.session_deleted
-        and statuses
-        and statuses[-1] in {"cancelled", "interrupted"}
-    )
+    checks = [
+        {"check": "bookOpened", "ok": bool(args.book_opened)},
+        {"check": "submitted", "ok": bool(statuses)},
+        {"check": "streamCompleted", "ok": "completed" in statuses},
+        {"check": "answerVisible", "ok": bool(args.answer_visible)},
+        {"check": "stopButtonVisible", "ok": bool(args.stop_button_visible)},
+        {"check": "stopClicked", "ok": bool(args.stop_clicked)},
+        {
+            "check": "stoppedTurnTerminal",
+            "ok": bool(statuses)
+            and statuses[-1] in {"cancelled", "interrupted"},
+        },
+        {"check": "stoppedNoteVisible", "ok": args.stopped_notes >= 1},
+        {"check": "noEmptyPlaceholder", "ok": args.placeholder_nodes == 0},
+        {"check": "noOverflow", "ok": args.overflow_px <= 1},
+        {"check": "noConsoleErrors", "ok": args.console_errors == 0},
+        {"check": "disposableSessionDeleted", "ok": bool(args.session_deleted)},
+    ]
+    ok = all(item["ok"] for item in checks)
     artifact = {
         "stage": "V1-11a",
         "mode": "in-app-browser",
@@ -54,12 +68,7 @@ def main() -> int:
         ),
         "page": f"http://127.0.0.1:{args.port}/books/<book>/sessions/{args.session}",
         "status": "passed" if ok else "failed",
-        "checks": [
-            "bookOpened", "submitted", "streamCompleted", "answerVisible",
-            "stopButtonVisible", "stopClicked", "stoppedNoteVisible",
-            "noEmptyPlaceholder", "noOverflow", "noConsoleErrors",
-            "disposableSessionDeleted",
-        ],
+        "checks": checks,
         "observed": {
             "journalStatuses": statuses,
             "stoppedNotes": args.stopped_notes,

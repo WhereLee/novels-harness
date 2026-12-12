@@ -91,6 +91,19 @@ test("cancelled turn renders stopped state and keeps partial text", async ({
       );
       return;
     }
+    if (call === 3) {
+      mux.emitTranscript(
+        [
+          ...mux.state.transcript,
+          userEntry(body.clientMessageId ?? "u3", body.text ?? "", 6, 3),
+        ],
+        {
+          latest: mux.turn("cancelled", "", 3),
+          list: { id: picked.session.id, message_count: 6 },
+        },
+      );
+      return;
+    }
     mux.emitTranscript(
       [
         ...mux.state.transcript,
@@ -137,6 +150,12 @@ test("cancelled turn renders stopped state and keeps partial text", async ({
   await composer.press("Enter");
   await expect(page.getByText("这次已停止。")).toHaveCount(2);
   await expect(page.getByText("（没有返回内容）")).toHaveCount(0);
+
+  // Turn 3 stops before its first assistant entry: only a terminal
+  // latestTurn exists, and it must still surface one stopped note.
+  await composer.fill("先别回答");
+  await composer.press("Enter");
+  await expect(page.getByText("这次已停止。")).toHaveCount(3);
 
   expect(errors).toEqual([]);
 });

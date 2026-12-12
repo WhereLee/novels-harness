@@ -245,6 +245,77 @@ describe("MuxTransport", () => {
     expect(env.store.getState().lastError).toContain("does not cover");
   });
 
+  it("reconnects and rewinds the baseline when the server ends with resync", () => {
+    const env = setup();
+    openLive(env, 4);
+    env.socket().receive({
+      type: "end",
+      streamId: "st1",
+      generation: 1,
+      reason: "resync",
+    });
+    expect(env.store.getState().status).toBe("reconnecting");
+    expect(env.scheduler.pending).toBe(1);
+    expect(env.scheduler.nextDelay()).toBe(500);
+
+    env.scheduler.runNext();
+    const second = env.socket();
+    second.open();
+    expect(second.sentFrames()[0]).toEqual({
+      type: "open",
+      streamId: "st1",
+      sessionId: "s1",
+      afterSeq: 0,
+    });
+    second.receive(
+      makeSnapshot({
+        generation: 2,
+        seq: 2,
+        messages: [assistantEntry(2, "rewound")],
+      }),
+    );
+    const state = env.store.getState();
+    expect(state.status).toBe("live");
+    expect(state.generation).toBe(2);
+    expect(state.cursor).toBe(2);
+    const transcript = state.rows.transcript?.value as { messages: unknown[] };
+    expect(transcript.messages).toHaveLength(1);
+    expect(
+      second.sentFrames().filter((frame) => frame.type === "accept"),
+    ).toEqual([{ type: "accept", streamId: "st1", generation: 2, seq: 2 }]);
+  });
+
+  it("resyncs when the server answers a reconnect open with STALE_CURSOR", () => {
+    const env = setup();
+    openLive(env, 4);
+    env.socket().serverClose();
+    expect(env.store.getState().status).toBe("reconnecting");
+    env.scheduler.runNext();
+    const second = env.socket();
+    second.open();
+    second.receive({
+      type: "error",
+      streamId: "st1",
+      generation: 2,
+      error: { code: "STALE_CURSOR", message: "afterSeq is ahead of the session" },
+    });
+    expect(env.store.getState().status).toBe("reconnecting");
+    expect(env.scheduler.pending).toBe(1);
+
+    env.scheduler.runNext();
+    const third = env.socket();
+    third.open();
+    expect(third.sentFrames()[0]).toEqual({
+      type: "open",
+      streamId: "st1",
+      sessionId: "s1",
+      afterSeq: 0,
+    });
+    third.receive(makeSnapshot({ generation: 3, seq: 2 }));
+    expect(env.store.getState().status).toBe("live");
+    expect(env.store.getState().cursor).toBe(2);
+  });
+
   it("keeps two independent transports converged on the same seqs", () => {
     const tabA = setup();
     const tabB = setup();

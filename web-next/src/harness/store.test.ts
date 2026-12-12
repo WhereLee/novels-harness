@@ -67,6 +67,38 @@ describe("ProjectionStore baseline", () => {
     };
     expect(transcript.messages).toHaveLength(3);
   });
+
+  it("accepts a rewound baseline after a resync and replaces rows", () => {
+    const store = liveStore();
+    store.applyItem(
+      makeItem(5, [
+        {
+          key: "transcript",
+          value: {
+            messages: [
+              userEntry(1, "hello", "u1"),
+              assistantEntry(2, "hi"),
+              assistantEntry(5, "newer"),
+            ],
+          },
+          stateVersion: 2,
+          viewSchema: "transcript.v2",
+        },
+      ]),
+    );
+    store.markResync();
+    expect(store.getState().status).toBe("reconnecting");
+    store.proposeBaseline(
+      makeSnapshot({ generation: 2, seq: 2, messages: [assistantEntry(2, "rewound")] }),
+    );
+    store.acceptBaseline();
+    const state = store.getState();
+    expect(state.status).toBe("live");
+    expect(state.cursor).toBe(2);
+    expect(state.generation).toBe(2);
+    const transcript = state.rows.transcript?.value as { messages: unknown[] };
+    expect(transcript.messages).toHaveLength(1);
+  });
 });
 
 describe("ProjectionStore items", () => {

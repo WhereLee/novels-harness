@@ -182,6 +182,7 @@ function HarnessBookShell({
   const [citations, setCitations] = useState<Citation[]>([]);
   const [citationsOpen, setCitationsOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [stopError, setStopError] = useState("");
   const citationTrigger = useRef<HTMLElement | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -198,8 +199,10 @@ function HarnessBookShell({
   }, [messages.length, draftTurn?.text, ask?.question]);
 
   useEffect(() => {
-    onBookStatus(failed ? "连接或请求出错了，可以重试。" : "");
-  }, [failed, onBookStatus]);
+    onBookStatus(
+      stopError || (failed ? "连接或请求出错了，可以重试。" : ""),
+    );
+  }, [failed, stopError, onBookStatus]);
 
   const send = () => {
     const text = draft.trim();
@@ -211,7 +214,12 @@ function HarnessBookShell({
   const stop = () => {
     if (cancelling) return;
     setCancelling(true);
-    void cancelTurn().finally(() => setCancelling(false));
+    setStopError("");
+    void cancelTurn()
+      .then((error) => {
+        if (error) setStopError(`停止请求失败了：${error}`);
+      })
+      .finally(() => setCancelling(false));
   };
 
   const openCitations = (source: Citation[]) => {
@@ -383,9 +391,11 @@ function readerMessages(state: ReturnType<typeof useSessionRuntime>["state"]): C
     .reverse()
     .find((entry) => entry.type === "assistant/message")?.seq;
   const turnsWithText = new Set<number>();
+  const assistantTurns = new Set<number>();
   for (const entry of entries) {
     if (entry.type !== "assistant/message" || !entry.message) continue;
     const turn = (entry as { turn?: number }).turn;
+    if (typeof turn === "number") assistantTurns.add(turn);
     if (
       typeof turn === "number" &&
       textOfMessage(entry.message as never).trim()
@@ -442,6 +452,28 @@ function readerMessages(state: ReturnType<typeof useSessionRuntime>["state"]): C
       citations,
       observedSpans: observed ?? citations.length,
       status,
+    });
+  }
+  // A turn stopped before its first assistant entry has nothing to attach the
+  // note to; surface the terminal state so the reader still sees the stop.
+  const latestTurn = latest as { turn?: number; status?: string } | undefined;
+  const latestStatus = latest?.interrupted
+    ? "interrupted"
+    : String(latestTurn?.status ?? "");
+  const turnTerminal = new Set(["cancelled", "interrupted", "aborted", "failed", "error"]);
+  if (
+    typeof latestTurn?.turn === "number" &&
+    turnTerminal.has(latestStatus) &&
+    !assistantTurns.has(latestTurn.turn) &&
+    entries.some((entry) => entry.type === "user/message")
+  ) {
+    out.push({
+      id: `stopped-${latestTurn.turn}`,
+      role: "assistant",
+      content: "",
+      citations: [],
+      observedSpans: 0,
+      status: latestStatus,
     });
   }
   return out;

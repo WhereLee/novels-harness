@@ -80,14 +80,14 @@ export class SessionRuntime {
     }
   }
 
-  async cancelTurn(): Promise<void> {
+  async cancelTurn(): Promise<string | null> {
     try {
       const response = await fetch(this.cancelUrl, { method: "POST" });
       if (!response.ok) throw new Error(await errorDetail(response));
+      return null;
     } catch (error) {
-      this.store.fail(
-        error instanceof Error ? error.message : "停止请求失败了。",
-      );
+      // A failed stop must not freeze the live stream; surface it to the caller.
+      return error instanceof Error ? error.message : "停止请求失败了。";
     }
   }
 

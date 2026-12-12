@@ -44,16 +44,16 @@ class HarnessSessionService:
         self._cache_epochs: dict[str, int] = {}
 
     def register(self, session: Session) -> None:
-        with self._lock:
-            previous = self._session_listeners.pop(session.id, None)
-            self._sessions[session.id] = session
-        if previous is not None:
-            previous()
         with self._cache_lock:
             self._fold_cache.pop(session.id, None)
             self._cache_epochs[session.id] = (
                 self._cache_epochs.get(session.id, 0) + 1
             )
+        with self._lock:
+            previous = self._session_listeners.pop(session.id, None)
+            self._sessions[session.id] = session
+        if previous is not None:
+            previous()
         unsubscribe = session.add_listener(
             lambda _events, session_id=session.id: self._notify(session_id)
         )
@@ -65,16 +65,16 @@ class HarnessSessionService:
         self._notify(session.id)
 
     def unregister(self, session_id: str) -> None:
-        with self._lock:
-            self._sessions.pop(session_id, None)
-            unsubscribe = self._session_listeners.pop(session_id, None)
-        if unsubscribe is not None:
-            unsubscribe()
         with self._cache_lock:
             self._fold_cache.pop(session_id, None)
             self._cache_epochs[session_id] = (
                 self._cache_epochs.get(session_id, 0) + 1
             )
+        with self._lock:
+            self._sessions.pop(session_id, None)
+            unsubscribe = self._session_listeners.pop(session_id, None)
+        if unsubscribe is not None:
+            unsubscribe()
         self._notify(session_id)
 
     def subscribe(self, listener: Callable[[str], None]) -> Callable[[], None]:

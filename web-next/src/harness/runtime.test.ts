@@ -72,7 +72,7 @@ describe("SessionRuntime submissions", () => {
     expect(runtime.store.getState().pending).toEqual([]);
   });
 
-  it("surfaces a cancel failure without touching the transcript", async () => {
+  it("returns a cancel failure without freezing the live stream", async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: false,
       statusText: "Bad",
@@ -80,9 +80,9 @@ describe("SessionRuntime submissions", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     const runtime = new SessionRuntime("s1", { url: "ws://test/api/remote.mux" });
-    await runtime.cancelTurn();
-    expect(runtime.store.getState().status).toBe("error");
-    expect(runtime.store.getState().lastError).toBe("stop failed");
-    expect(runtime.store.getState().rows.transcript).toBeUndefined();
+    const message = await runtime.cancelTurn();
+    expect(message).toBe("stop failed");
+    expect(runtime.store.getState().status).toBe("connecting");
+    expect(runtime.store.getState().lastError).toBeNull();
   });
 });

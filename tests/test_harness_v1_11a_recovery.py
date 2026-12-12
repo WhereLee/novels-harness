@@ -45,6 +45,44 @@ def seed_pending_ask(harness: ProductionHarness, session_id: str) -> None:
     harness._register_read(session_id)
 
 
+def test_end_replace_re_registers_read_models_for_mux(tmp_path: Path) -> None:
+    harness, record = make_harness(tmp_path)
+    session_id = harness.create_session(record.id)["id"]
+    handle = harness.persistence.open(session_id, access="write")
+    handle.session.append("turn/start", {"turn": 1, "turn_id": "t1"})
+    handle.session.append(
+        "turn/end", {"turn": 1, "reason": {"kind": "completed"}}
+    )
+    handle.session.flush()
+    handle.close()
+
+    harness.end_replace(record.id)
+
+    assert session_id in harness.service.session_ids()
+    snapshot = harness.service.snapshot(session_id)
+    assert snapshot["seq"] >= 2
+    rows = harness.book_sessions(record.id)
+    assert [row["id"] for row in rows] == [session_id]
+    journal = harness.journal_entries(session_id)
+    assert journal["entries"]
+
+    app = create_app(harness.service)
+    with TestClient(app) as client:
+        with client.websocket_connect("/api/remote.mux") as ws:
+            ws.send_json(
+                {
+                    "type": "open",
+                    "streamId": "st1",
+                    "sessionId": session_id,
+                    "afterSeq": 0,
+                }
+            )
+            opened = ws.receive_json()
+            assert opened["type"] == "open"
+            assert opened["snapshot"]["seq"] >= 2
+    harness.close()
+
+
 def test_idle_clear_pending_asks_notifies_subscribers(tmp_path: Path) -> None:
     harness, record = make_harness(tmp_path)
     session_id = harness.create_session(record.id)["id"]

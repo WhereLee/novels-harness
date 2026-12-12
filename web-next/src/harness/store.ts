@@ -45,6 +45,7 @@ type ItemResult = "applied" | "ignored" | "gap";
 export class ProjectionStore {
   private state: ProjectionState;
   private pendingBaseline: OpenFrame | null = null;
+  private allowRewind = false;
   private readonly listeners = new Set<Listener>();
 
   constructor(sessionId: string) {
@@ -88,6 +89,14 @@ export class ProjectionStore {
     this.update({ status: "reconnecting" });
   }
 
+  /** The server asked the stream to resync: the next baseline may rewind. */
+  markResync(): void {
+    if (this.state.status === "ended" || this.state.status === "error") return;
+    this.pendingBaseline = null;
+    this.allowRewind = true;
+    this.update({ status: "reconnecting", endReason: null });
+  }
+
   markRepairing(): void {
     this.update({ status: "repairing" });
   }
@@ -125,7 +134,7 @@ export class ProjectionStore {
   }
 
   /** Promote the staged baseline. Rows are replaced in one synchronous step. */
-  acceptBaseline(generation?: number, seq?: number): void {
+  acceptBaseline(generation?: number, seq?: number, options: { rewind?: boolean } = {}): void {
     const frame = this.pendingBaseline;
     if (frame === null) {
       throw new ProtocolViolation("no baseline to accept");
@@ -137,22 +146,35 @@ export class ProjectionStore {
       throw new ProtocolViolation("accept seq does not match the baseline");
     }
     const baselineSeq = frame.seq;
-    if (baselineSeq < this.state.cursor) {
+    const rewind = options.rewind === true || this.allowRewind;
+    this.allowRewind = false;
+    if (!rewind && baselineSeq < this.state.cursor) {
       throw new ProtocolViolation("baseline seq is behind the cursor");
     }
-    const rows: Partial<Record<ProjectionKey, ProjectionRow>> = {
-      ...this.state.rows,
-    };
-    for (const key of PROJECTION_KEYS) {
-      const entry = frame.snapshot.projections[key];
-      if (entry === undefined) {
-        const row = rows[key];
-        if (row !== undefined && row.seq <= baselineSeq) delete rows[key];
-        continue;
+    let rows: Partial<Record<ProjectionKey, ProjectionRow>>;
+    if (rewind) {
+      // A resync baseline is authoritative: drop rows from the old history
+      // instead of merging, because the server's read model shrank.
+      rows = {};
+      for (const key of PROJECTION_KEYS) {
+        const entry = frame.snapshot.projections[key];
+        if (entry !== undefined) {
+          rows[key] = { value: entry.value, seq: baselineSeq };
+        }
       }
-      const existing = rows[key];
-      if (existing !== undefined && existing.seq > baselineSeq) continue;
-      rows[key] = { value: entry.value, seq: baselineSeq };
+    } else {
+      rows = { ...this.state.rows };
+      for (const key of PROJECTION_KEYS) {
+        const entry = frame.snapshot.projections[key];
+        if (entry === undefined) {
+          const row = rows[key];
+          if (row !== undefined && row.seq <= baselineSeq) delete rows[key];
+          continue;
+        }
+        const existing = rows[key];
+        if (existing !== undefined && existing.seq > baselineSeq) continue;
+        rows[key] = { value: entry.value, seq: baselineSeq };
+      }
     }
     this.pendingBaseline = null;
     this.update({

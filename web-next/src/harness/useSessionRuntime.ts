@@ -6,7 +6,7 @@ export type SessionRuntimeHandle = {
   runtime: SessionRuntime;
   state: ProjectionState;
   submit: (text: string) => Promise<void>;
-  cancelTurn: () => Promise<void>;
+  cancelTurn: () => Promise<string | null>;
 };
 
 export function useSessionRuntime(sessionId: string): SessionRuntimeHandle {

@@ -56,6 +56,7 @@ export class MuxTransport {
   private repairEpoch = 0;
   private queue: ItemFrame[] = [];
   private dropNext = false;
+  private resyncNeeded = false;
 
   constructor(store: ProjectionStore, options: TransportOptions) {
     this.store = store;
@@ -95,7 +96,7 @@ export class MuxTransport {
         type: "open",
         streamId: this.options.streamId,
         sessionId: this.options.sessionId,
-        afterSeq: this.store.getState().cursor,
+        afterSeq: this.resyncNeeded ? 0 : this.store.getState().cursor,
       });
     };
     socket.onmessage = (event) => {
@@ -176,6 +177,7 @@ export class MuxTransport {
     if (baseline === null) return;
     try {
       this.store.acceptBaseline();
+      this.resyncNeeded = false;
       this.terminal = false;
       this.send({
         type: "accept",
@@ -299,6 +301,21 @@ export class MuxTransport {
       this.handleClose();
       return;
     }
+    if (reason === "resync") {
+      // The server ended this stream because its read model shrank. Reconnect
+      // for a fresh baseline; the baseline may rewind the cursor.
+      if (this.acceptTimer !== null) {
+        this.options.clearTimer(this.acceptTimer);
+        this.acceptTimer = null;
+      }
+      this.invalidateRepair();
+      this.resyncNeeded = true;
+      this.store.markResync();
+      this.attempt = 0;
+      this.closeSocket();
+      this.handleClose();
+      return;
+    }
     if (this.acceptTimer !== null) {
       this.options.clearTimer(this.acceptTimer);
       this.acceptTimer = null;
@@ -314,6 +331,22 @@ export class MuxTransport {
     const pending = this.store.pendingBaselineFrame;
     const knownGeneration =
       pending !== null ? pending.generation : state.generation;
+    if (
+      frame.error.code === "STALE_CURSOR" &&
+      pending === null &&
+      !this.resyncNeeded &&
+      (state.status === "connecting" || state.status === "reconnecting")
+    ) {
+      // The server's read model shrank while we were away: retry the open
+      // with a fresh baseline instead of failing the carrier permanently.
+      this.resyncNeeded = true;
+      this.invalidateRepair();
+      this.store.markResync();
+      this.attempt = 0;
+      this.closeSocket();
+      this.handleClose();
+      return;
+    }
     if (frame.generation < knownGeneration) return;
     if (frame.generation > knownGeneration) {
       this.fail("error frame generation is ahead of the connection");

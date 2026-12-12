@@ -295,6 +295,24 @@ class ProductionHarness:
         finally:
             with self._lock:
                 self._replacing.discard(book_id)
+        # Replacement only swaps the corpus; the sessions themselves live on
+        # in their journals. Rebuild their read models so mux streams and the
+        # session list do not vanish until the next submit re-opens a runtime.
+        for stat in self.persistence.list():
+            if str(stat.header.metadata.get("bookId") or "") != book_id:
+                continue
+            if self._is_deleted(stat.id):
+                continue
+            with self._lock:
+                if stat.id in self._deleting:
+                    continue
+                self._session_books.setdefault(stat.id, book_id)
+                known = (
+                    stat.id in self._read_handles
+                    or stat.id in self._runtimes
+                )
+            if not known:
+                self._register_read(stat.id)
 
     def _tombstone_path(self, session_id: str) -> Path:
         return self.persistence.path(session_id).with_suffix(".deleted")
@@ -905,15 +923,17 @@ class ProductionHarness:
                         raise
                     continue
                 try:
+                    cleared_here = False
                     if self._has_pending_ask(handle.session.events):
                         handle.session.append(
                             "ask/resolved", {"reason": "corpus-replaced"}
                         )
                         handle.session.flush()
                         cleared += 1
+                        cleared_here = True
                 finally:
                     handle.close()
-                if cleared and stat.id in self.service.session_ids():
+                if cleared_here and stat.id in self.service.session_ids():
                     self._register_read(stat.id)
         # M-2: old replace cleared meta.pending_ask for every session of the
         # book, including legacy sessions not yet imported. Import them now

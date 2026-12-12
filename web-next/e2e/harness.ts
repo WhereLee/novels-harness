@@ -446,9 +446,9 @@ export class MuxMock {
     }
   }
 
-  turn(status: string, text = ""): TurnView {
+  turn(status: string, text = "", turn = 1): TurnView {
     return {
-      turn: 1,
+      turn,
       turn_id: "",
       status,
       started_at: Date.now(),
