@@ -49,7 +49,7 @@
     }
   ],
   "workflow": "S0 范围裁决 -> S1 取证 -> S2 设计 -> S3 确认 -> S4 实现 -> S5 回归 -> S6 自审 -> S7 独立审查 -> S8 修复复审 -> S9 接线 -> S10 文档同步 -> S11 提交 -> S12 下一阶段；Gate G0-G6 见 docs/开发404.md §5",
-  "last_commit": "a03958e",
+  "last_commit": "bc3552c",
   "updated_at": "2026-12-12",
   "user_authorization": {
     "date": "2026-12-11",
@@ -143,7 +143,7 @@
     "V1-11a": {
       "module": "in_progress",
       "wired": "server.py harness router + web-next dist; 17/17 E2E, S9 browser + mux trace",
-      "note": "Round 1–4 发现并修复：空闲 clear 不推送（D-90）、同轮多步/零条目取消的停止提示（D-89）、interrupted/aborted 空行无提示、基线缩短的 resync 服务端+客户端闭环（D-91）、替换正文后读模型重建（D-92）、重建循环的提交/删除竞态（NEW-1/NEW-2）、取消失败冻结实时流、UI gate 逐项校验；C01–C13 全绿（C07 51、C13 5）、17/17 E2E、recovery 22/22、性能 3 采样达标，全部证据在 a03958e（dirtyCode=false）生成；待 Round 5 确认。"
+      "note": "Round 1–5 发现并修复：空闲 clear 不推送（D-90）、同轮多步/零条目取消的停止提示（D-89）、interrupted/aborted 空行无提示、基线缩短的 resync 服务端+客户端闭环（D-91）、替换正文后读模型重建（D-92）、重建循环的提交/删除竞态（NEW-1/NEW-2）、替换期间注销导致 accepted 流断线（原位替换）、取消失败冻结实时流、UI gate 逐项校验；C01–C13 全绿（C07 51、C13 6）、17/17 E2E、recovery 22/22、性能 3 采样达标，全部证据在 bc3552c（dirtyCode=false）生成；待 Round 6 确认。"
     },
     "V1-11b": {
       "module": "not_started",

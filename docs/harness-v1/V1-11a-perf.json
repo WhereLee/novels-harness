@@ -1,9 +1,9 @@
 {
   "stage": "V1-11a",
-  "generatedAt": "2026-12-12T00:40:16Z",
+  "generatedAt": "2026-12-12T00:51:43Z",
   "provenance": {
-    "commit": "a03958ef3ffc623395879da0e1455c78004ee94e",
-    "codeCommit": "a03958ef3ffc623395879da0e1455c78004ee94e",
+    "commit": "bc3552c500adf1a60c93d5ea0d9d573c53c58989",
+    "codeCommit": "bc3552c500adf1a60c93d5ea0d9d573c53c58989",
     "dirty": true,
     "dirtyCode": false,
     "codePaths": [
@@ -17,7 +17,7 @@
   },
   "status": "passed",
   "server": {
-    "port": 7605,
+    "port": 5104,
     "up": true,
     "health": {
       "ok": true,
@@ -35,23 +35,23 @@
     "path": "/books/<book>/sessions/4a41ebba458f",
     "messageCount": 62,
     "samplesMs": [
-      503,
-      430,
-      425
+      511,
+      884,
+      410
     ],
-    "p50Ms": 430,
-    "maxMs": 503,
+    "p50Ms": 511,
+    "maxMs": 884,
     "status": "passed"
   },
   "firstToken": {
     "budgetMs": 30000,
     "samplesMs": [
-      1096,
-      1190,
-      1227
+      2495,
+      1248,
+      1262
     ],
-    "p50Ms": 1190,
-    "maxMs": 1227,
+    "p50Ms": 1262,
+    "maxMs": 2495,
     "disposableSessionDeleted": true,
     "provider": "mimo",
     "model": "mimo-flash",
@@ -65,29 +65,29 @@
       "listMs": 500
     },
     "snapshotMs": [
-      15,
-      13,
-      10
+      10,
+      9,
+      8
     ],
     "journalMs": [
-      32,
-      45,
-      41
+      31,
+      42,
+      32
     ],
     "listMs": [
-      53,
-      60,
-      62
+      36,
+      59,
+      50
     ],
     "p50": {
-      "snapshotMs": 13,
-      "journalMs": 41,
-      "listMs": 60
+      "snapshotMs": 9,
+      "journalMs": 32,
+      "listMs": 50
     },
     "checks": {
       "turns": 300,
       "rowMessages": 600
     }
   },
-  "elapsedMs": 10065
+  "elapsedMs": 11767
 }

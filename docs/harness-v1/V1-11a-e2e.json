@@ -1,9 +1,9 @@
 {
   "stage": "V1-11a",
-  "generatedAt": "2026-12-12T00:40:03Z",
+  "generatedAt": "2026-12-12T00:51:30Z",
   "provenance": {
-    "commit": "a03958ef3ffc623395879da0e1455c78004ee94e",
-    "codeCommit": "a03958ef3ffc623395879da0e1455c78004ee94e",
+    "commit": "bc3552c500adf1a60c93d5ea0d9d573c53c58989",
+    "codeCommit": "bc3552c500adf1a60c93d5ea0d9d573c53c58989",
     "dirty": true,
     "dirtyCode": false,
     "codePaths": [
@@ -28,13 +28,13 @@
   },
   "playwright": {
     "exitCode": 0,
-    "elapsedMs": 27058,
+    "elapsedMs": 28522,
     "stdoutTail": [
-      "  ok 15 [desktop] › e2e\\stream-states.spec.ts:239:1 › error turn shows failure note (837ms)",
+      "  ok 15 [desktop] › e2e\\stream-states.spec.ts:239:1 › error turn shows failure note (807ms)",
       "  ok 16 [desktop] › e2e\\visual.spec.ts:3:1 › library layout snapshots at three widths (2.1s)",
-      "  ok 17 [mobile] › e2e\\mobile.spec.ts:4:1 › mobile drawer opens and closes without horizontal overflow (1.2s)",
+      "  ok 17 [mobile] › e2e\\mobile.spec.ts:4:1 › mobile drawer opens and closes without horizontal overflow (1.1s)",
       "",
-      "  17 passed (22.4s)"
+      "  17 passed (23.4s)"
     ]
   },
   "trace": "retain-on-failure",
@@ -46,7 +46,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 1426
+      "durationMs": 1453
     },
     {
       "file": "reader.spec.ts",
@@ -55,7 +55,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 853
+      "durationMs": 875
     },
     {
       "file": "reader.spec.ts",
@@ -64,7 +64,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 45
+      "durationMs": 52
     },
     {
       "file": "reader.spec.ts",
@@ -73,7 +73,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 1030
+      "durationMs": 1011
     },
     {
       "file": "reader.spec.ts",
@@ -82,7 +82,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 992
+      "durationMs": 1002
     },
     {
       "file": "reader.spec.ts",
@@ -91,7 +91,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 968
+      "durationMs": 1011
     },
     {
       "file": "reader.spec.ts",
@@ -100,7 +100,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 1705
+      "durationMs": 1763
     },
     {
       "file": "reader.spec.ts",
@@ -109,7 +109,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 935
+      "durationMs": 933
     },
     {
       "file": "reader.spec.ts",
@@ -118,7 +118,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 762
+      "durationMs": 799
     },
     {
       "file": "reader.spec.ts",
@@ -127,7 +127,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 802
+      "durationMs": 842
     },
     {
       "file": "stream-states.spec.ts",
@@ -136,7 +136,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 900
+      "durationMs": 871
     },
     {
       "file": "stream-states.spec.ts",
@@ -145,7 +145,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 961
+      "durationMs": 906
     },
     {
       "file": "stream-states.spec.ts",
@@ -154,7 +154,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 1662
+      "durationMs": 1698
     },
     {
       "file": "stream-states.spec.ts",
@@ -163,7 +163,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 1660
+      "durationMs": 1633
     },
     {
       "file": "stream-states.spec.ts",
@@ -172,7 +172,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 837
+      "durationMs": 807
     },
     {
       "file": "visual.spec.ts",
@@ -181,7 +181,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 2078
+      "durationMs": 2055
     },
     {
       "file": "mobile.spec.ts",
@@ -190,7 +190,7 @@
       "statuses": [
         "expected"
       ],
-      "durationMs": 1198
+      "durationMs": 1141
     }
   ]
 }
