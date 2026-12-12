@@ -91,7 +91,7 @@ Mock 契约：`open` 回 `{type:"open",generation,seq:0,snapshot:{contractVersio
 | `V1-11a-e2e.json` | build + Playwright 17/17，0 failed，0 skipped，trace=retain-on-failure |
 | `V1-11a-conformance.json` | C01–C13 全 passed（15 seed 行）；C03 4 skips 均为 `test_harness_v1_02b_live.py` 的 RUN_LIVE_LLM gate（脚本校验 reason）；C07 51 项；C08 vitest 72/8 files；C13 5 项回归 + 6 份证据（全部 commit=8ca616d、dirtyCode=false） |
 | `V1-11a-recovery.json` | crash 5/5、restart/tombstone 5/5、multi-tab 12/12（真实空闲路径 + 未 accept 不推送） |
-| `V1-11a-perf.json` | 首帧 [422,438,503] ms（62 消息会话）、首 token [1152,1138,1227] ms（live，mimo-flash）、300 turn snapshot [15,13,10]、journal [32,45,41]、list [53,60,62] ms |
+| `V1-11a-perf.json` | 首帧 [503,430,425] ms（62 消息会话）、首 token [1096,1190,1227] ms（live，mimo-flash）、300 turn snapshot [15,13,10]、journal [32,45,41]、list [53,60,62] ms |
 | `V1-11a-browser.json` + `V1-11a-trace.jsonl` | 入帧 25 / 出帧 2，turn1 completed/journal ok，turn2 线上 aborted（journal cancelled）；trace 已脱敏（cwd/书名/问题/正文） |
 | `V1-11a-ui-gate.json` | 内置浏览器：流式上屏、停止按钮、每轮一条“这次已停止。”、无占位、overflow 0、console error 0 |
 
