@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import threading
+import time
 from collections import OrderedDict
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -113,9 +114,17 @@ class RequestIdMiddleware:
         }
         request_id = headers.get("x-request-id", "").strip() or new_request_id()
         token = bind_request_id(request_id)
+        started = time.perf_counter()
 
         async def send_with_id(message: MutableMapping[str, Any]) -> None:
             if message.get("type") == "http.response.start":
+                log.info(
+                    "http %s %s -> %s %.1fms",
+                    scope.get("method", "-"),
+                    scope.get("path", "-"),
+                    int(message.get("status") or 0),
+                    (time.perf_counter() - started) * 1000,
+                )
                 response_headers = list(message.get("headers", []))
                 response_headers.append(
                     (b"x-request-id", request_id.encode("latin-1"))
