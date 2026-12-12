@@ -38,4 +38,4 @@
 - V1-06：生产 SSE/mux 删除项已在 V1-10b S4 完成（旧聊天 SSE/续流端点与 `_sse` helper 删除；harness 内部 `parse_event_stream` 保留）。
 - V1-07：`api.ts` 手写 SSE 解析与 `BookPage` transcript effect 已在 V1-10b S4 删除；前端改用 projection store/mux。
 - V1-08a：生产 `_run_research()` 已在 V1-10b S4 替换为 `ProductionHarness` 的 research 工具（child Session + activation wait）；控制面保持 V1-08b 实现。
-- V1-11：`web-next/e2e/{mobile,reader,stream-states}.spec.ts` 仍针对已删除的旧 `/api/sessions/*` 与旧 BookPage，按 D-73 由 V1-11 重写为 harness E2E 并删除旧 spec；V1-10b 不运行 `npm run test:e2e`。
+- ~~V1-11：`web-next/e2e/{mobile,reader,stream-states}.spec.ts` 仍针对已删除的旧 `/api/sessions/*` 与旧 BookPage，按 D-73 由 V1-11 重写为 harness E2E 并删除旧 spec；V1-10b 不运行 `npm run test:e2e`。~~ **已关闭（V1-11a：17/17 harness E2E，证据 `V1-11a-e2e.json`/`V1-11a-conformance.json`）**

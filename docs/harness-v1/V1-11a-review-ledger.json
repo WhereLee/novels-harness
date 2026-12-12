@@ -1,0 +1,160 @@
+[
+  {
+    "round": 1,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-12",
+    "implementation_commit": "e80548e",
+    "verdict": "fixed_in_later_rounds",
+    "findings": [
+      {
+        "id": "R1-B1",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/api/controller.py register",
+        "evidence": "空闲 clear_pending_asks 替换读模型后不推送，浏览器保持旧问题；修复为 register/unregister 通知（D-90）。",
+        "fix_commit": "e80548e",
+        "re_review": "fixed"
+      },
+      {
+        "id": "R1-B2",
+        "severity": "blocking",
+        "file_line": "web-next/src/features/harness/HarnessBookPage.tsx readerMessages",
+        "evidence": "工具阶段取消无文本条目被整条丢弃，用户无停止反馈；同轮多工具步重复提示；修复为每轮一条（D-89）。",
+        "fix_commit": "e80548e",
+        "re_review": "fixed"
+      }
+    ]
+  },
+  {
+    "round": 2,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-12",
+    "implementation_commit": "e80548e",
+    "verdict": "fixed_in_later_rounds",
+    "findings": [
+      {
+        "id": "R2-F1",
+        "severity": "medium",
+        "file_line": "scripts/v1_11a_browser.py",
+        "evidence": "trace 未脱敏 title/question/cwd；修复后 trace 无 CJK 原文与绝对路径。",
+        "fix_commit": "e80548e",
+        "re_review": "fixed"
+      },
+      {
+        "id": "R2-F2",
+        "severity": "medium",
+        "file_line": "scripts/v1_11a_conformance.py C13",
+        "evidence": "C13 证据文件重复计数；修复为每案两个计数且六个文件全在。",
+        "fix_commit": "e80548e",
+        "re_review": "fixed"
+      }
+    ]
+  },
+  {
+    "round": 3,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-12",
+    "implementation_commit": "e80548e",
+    "verdict": "blocking_open",
+    "findings": [
+      {
+        "id": "R3-B1",
+        "severity": "blocking",
+        "file_line": "web-next/src/harness/transport.ts handleEnd",
+        "evidence": "resync 只完成服务端：客户端把 end 当终止、重连仍带旧 cursor 且拒绝回退 baseline。修复为 resyncNeeded、afterSeq=0、store 允许回退替换（D-91）。",
+        "fix_commit": "a769910",
+        "re_review": "fixed"
+      },
+      {
+        "id": "R3-M1",
+        "severity": "major",
+        "file_line": "scripts/v1_11a_ui_gate.py",
+        "evidence": "UI gate 证据 checks 为硬编码名单；修复为逐项布尔并由观测推导。",
+        "fix_commit": "8ca616d",
+        "re_review": "fixed"
+      },
+      {
+        "id": "R3-M2",
+        "severity": "major",
+        "file_line": "docs/harness-v1/V1-11a-conformance-e2e.md",
+        "evidence": "E2E 文档声称无会话自动创建但与实现不符；改为显式 RUN_LIVE_LLM+书库要求、缺失即失败。",
+        "fix_commit": "a769910",
+        "re_review": "fixed"
+      },
+      {
+        "id": "R3-M3",
+        "severity": "major",
+        "file_line": "src/bookfriend/app/runtime.py end_replace",
+        "evidence": "替换正文注销全部会话且不重建，mux NOT_FOUND 直到重启。修复为重建读模型（D-92）。",
+        "fix_commit": "a769910",
+        "re_review": "fixed"
+      }
+    ]
+  },
+  {
+    "round": 4,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-12",
+    "implementation_commit": "8ca616d",
+    "verdict": "blocking_open",
+    "findings": [
+      {
+        "id": "R4-NEW-1",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/app/runtime.py end_replace",
+        "evidence": "重建循环在锁外，提交注册 runtime 后被迟缓的读注册覆盖；修复为整个循环置于 harness 锁内。",
+        "fix_commit": "a03958e",
+        "re_review": "fixed"
+      },
+      {
+        "id": "R4-NEW-2",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/app/runtime.py end_replace",
+        "evidence": "删除竞态使重建循环抛 SessionNotFoundError 中止；锁内检查+逐会话捕获。",
+        "fix_commit": "a03958e",
+        "re_review": "fixed"
+      },
+      {
+        "id": "R4-NEW-3",
+        "severity": "minor",
+        "file_line": "docs/harness-v1/V1-11a-evidence.json",
+        "evidence": "evidence.json 手改 commit 且 generatedAt 早于提交；已按 provenance 重生成。",
+        "fix_commit": "a03958e",
+        "re_review": "fixed"
+      }
+    ]
+  },
+  {
+    "round": 5,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-12",
+    "implementation_commit": "a03958e",
+    "verdict": "blocking_open",
+    "findings": [
+      {
+        "id": "R5-B1",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/app/runtime.py end_replace",
+        "evidence": "替换先注销再重建，已 accept 的流收到 end(session-ended)。修复为存活会话原位替换读模型、绝不注销；新增 accepted 流存活回归。",
+        "fix_commit": "bc3552c",
+        "re_review": "fixed"
+      },
+      {
+        "id": "R5-DOC",
+        "severity": "minor",
+        "file_line": "docs/harness-v1/V1-11a-conformance-e2e.md",
+        "evidence": "C13 证据行残留旧 commit；已随证据同步修正。",
+        "fix_commit": "d7c32fe",
+        "re_review": "fixed"
+      }
+    ]
+  },
+  {
+    "round": 6,
+    "reviewer": "independent-subagent",
+    "date": "2026-12-12",
+    "implementation_commit": "bc3552c",
+    "verdict": "zero_blocking",
+    "findings": [],
+    "note": "原位替换、锁序、回归测试、证据与文档一致性全部 PASS；无剩余 blocker。"
+  }
+]

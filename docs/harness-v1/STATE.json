@@ -141,9 +141,9 @@
       "note": "三轮回审查 zero_blocking（round1 blocking_open F1-F7 → round2 修复+新钉 → round3 收口仅 nit）；925 passed/4 skipped；前端 73 tests；demo 16 checks；浏览器 9 checks；commit be4907e"
     },
     "V1-11a": {
-      "module": "in_progress",
+      "module": "complete",
       "wired": "server.py harness router + web-next dist; 17/17 E2E, S9 browser + mux trace",
-      "note": "Round 1–5 发现并修复：空闲 clear 不推送（D-90）、同轮多步/零条目取消的停止提示（D-89）、interrupted/aborted 空行无提示、基线缩短的 resync 服务端+客户端闭环（D-91）、替换正文后读模型重建（D-92）、重建循环的提交/删除竞态（NEW-1/NEW-2）、替换期间注销导致 accepted 流断线（原位替换）、取消失败冻结实时流、UI gate 逐项校验；C01–C13 全绿（C07 51、C13 6）、17/17 E2E、recovery 22/22、性能 3 采样达标，全部证据在 bc3552c（dirtyCode=false）生成；待 Round 6 确认。"
+      "note": "完成（Round 6 zero_blocking）：C01–C13 全绿（C07 51、C13 6）、17/17 E2E、recovery 22/22、性能 3 采样达标；D-89/D-90/D-91/D-92 与替换流存活修复；证据在 bc3552c 干净树生成；S11 commit 见本次提交。"
     },
     "V1-11b": {
       "module": "not_started",
