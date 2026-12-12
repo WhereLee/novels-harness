@@ -524,3 +524,56 @@ def test_evaluation_cli_wires_harness_factory(tmp_path: Path, monkeypatch) -> No
     assert isinstance(agent, HarnessProbeRunner)
     assert agent.prior_text == "先验正文"
     assert agent.prior_id == "p1"
+
+
+def test_fold_keeps_the_last_non_empty_assistant_text() -> None:
+    events = [
+        SimpleNamespace(
+            seq=1,
+            type="assistant/message",
+            data={"message": {"content": [{"type": "text", "text": "第一段"}]}},
+            source_event_seqs=(),
+        ),
+        SimpleNamespace(
+            seq=2,
+            type="assistant/message",
+            data={"message": {"content": [{"type": "text", "text": "第二段"}]}},
+            source_event_seqs=(),
+        ),
+        SimpleNamespace(
+            seq=3,
+            type="turn/end",
+            data={"reason": {"kind": "completed"}},
+            source_event_seqs=(),
+        ),
+    ]
+
+    answer, status, _trace, _tokens = fold_events(events)
+
+    assert status == "ok"
+    assert answer == "第二段"
+
+
+def test_cache_miss_never_goes_negative() -> None:
+    events = [
+        SimpleNamespace(
+            seq=1,
+            type="assistant/message",
+            data={
+                "message": {"content": [{"type": "text", "text": "答案"}]},
+                "usage": {"inputTokens": 5, "outputTokens": 2, "cacheReadTokens": 12},
+            },
+            source_event_seqs=(),
+        ),
+        SimpleNamespace(
+            seq=2,
+            type="turn/end",
+            data={"reason": {"kind": "completed"}},
+            source_event_seqs=(),
+        ),
+    ]
+
+    _answer, _status, _trace, tokens = fold_events(events)
+
+    assert tokens["cache_miss_tokens"] == 0
+    assert tokens["cached_tokens"] == 12

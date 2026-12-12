@@ -231,3 +231,44 @@ def test_settled_jobs_are_pruned_to_the_retention_bound() -> None:
     finally:
         detach()
         registry.dispose_all()
+
+
+def test_prune_keeps_running_jobs_and_counts_them() -> None:
+    import threading
+
+    registry = JobRegistry(max_concurrent_per_owner=8)
+    detach = registry.attach_controller()
+    jobs = KnowledgeJobs(registry, retain=2)
+    gate = threading.Event()
+
+    def slow() -> dict:
+        gate.wait(timeout=5)
+        return {"slow": True}
+
+    try:
+        running = jobs.submit(
+            kind="evaluation",
+            book_id="book-1",
+            label="慢任务",
+            work=slow,
+        )
+        settled = []
+        for index in range(3):
+            job_id = jobs.submit(
+                kind="evaluation",
+                book_id="book-1",
+                label=f"快任务 {index}",
+                work=lambda: {"ok": True},
+            )
+            settled.append(job_id)
+            wait_settled(jobs, "book-1", job_id)
+        assert registry.get(running).status == "running"
+        assert len(jobs._order) <= 3
+        with pytest.raises(JobError):
+            registry.get(settled[0])
+        gate.set()
+        assert wait_settled(jobs, "book-1", running)["status"] == "succeeded"
+    finally:
+        gate.set()
+        detach()
+        registry.dispose_all()

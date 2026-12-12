@@ -37,7 +37,7 @@
   - 探针为无人值守一次性运行：工具策略为 allow 集，deny `ask_user`、`update_reading_profile`、`research`；`web_search` 仅在 host 可用时允许。理由：无人值守时 ask 会挂起、profile 写入是未审计副作用、research 需要子代理树；旧实现把 ask 计为失败、profile 可被探针改写，属已登记风险。
   - 每个探针使用独立 ephemeral Session（不跨探针复用对话），避免条件评分相互污染；旧实现同一 agent 连续 `run_question` 会有上下文残留。
   - 预算只保留 `turn_time_budget_s`（沿用 `BOOKFRIEND_TIME_BUDGET_S`）；不迁移 `max_steps/max_tool_calls` 旧挫断（DSH 无步数硬上限，D-05）。
-  - 探针结果映射：turn 完成/`max-tokens`（截断但已有答案）→`ok`；abort/取消/时间预算→`cancelled`；error→`failed`；答案命中旧 `_REFUSAL_MARKERS` 时按旧语义置 `failed`（不迁移一次 refusal 重试）；`usage` 输出 legacy 键（`prompt_tokens/completion_tokens/cached_tokens/reasoning_tokens/cache_miss_tokens/llm_calls/tool_calls`）。
+  - 探针结果映射：turn 完成/`max-tokens`（截断但已有答案）→`ok`；abort/取消/时间预算→`cancelled`；error→`failed`；答案命中旧 `_REFUSAL_MARKERS` 时按旧语义置 `failed`（不迁移一次 refusal 重试）；`usage` 输出完整 legacy 8 键（`prompt_tokens/completion_tokens/reasoning_tokens/cached_tokens/cache_miss_tokens/llm_calls/tool_calls/web_calls`，含 0 值）。
   - knowledge async job 使用 `JobRegistry` unowned 作业并携带 `scope={"bookId": ...}`；端点返回 legacy 负载：`completed→succeeded`、`failed→failed`、其余 `running`，`result` 为 JSON 字符串解析后的 dict。
 - **D-57/D-65 关闭**：agent.py 删除后 `BookFriendAgent` 不再存在；knowledge job 不再有 server 内存状态机。
 

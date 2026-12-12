@@ -127,3 +127,22 @@ def test_mark_quoted_matches_loose_spacing() -> None:
     marked = mark_quoted(spans, ["张三走进 房间"])
 
     assert marked[0].kind == "quoted"
+
+
+def test_mark_quoted_points_read_citation_at_numbered_quote_line() -> None:
+    spans = spans_from_observation(
+        "read_chapter",
+        {"chapter": 1},
+        {
+            "text": "    1\t张三走进房间。\n    2\t李四离开。",
+            "start": 1,
+            "end": 2,
+        },
+    )
+
+    marked = mark_quoted(spans, ["李四离开。"])
+
+    assert len(marked) == 1
+    assert marked[0].kind == "quoted"
+    assert (marked[0].start, marked[0].end) == (2, 2)
+    assert "李四" in marked[0].text

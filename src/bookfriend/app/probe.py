@@ -94,7 +94,7 @@ class HarnessProbeRunner:
             ):
                 status = "failed"
             tokens = _legacy_usage(usage)
-            tokens.update({key: value for key, value in totals.items() if value})
+            tokens.update(totals)
             return ProbeAnswer(
                 question=question,
                 answer=answer,
@@ -112,7 +112,7 @@ class HarnessProbeRunner:
             except Exception:  # noqa: BLE001 - best-effort partial fold
                 pass
             tokens = _legacy_usage(usage)
-            tokens.update({key: value for key, value in totals.items() if value})
+            tokens.update(totals)
             return ProbeAnswer(
                 question=question,
                 answer=answer,
@@ -198,12 +198,7 @@ def build_probe_factory(
 
 
 def _legacy_usage(usage: Usage) -> dict[str, int]:
-    data = usage.as_dict()
-    return {
-        key: int(value)
-        for key, value in data.items()
-        if key in {"web_calls", "tool_calls"}
-    }
+    return {key: int(value) for key, value in usage.as_dict().items()}
 
 
 __all__ = ["HarnessProbeRunner", "build_probe_factory"]
