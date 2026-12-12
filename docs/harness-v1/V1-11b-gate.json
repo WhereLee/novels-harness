@@ -1,10 +1,10 @@
 {
   "stage": "V1-11b",
-  "generatedAt": "2026-12-12T02:22:55Z",
+  "generatedAt": "2026-12-12T13:45:32Z",
   "provenance": {
-    "commit": "35237fcbf209557c8080e2b322fc79dd12d05bbe",
-    "codeCommit": "35237fcbf209557c8080e2b322fc79dd12d05bbe",
-    "dirty": true,
+    "commit": "2c7740042985e85248e5fa5e3748b576596d2f5f",
+    "codeCommit": "2c7740042985e85248e5fa5e3748b576596d2f5f",
+    "dirty": false,
     "dirtyCode": false,
     "codePaths": [
       "src",
@@ -13,25 +13,79 @@
       "web-next/src",
       "pyproject.toml"
     ],
-    "command": "python scripts/-"
+    "command": "python scripts/v1_11b_gate.py"
   },
   "status": "passed",
   "checks": {
     "pytest": {
-      "passed": 822,
-      "skipped": 4
+      "status": "passed",
+      "passed": 823,
+      "failed": 0,
+      "skipped": 4,
+      "errors": 0,
+      "xfailed": 0,
+      "exitCode": 0,
+      "summary": "823 passed, 4 skipped in 19.88s"
     },
-    "ruff": "passed",
+    "ruff": {
+      "status": "passed",
+      "exitCode": 0
+    },
     "evidenceAudit": {
+      "status": "passed",
       "checked": 1390,
       "missing": 0,
       "badRange": 0,
-      "snippetMiss": 0
+      "snippetMiss": 0,
+      "exitCode": 0
     },
-    "conformance": "docs/harness-v1/V1-11b-conformance.json",
-    "recovery": "docs/harness-v1/V1-11a-recovery.json",
-    "e2e": "docs/harness-v1/V1-11a-e2e.json",
-    "perf": "docs/harness-v1/V1-11a-perf.json",
-    "review": "docs/harness-v1/V1-11b-review-ledger.json (rounds 1-3, zero_blocking)"
-  }
+    "conformance": {
+      "file": "V1-11b-conformance.json",
+      "exists": true,
+      "totals": {
+        "seeds": 15,
+        "passed": 15,
+        "failed": 0
+      },
+      "status": "passed",
+      "artifactStatus": "passed",
+      "commit": "bd5d43163d8b9b5c3a6805bd2a7bc788980d3ed0",
+      "dirtyCode": false
+    },
+    "recovery": {
+      "file": "V1-11a-recovery.json",
+      "exists": true,
+      "status": "passed",
+      "artifactStatus": "passed",
+      "commit": "bd5d43163d8b9b5c3a6805bd2a7bc788980d3ed0",
+      "dirtyCode": false
+    },
+    "e2e": {
+      "file": "V1-11a-e2e.json",
+      "exists": true,
+      "status": "passed",
+      "artifactStatus": "passed",
+      "commit": "bd5d43163d8b9b5c3a6805bd2a7bc788980d3ed0",
+      "dirtyCode": false
+    },
+    "perf": {
+      "file": "V1-11a-perf.json",
+      "exists": true,
+      "status": "passed",
+      "artifactStatus": "passed",
+      "commit": "bd5d43163d8b9b5c3a6805bd2a7bc788980d3ed0",
+      "dirtyCode": false
+    },
+    "review": {
+      "file": "V1-11b-review-ledger.json",
+      "status": "passed",
+      "rounds": 7,
+      "zeroBlocking": [
+        "3:final adversarial verification",
+        "3:acceptance contract audit"
+      ],
+      "openFindings": []
+    }
+  },
+  "elapsedMs": 30202
 }
