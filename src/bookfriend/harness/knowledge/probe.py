@@ -35,6 +35,7 @@ class ProbeAgent(Protocol):
 
 _STATUS_BY_KIND = {
     "completed": "ok",
+    "max-tokens": "ok",
     "aborted": "cancelled",
     "cancelled": "cancelled",
 }
@@ -54,6 +55,8 @@ def fold_events(
         "prompt_tokens": 0,
         "completion_tokens": 0,
         "cached_tokens": 0,
+        "reasoning_tokens": 0,
+        "cache_miss_tokens": 0,
         "llm_calls": 0,
     }
     tool_calls = 0
@@ -76,6 +79,12 @@ def fold_events(
                 )
                 totals["cached_tokens"] += int(
                     record.get("cacheReadTokens", 0) or 0
+                )
+                totals["reasoning_tokens"] += int(
+                    record.get("reasoningTokens", 0) or 0
+                )
+                totals["cache_miss_tokens"] += int(
+                    record.get("cacheMissTokens", 0) or 0
                 )
             continue
         if event.type == "tool/call":

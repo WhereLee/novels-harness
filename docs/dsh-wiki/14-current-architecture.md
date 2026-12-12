@@ -13,7 +13,7 @@
 | CUR-02 | 一个 turn 的生命周期由 `AgentLoop` + durable event log 驱动；浏览器经 mux 读 projection | `src/bookfriend/harness/agent/loop.py:99-140` |
 | CUR-03 | 会话持久化是 append-only JSONL 事件日志；turn/step/assistant/tool 都是 durable 事件 | `src/bookfriend/harness/session/session.py:37-80` |
 | CUR-04 | 会话状态归 event log + projection registry；前端只读 projection store | `src/bookfriend/harness/api/controller.py:27-60`, `web-next/src/harness/store.ts:45-70` |
-| CUR-05 | knowledge 探针已迁 harness `AgentLoop`（`HarnessProbeRunner`，V1-11b；D-57 关闭） | `app/probe.py:53-65` |
+| CUR-05 | knowledge 探针已迁 harness `AgentLoop`（`HarnessProbeRunner`，V1-11b；D-57 关闭） | `app/probe.py:70-82` |
 | CUR-06 | 工具分发在 domain pack registry（V1-10a）：`BookTools.execute` 只做 registry 查询与旧错误契约适配 | `src/bookfriend/tools.py:87-104`, `src/bookfriend/domains/novel/pack.py` |
 | CUR-07 | LLM 唯一路径 = `LlmRuntime` + compat 门面；旧 `novel_harness.llm` 已删除 | `src/bookfriend/harness/llm/runtime.py:144-170`, `src/bookfriend/harness/llm/compat.py:343-352` |
 | CUR-08 | 前端消费 harness projection store/mux；旧 `BookPage`/`useTurnStream` 已删除 | `web-next/src/features/harness/HarnessBookPage.tsx:36-60`, `web-next/src/harness/useSessionRuntime.ts:12-40` |
@@ -93,7 +93,7 @@ class Session:
 
 【实现事实】`BookFriendAgent` 随 V1-11b 删除（D-57 关闭）；知识评测/prior selection 改由 `HarnessProbeRunner` 在 harness `AgentLoop` 上以 ephemeral Session 执行，无人值守工具策略 deny `ask_user`/`update_reading_profile`/`research`。
 
-**Evidence** `src/bookfriend/app/probe.py:53-65`
+**Evidence** `src/bookfriend/app/probe.py:70-82`
 
 ```python
 def run_question(self, question: str) -> ProbeAnswer:

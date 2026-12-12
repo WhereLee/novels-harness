@@ -276,3 +276,91 @@ def test_prior_selection_cli_dry_run_wires_harness(
         ["--book", "book-1", "--library-root", str(root), "--dry-run"]
     )
     assert code == 0
+
+
+def test_deny_set_is_mounted_before_filtering() -> None:
+    from bookfriend.domains.novel.pack import NOVEL_TOOL_SPECS
+
+    mounted = {spec.name for spec in NOVEL_TOOL_SPECS}
+    assert set(KNOWLEDGE_DENY) <= mounted
+    allowed = knowledge_tool_filter(mounted)
+    assert set(KNOWLEDGE_DENY).isdisjoint(allowed)
+    assert "read_chapter" in allowed
+
+
+def test_max_tokens_turn_keeps_the_partial_answer() -> None:
+    events = [
+        SimpleNamespace(
+            seq=1,
+            type="assistant/message",
+            data={"message": {"content": [{"type": "text", "text": "完整回答"}]}},
+            source_event_seqs=(),
+        ),
+        SimpleNamespace(
+            seq=2,
+            type="turn/end",
+            data={"reason": {"kind": "max-tokens"}},
+            source_event_seqs=(),
+        ),
+    ]
+
+    answer, status, _trace, _tokens = fold_events(events)
+
+    assert answer == "完整回答"
+    assert status == "ok"
+
+
+def test_refusal_answer_fails_the_probe(tmp_path: Path) -> None:
+    harness, _record, _adapter, runner = make_probe(
+        tmp_path,
+        [
+            tool_script(
+                "c1", "read_chapter", '{"chapter": 1, "start": 1, "end": 2}'
+            ),
+            text_script("无法提供这段内容。"),
+        ],
+    )
+    try:
+        answer = runner.run_question("这段写了什么？")
+    finally:
+        harness.close()
+
+    assert answer.status == "failed"
+    assert answer.usage["tool_calls"] == 1
+    assert answer.tool_trace[0]["tool"] == "read_chapter"
+
+
+def test_probe_executes_real_tools_and_records_observation(
+    tmp_path: Path,
+) -> None:
+    harness, _record, _adapter, runner = make_probe(
+        tmp_path,
+        [
+            tool_script(
+                "c1", "read_chapter", '{"chapter": 1, "start": 1, "end": 2}'
+            ),
+            text_script("一灯用一阳指。"),
+        ],
+    )
+    try:
+        answer = runner.run_question("谁用一阳指？")
+    finally:
+        harness.close()
+
+    assert answer.status == "ok"
+    assert answer.tool_trace[0]["args"] == {"chapter": 1, "start": 1, "end": 2}
+    assert "原文" in answer.tool_trace[0]["observation"]
+
+
+def test_time_budget_abort_is_terminal(tmp_path: Path) -> None:
+    harness, _record, _adapter, runner = make_probe(
+        tmp_path, [text_script("迟到答案")]
+    )
+    harness.time_budget_s = 1e-6
+    try:
+        answer = runner.run_question("谁用一阳指？")
+    finally:
+        harness.close()
+
+    assert answer.status == "cancelled"
+    assert "1e" not in answer.answer

@@ -37,7 +37,7 @@
   - 探针为无人值守一次性运行：工具策略为 allow 集，deny `ask_user`、`update_reading_profile`、`research`；`web_search` 仅在 host 可用时允许。理由：无人值守时 ask 会挂起、profile 写入是未审计副作用、research 需要子代理树；旧实现把 ask 计为失败、profile 可被探针改写，属已登记风险。
   - 每个探针使用独立 ephemeral Session（不跨探针复用对话），避免条件评分相互污染；旧实现同一 agent 连续 `run_question` 会有上下文残留。
   - 预算只保留 `turn_time_budget_s`（沿用 `BOOKFRIEND_TIME_BUDGET_S`）；不迁移 `max_steps/max_tool_calls` 旧挫断（DSH 无步数硬上限，D-05）。
-  - 探针结果映射：turn 完成→`ok`；abort→`cancelled`；error/超时→`failed`；`usage` 输出 legacy 键（`prompt_tokens/completion_tokens/cached_tokens/llm_calls/tool_calls`）。
+  - 探针结果映射：turn 完成/`max-tokens`（截断但已有答案）→`ok`；abort/取消/时间预算→`cancelled`；error→`failed`；答案命中旧 `_REFUSAL_MARKERS` 时按旧语义置 `failed`（不迁移一次 refusal 重试）；`usage` 输出 legacy 键（`prompt_tokens/completion_tokens/cached_tokens/reasoning_tokens/cache_miss_tokens/llm_calls/tool_calls`）。
   - knowledge async job 使用 `JobRegistry` unowned 作业并携带 `scope={"bookId": ...}`；端点返回 legacy 负载：`succeeded→completed`、`failed→failed`、其余 `running`，`result` 为 JSON 字符串解析后的 dict。
 - **D-57/D-65 关闭**：agent.py 删除后 `BookFriendAgent` 不再存在；knowledge job 不再有 server 内存状态机。
 
@@ -54,9 +54,9 @@
   - `ProbeAnswer` dataclass：`status/answer/tool_trace/usage/elapsed_ms`（与 evaluation/prior 读取的属性一致，替代 `QuestionResult`）。
   - `HarnessProbeRunner(harness, record, prior_text, prior_id)`：
     - `run_question(question)`：构造 ephemeral `Session`（`SessionHeader(id="probe-<uuid>", cwd=record.root, metadata={"bookId": id})`，`sink=None`）；装配 `BookTools` + novel `DomainPackRegistry.mount` → `ToolRegistry/SystemPrompt`，system section 使用与聊天一致的 `build_book_system_text(record)`（从 `BookSessionRuntime._system_text` 抽出为共享函数，聊天行为字节不变）；
-    - `AgentOptions(provider/model/temperature/max_tokens/turn_time_budget_s/route_plan, tool_filter=knowledge_tool_filter(...))`；`AgentLoop.create` → `followup(new_user_message(question))` → `when_idle()`；
-    - 折叠本轮事件：answer=`assistant/message` 文本拼接；tool_trace=`tool/call`(name/args)+`tool/result`(observation)；usage=事件 `usage.inputTokens/outputTokens/cacheReadTokens` 映射 legacy 键 + `llm_calls`（assistant 消息数）+ `tool_calls`（tool/call 数）；status 由 `turn/end.reason.kind` 映射；
-    - `dispose()`：关闭 agent/loop；runner 可复用（每次 fresh session），server/CLI 在 finally 调用。
+    - `AgentOptions(provider/model/temperature/max_tokens/turn_time_budget_s/route_plan, tool_filter=knowledge_tool_filter(...))`；`AgentLoop.create` → `followup(new_user_message(question))` → `when_idle()`；`prior_id` 仅记录在 runner 上，旧 agent 的 trace 归因字段不迁移；
+    - 折叠本轮事件：answer=最后一条 `assistant/message` 的文本（与旧 finalize 取最终回答一致，不做跨消息拼接）；tool_trace=`tool/call`(name/args)+`tool/result`(observation)；usage=事件 `usage.inputTokens/outputTokens/cacheReadTokens` 映射 legacy 键 + `llm_calls`（assistant 消息数）+ `tool_calls`（tool/call 数）；status 由 `turn/end.reason.kind` 映射；
+    - `run_question` 在 finally 内 `agent.dispose()` 并卸载 pack/system section；runner 本身不持有可 dispose 的 agent，可复用（每次 fresh session）。
 - `jobs.py`
   - `KnowledgeJobs(registry: JobRegistry)`：
     - `submit(kind, book_id, label, work) -> str`：`JobSpec(kind, label, scope={"bookId": book_id}, run=_producer)`；producer 起线程执行 `work()`，`done` future 置 `JobOutcome(status="completed", result=json.dumps(dict))`；异常置 `failed` + `detail[:300]`；`cancel` 为 no-op（旧 job 不可取消，保持契约）；
@@ -76,7 +76,7 @@
   - 三个 `?async=1` 端点保持 409 busy 语义（`_begin_knowledge_run`），job 结束时 `_end_knowledge_run`；
   - `GET /api/books/{id}/knowledge/jobs/{job_id}` 返回 legacy 负载（旧前端不改）。
 - `evaluation.py/prior_selection.py`：`BookFriendAgent` 类型与 import 换成 `ProbeAgent` Protocol；CLI `main()` 的 factory 改为 `HarnessProbeRunner`（模型/provider 走 harness LlmRuntime/RoutePlan）。
-- 删除：`src/bookfriend/agent.py`；其专属测试（`test_agent_internals/test_agent_guards/test_claims/test_evidence/test_generic/test_no_tool_request/test_python_java_fixes/test_quotes/test_reader/test_compaction` 等按 import 实测清单）；`scripts/v1_10b_shadow.py`（一次性证据脚本，不能 import 已删模块）；`test_evaluation/test_prior_selection/test_context_budget` 中的 `QuestionResult` 引用改为 `ProbeAnswer`/本地 stub。
+- 删除：`src/bookfriend/agent.py`；其专属测试（`test_agent_internals/test_agent_guards/test_claims/test_evidence/test_generic/test_no_tool_request/test_python_java_fixes/test_quotes/test_reader/test_compaction` 等按 import 实测清单）；`scripts/v1_10b_shadow.py`（一次性证据脚本，不能 import 已删模块）；**删除后实测无生产 import 的 `src/bookfriend/claims.py`/`verify.py` 及其剩余专项测试**（`test_claims_rules/test_verify`）；`test_evaluation/test_prior_selection/test_context_budget` 中的 `QuestionResult` 引用改为 `ProbeAnswer`/本地 stub。`evidence.py` 仍被 `app/citations.py`/`app/legacy.py` 消费，新增 `tests/test_evidence.py` 补回被删专项测试的覆盖面。
 - DELETE-LIST：V1-09 行（`_jobs/_submit_job/knowledge_job`）标记完成；D-57/D-65 行更新关闭；"已完成 V1 的删除状态" 增补 V1-11b。
 
 ## 7. 验收标准
@@ -110,7 +110,8 @@
 
 ## 11. 风险与回滚
 
-- 风险：探针提示词/工具集差异导致评分漂移。缓解：system text 抽出前后字节一致（快照测试）；工具 allow 集与原 `_make_agent` 的 knowledge 探针配置对齐；不迁移步数硬上限，time budget 承担上限。
+- 风险：探针提示词/工具集差异导致评分漂移。缓解：`build_book_system_text` 抽出前后聊天 prompt 字节一致；工具 allow 集与原 `_make_agent` 的 knowledge 探针配置对齐（deny 集外全部保留）；不迁移步数硬上限，time budget 承担上限。
+- 已登记差异（D-93 修订）：旧 `BookFriendAgent` 的 quote 校验/read-hint 覆盖/tool_mode 门控/refusal 重试属于聊天质量护栏（D-52 质量重写 owner 仍是聊天路径），knowledge 探针只迁移终态语义（refusal→failed、max-tokens→ok）；新探针 prompt 额外包含 novel domain section（harness 生产装配），因此评定的是 harness 生产行为，跨执行器分数不承诺逐题相同。
 - 回滚：`git revert` 本阶段提交；知识任务端点契约不变，回滚仅影响执行器与 job 存储。
 
 ## 12. Wiki 反哺项

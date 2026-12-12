@@ -30,6 +30,23 @@ if TYPE_CHECKING:
     from bookfriend.app.runtime import ProductionHarness
     from bookfriend.library import BookRecord
 
+# Legacy knowledge runs treated a filtered answer as a failed probe; the
+# harness turn status alone cannot distinguish it from a normal answer.
+_REFUSAL_MARKERS = (
+    "high risk",
+    "request was rejected",
+    "considered high risk",
+    "无法提供",
+    "不能提供",
+    "cannot assist",
+    "can't assist",
+)
+
+
+def _is_refusal(text: str) -> bool:
+    lowered = text.lower()
+    return any(marker in lowered for marker in _REFUSAL_MARKERS)
+
 
 class HarnessProbeRunner:
     """Runs unattended probes through the harness loop, one session each."""
@@ -72,6 +89,8 @@ class HarnessProbeRunner:
             agent.followup(new_user_message(question))
             agent.when_idle()
             answer, status, trace, totals = fold_events(session.events)
+            if status == "ok" and _is_refusal(answer):
+                status = "failed"
             tokens = _legacy_usage(usage)
             tokens.update({key: value for key, value in totals.items() if value})
             return ProbeAnswer(
@@ -83,13 +102,22 @@ class HarnessProbeRunner:
                 tool_trace=trace,
             )
         except Exception as error:  # noqa: BLE001 - legacy probes report failed
+            answer = ""
+            trace: list[dict[str, Any]] = []
+            totals: dict[str, int] = {}
+            try:
+                answer, _status, trace, totals = fold_events(session.events)
+            except Exception:  # noqa: BLE001 - best-effort partial fold
+                pass
+            tokens = _legacy_usage(usage)
+            tokens.update({key: value for key, value in totals.items() if value})
             return ProbeAnswer(
                 question=question,
-                answer="",
+                answer=answer,
                 status="failed",
                 elapsed_ms=int((time.perf_counter() - started) * 1000),
-                usage=_legacy_usage(usage),
-                tool_trace=[],
+                usage=tokens,
+                tool_trace=trace,
                 trace=[str(error)],
             )
         finally:
