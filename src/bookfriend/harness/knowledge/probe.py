@@ -83,9 +83,6 @@ def fold_events(
                 totals["reasoning_tokens"] += int(
                     record.get("reasoningTokens", 0) or 0
                 )
-                totals["cache_miss_tokens"] += int(
-                    record.get("cacheMissTokens", 0) or 0
-                )
             continue
         if event.type == "tool/call":
             tool_calls += 1
@@ -112,6 +109,9 @@ def fold_events(
                 entry["observation"] = observation
             continue
     trace.extend(order)
+    totals["cache_miss_tokens"] = max(
+        0, totals["prompt_tokens"] - totals["cached_tokens"]
+    )
     totals["tool_calls"] = tool_calls
     return answer, status, trace, totals
 

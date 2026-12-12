@@ -89,7 +89,9 @@ class HarnessProbeRunner:
             agent.followup(new_user_message(question))
             agent.when_idle()
             answer, status, trace, totals = fold_events(session.events)
-            if status == "ok" and _is_refusal(answer):
+            if status == "ok" and (
+                _is_refusal(answer) or not answer.strip()
+            ):
                 status = "failed"
             tokens = _legacy_usage(usage)
             tokens.update({key: value for key, value in totals.items() if value})

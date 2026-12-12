@@ -401,3 +401,24 @@ def test_knowledge_async_job_limit_maps_to_429(
             f"/api/books/{book['id']}/knowledge/eval?async=1", json={}
         )
         assert response.status_code == 429
+
+
+def test_knowledge_async_submit_failure_releases_busy_flag(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    book = upload_book(client)
+    attempts: list[None] = []
+
+    def boom(**_kwargs):
+        attempts.append(None)
+        raise RuntimeError("thread pool exhausted")
+
+    monkeypatch.setattr(server._knowledge_jobs, "submit", boom)
+    for _ in range(2):
+        response = client.post(
+            f"/api/books/{book['id']}/knowledge/eval?async=1", json={}
+        )
+        assert response.status_code == 500
+    assert len(attempts) == 2

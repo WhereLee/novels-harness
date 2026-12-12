@@ -5,6 +5,7 @@ from __future__ import annotations
 from bookfriend.evidence import (
     citations_from_spans,
     mark_quoted,
+    rank_spans_for_answer,
     spans_from_observation,
     spans_from_tool_trace,
 )
@@ -92,3 +93,37 @@ def test_citations_dedup_and_truncate() -> None:
     limited = citations_from_spans([span], text_limit=5, limit=1)
     assert len(limited[0]["text"]) == 5
     assert limited[0]["text"].endswith("…")
+
+
+def test_rank_spans_prefers_quoted_then_answer_overlap() -> None:
+    spans = spans_from_observation(
+        "search_text",
+        {},
+        {
+            "hits": [
+                {"chapter": 1, "line": 1, "text": "与此无关的一行文字"},
+                {"chapter": 2, "line": 5, "text": "一灯用一阳指击退了对手"},
+            ]
+        },
+    )
+    quoted = marks = mark_quoted([spans[0]], ["与此无关的一行文字"])
+    assert marks[0].kind == "quoted"
+
+    ranked = rank_spans_for_answer(
+        [spans[0], spans[1], quoted[0]],
+        "一灯用一阳指击退了对手。",
+    )
+    assert ranked[0].kind == "quoted"
+    assert ranked[1].chapter == 2
+
+
+def test_mark_quoted_matches_loose_spacing() -> None:
+    spans = spans_from_observation(
+        "read_chapter",
+        {"chapter": 1},
+        {"text": "张三走进房间，李四离开。", "start": 1, "end": 2},
+    )
+
+    marked = mark_quoted(spans, ["张三走进 房间"])
+
+    assert marked[0].kind == "quoted"

@@ -159,7 +159,9 @@ class ProductionHarness:
         self.llm = LlmRuntime()
         self.route_plan = self._register_routes()
         self.jobs = JobRegistry(
-            max_concurrent_per_owner=_env_int("BOOKFRIEND_JOB_LIMIT", 64)
+            max_concurrent_per_owner=max(
+                1, _env_int("BOOKFRIEND_JOB_LIMIT", 64)
+            )
         )
         self.temperature = _env_float("BOOKFRIEND_TEMPERATURE", 0.5)
         self.max_tokens = _env_int("BOOKFRIEND_MAX_OUTPUT_TOKENS", 4096) or None

@@ -55,7 +55,7 @@
   - `HarnessProbeRunner(harness, record, prior_text, prior_id)`：
     - `run_question(question)`：构造 ephemeral `Session`（`SessionHeader(id="probe-<uuid>", cwd=record.root, metadata={"bookId": id})`，`sink=None`）；装配 `BookTools` + novel `DomainPackRegistry.mount` → `ToolRegistry/SystemPrompt`，system section 使用与聊天一致的 `build_book_system_text(record)`（从 `BookSessionRuntime._system_text` 抽出为共享函数，聊天行为字节不变）；
     - `AgentOptions(provider/model/temperature/max_tokens/turn_time_budget_s/route_plan, tool_filter=knowledge_tool_filter(...))`；`AgentLoop.create` → `followup(new_user_message(question))` → `when_idle()`；`prior_id` 仅记录在 runner 上，旧 agent 的 trace 归因字段不迁移；
-    - 折叠本轮事件：answer=最后一条 `assistant/message` 的文本（与旧 finalize 取最终回答一致，不做跨消息拼接）；tool_trace=`tool/call`(name/args)+`tool/result`(observation)；usage=事件 `usage.inputTokens/outputTokens/cacheReadTokens` 映射 legacy 键 + `llm_calls`（assistant 消息数）+ `tool_calls`（tool/call 数）；status 由 `turn/end.reason.kind` 映射；
+    - 折叠本轮事件：answer=最后一条非空 `assistant/message` 的文本（与旧 finalize 取最终回答一致，不做跨消息拼接；空答案置 failed）；tool_trace=`tool/call`(name/args)+`tool/result`(observation)；usage=事件 `usage.inputTokens/outputTokens/cacheReadTokens/reasoningTokens` 映射 legacy 键，`cache_miss_tokens=prompt−cached`（与旧 `Usage.as_dict` 一致）+ `llm_calls`（assistant 消息数）+ `tool_calls`（tool/call 事件数，含被拒绝/未知工具尝试；旧值只计已执行调用，属已登记差异）；status 由 `turn/end.reason.kind` 映射（completed/max-tokens→ok、abort/cancelled→cancelled、error→failed，空答案或 refusal 文本→failed）；
     - `run_question` 在 finally 内 `agent.dispose()` 并卸载 pack/system section；runner 本身不持有可 dispose 的 agent，可复用（每次 fresh session）。
 - `jobs.py`
   - `KnowledgeJobs(registry: JobRegistry)`：
@@ -69,7 +69,7 @@
 
 ### 6.3 改动点
 
-- `app/runtime.py`：抽出 `build_book_system_text(record)` 供聊天与探针共用；`ProductionHarness` 增加 `self.jobs = JobRegistry(max_concurrent_per_owner=…)` 并在 server 启动时 `attach_controller()`（unowned knowledge jobs 需要 controller 在位）。
+- `app/runtime.py`：抽出 `build_book_system_text(record)` 供聊天与探针共用；`ProductionHarness` 增加 `self.jobs = JobRegistry(max_concurrent_per_owner=…)` 并在 server 启动时 `attach_controller()`（unowned knowledge jobs 需要 controller 在位）；`BOOKFRIEND_JOB_LIMIT` 默认 64（旧实现无显式并发上限，只保留 50 条已结算 job），`max(1, _env_int(...))` 防止 0/负值/非数字破坏启动。
 - `server.py`：
   - `_make_agent` → `_make_probe_runner`（使用 `production_harness.llm/route_plan/temperature/max_tokens/time_budget_s`）；
   - `_submit_job/_jobs/_jobs_lock/prune/MAX_JOBS/knowledge_job` 旧实现删除，改由 `production_harness.jobs` + `KnowledgeJobs`；
@@ -91,8 +91,8 @@
 
 ## 8. 测试计划
 
-- 单元：`tests/test_harness_v1_11b_probe.py`（ScriptedAdapter：纯文本答案、工具调用→trace/usage、失败→failed、abort→cancelled、deny 工具不可见）。
-- job：`tests/test_harness_v1_11b_jobs.py`（submit/poll completed、failed detail、跨 book KeyError、controller 未 attach 错误、scope 序列化）。
+- 单元：`tests/test_harness_v1_11b_probe.py`（ScriptedAdapter：纯文本答案、真实工具 trace/observation、失败/空答案/refusal→failed、时间预算 abort→cancelled、max-tokens→ok、deny 工具不可见且未过滤前已挂载、异常路径保留部分 trace/usage、cache_miss/reasoning usage、CLI dry-run 接线）。
+- job：`tests/test_harness_v1_11b_jobs.py`（submit/poll completed、失败 detail 截断、跨 book KeyError、controller 未 attach 错误、scope 仅非 None 输出、retain=50 边界、limit 429 映射）；`tests/test_server.py`（async legacy 负载、409 忙、429 映射、HTTPException detail、submit 失败释放忙标志、created_at 一致、非消费双 poll、runner 接线）。
 - 回归：`tests/test_evaluation.py`、`tests/test_prior_selection.py`（FakeAgent 换 ProbeAnswer）、`tests/test_server.py`（monkeypatch runner 的最小 server 测试仍过）。
 - conformance：C13 增加 `tests/test_harness_v1_11b_*.py` 模式；`CONFORMANCE-SEEDS.md` C13 描述更新。
 - lint/build：`ruff check src tests`、`npm run build`（web 无改动亦跑）。

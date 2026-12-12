@@ -43,7 +43,7 @@ class KnowledgeJobs:
 
     def __init__(self, registry: JobRegistry, *, retain: int = 50) -> None:
         self.registry = registry
-        self.retain = max(0, int(retain))
+        self.retain = max(1, int(retain))
         self._lock = threading.Lock()
         self._order: OrderedDict[str, None] = OrderedDict()
 
@@ -92,7 +92,7 @@ class KnowledgeJobs:
         job_id = self.registry.start(spec)
         with self._lock:
             self._order[job_id] = None
-        self._prune()
+        self._prune(skip=job_id)
         return job_id
 
     def poll(self, book_id: str, job_id: str) -> dict[str, Any]:
@@ -100,8 +100,8 @@ class KnowledgeJobs:
         scope = view.scope or {}
         if scope.get("bookId") != book_id:
             raise KeyError(job_id)
-        # Cancellation is a no-op for legacy knowledge jobs; "killed" can
-        # only appear if a controller kills one, and stays terminal-failed.
+        # Cancellation is a no-op for legacy knowledge jobs; "killed" only
+        # appears through a registry controller and stays terminal-failed.
         status = {
             "completed": "succeeded",
             "failed": "failed",
@@ -129,30 +129,37 @@ class KnowledgeJobs:
             "finished_at": _iso(view.finished_at),
         }
 
-    def _prune(self) -> None:
-        if self.retain <= 0:
-            return
+    def _prune(self, *, skip: str | None = None) -> None:
         with self._lock:
             overflow = len(self._order) - self.retain
             if overflow <= 0:
                 return
-            drop: list[str] = []
+            missing: list[str] = []
+            settled: list[tuple[int, str]] = []
             for job_id in self._order:
-                if len(drop) >= overflow:
-                    break
+                if job_id == skip:
+                    continue
                 try:
                     view = self.registry.get(job_id)
                 except JobError:
-                    drop.append(job_id)
+                    missing.append(job_id)
                     continue
                 if view.status in TERMINAL_STATUSES:
-                    drop.append(job_id)
+                    settled.append((view.started_at or 0, job_id))
+            settled.sort(key=lambda item: item[0])
+            drop = missing + [
+                job_id
+                for _, job_id in settled[: max(0, overflow - len(missing))]
+            ]
             for job_id in drop:
                 try:
                     self.registry.remove(job_id)
-                except (JobError, ValueError):
-                    pass
-                self._order.pop(job_id, None)
+                except JobError:
+                    self._order.pop(job_id, None)
+                except ValueError:
+                    continue
+                else:
+                    self._order.pop(job_id, None)
 
 
 __all__ = ["KnowledgeJobError", "KnowledgeJobs"]

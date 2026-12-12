@@ -16,7 +16,15 @@ from bookfriend.harness.knowledge import (
     fold_events,
     knowledge_tool_filter,
 )
-from bookfriend.harness.llm import LlmRuntime, Route, RoutePlan, TokenUsage
+from bookfriend.harness.llm import (
+    FinishChunk,
+    LlmRuntime,
+    Route,
+    RoutePlan,
+    Stop,
+    TokenUsage,
+    UsageChunk,
+)
 from bookfriend.library import BookRecord
 
 
@@ -363,4 +371,91 @@ def test_time_budget_abort_is_terminal(tmp_path: Path) -> None:
         harness.close()
 
     assert answer.status == "cancelled"
-    assert "1e" not in answer.answer
+    assert answer.answer in ("", "迟到答案")
+
+
+def test_fold_derives_cache_miss_and_reasoning_tokens() -> None:
+    events = [
+        SimpleNamespace(
+            seq=1,
+            type="assistant/message",
+            data={
+                "message": {"content": [{"type": "text", "text": "答案"}]},
+                "usage": {
+                    "inputTokens": 12,
+                    "outputTokens": 7,
+                    "cacheReadTokens": 5,
+                    "reasoningTokens": 2,
+                },
+            },
+            source_event_seqs=(),
+        ),
+        SimpleNamespace(
+            seq=2,
+            type="turn/end",
+            data={"reason": {"kind": "completed"}},
+            source_event_seqs=(),
+        ),
+    ]
+
+    _answer, status, _trace, tokens = fold_events(events)
+
+    assert status == "ok"
+    assert tokens["cache_miss_tokens"] == 7
+    assert tokens["reasoning_tokens"] == 2
+    assert tokens["cached_tokens"] == 5
+
+
+def test_empty_completed_answer_fails_the_probe(tmp_path: Path) -> None:
+    harness, _record, _adapter, runner = make_probe(
+        tmp_path,
+        [[UsageChunk(TokenUsage(input_tokens=1, output_tokens=1)), FinishChunk(Stop())]],
+    )
+    try:
+        answer = runner.run_question("谁用一阳指？")
+    finally:
+        harness.close()
+
+    assert answer.status == "failed"
+    assert answer.answer == ""
+
+
+def test_exception_path_keeps_partial_trace_and_usage(tmp_path: Path) -> None:
+    harness, _record, _adapter, runner = make_probe(
+        tmp_path,
+        [
+            tool_script(
+                "c1", "read_chapter", '{"chapter": 1, "start": 1, "end": 2}'
+            ),
+            text_script("最终回答"),
+        ],
+    )
+    real_build = runner._build
+
+    def build_and_wrap(session: Any, usage: Any) -> tuple[Any, Any]:
+        agent, cleanup = real_build(session, usage)
+
+        class Raising:
+            def followup(self, message: Any) -> None:
+                agent.followup(message)
+
+            def when_idle(self) -> None:
+                agent.when_idle()
+                raise RuntimeError("after idle")
+
+            def dispose(self) -> None:
+                agent.dispose()
+
+        return Raising(), cleanup
+
+    runner._build = build_and_wrap
+    try:
+        answer = runner.run_question("谁用一阳指？")
+    finally:
+        harness.close()
+
+    assert answer.status == "failed"
+    assert answer.answer == "最终回答"
+    assert answer.tool_trace[0]["tool"] == "read_chapter"
+    assert "after idle" in answer.trace[0]
+    assert answer.usage["tool_calls"] == 1
