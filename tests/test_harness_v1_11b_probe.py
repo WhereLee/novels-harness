@@ -219,7 +219,7 @@ def test_fold_defaults_to_failed_without_terminal_reason() -> None:
     assert status == "failed"
     assert answer == "半句"
     assert trace == []
-    assert tokens["llm_calls"] == 0
+    assert tokens["llm_calls"] == 1
 
 
 def test_probe_runs_on_nonfiction_smoke_book(tmp_path: Path) -> None:
@@ -577,3 +577,42 @@ def test_cache_miss_never_goes_negative() -> None:
 
     assert tokens["cache_miss_tokens"] == 0
     assert tokens["cached_tokens"] == 12
+
+
+def test_legacy_usage_sums_outer_and_loop_usage() -> None:
+    from bookfriend.app.probe import _legacy_usage
+    from bookfriend.usage import Usage
+
+    usage = Usage(
+        prompt_tokens=10,
+        completion_tokens=5,
+        llm_calls=1,
+        tool_calls=2,
+        web_calls=1,
+    )
+    totals = {
+        "prompt_tokens": 100,
+        "completion_tokens": 20,
+        "reasoning_tokens": 3,
+        "cached_tokens": 7,
+        "cache_miss_tokens": 93,
+        "llm_calls": 1,
+        "tool_calls": 4,
+    }
+
+    merged = _legacy_usage(usage, totals)
+
+    assert merged == {
+        "prompt_tokens": 110,
+        "completion_tokens": 25,
+        "reasoning_tokens": 3,
+        "cached_tokens": 7,
+        "cache_miss_tokens": 103,
+        "llm_calls": 2,
+        "tool_calls": 6,
+        "web_calls": 1,
+    }
+    assert set(merged) == set(Usage().as_dict())
+
+    clamped = _legacy_usage(Usage(), {**totals, "cached_tokens": 120})
+    assert clamped["cache_miss_tokens"] == 0

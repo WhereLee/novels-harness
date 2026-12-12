@@ -93,14 +93,12 @@ class HarnessProbeRunner:
                 _is_refusal(answer) or not answer.strip()
             ):
                 status = "failed"
-            tokens = _legacy_usage(usage)
-            tokens.update(totals)
             return ProbeAnswer(
                 question=question,
                 answer=answer,
                 status=status,
                 elapsed_ms=int((time.perf_counter() - started) * 1000),
-                usage=tokens,
+                usage=_legacy_usage(usage, totals),
                 tool_trace=trace,
             )
         except Exception as error:  # noqa: BLE001 - legacy probes report failed
@@ -111,14 +109,12 @@ class HarnessProbeRunner:
                 answer, _status, trace, totals = fold_events(session.events)
             except Exception:  # noqa: BLE001 - best-effort partial fold
                 pass
-            tokens = _legacy_usage(usage)
-            tokens.update(totals)
             return ProbeAnswer(
                 question=question,
                 answer=answer,
                 status="failed",
                 elapsed_ms=int((time.perf_counter() - started) * 1000),
-                usage=tokens,
+                usage=_legacy_usage(usage, totals),
                 tool_trace=trace,
                 trace=[str(error)],
             )
@@ -197,8 +193,21 @@ def build_probe_factory(
     return factory
 
 
-def _legacy_usage(usage: Usage) -> dict[str, int]:
-    return {key: int(value) for key, value in usage.as_dict().items()}
+def _legacy_usage(usage: Usage, totals: dict[str, int]) -> dict[str, int]:
+    """Legacy ``Usage.as_dict`` plus folded loop totals, field by field.
+
+    ``Usage`` accumulates calls made outside the loop (web search and other
+    aux LLM calls); event totals cover in-loop turns. Overlaying one on the
+    other would drop the former, so they must be summed.
+    """
+
+    merged = {key: int(value) for key, value in usage.as_dict().items()}
+    for key, value in totals.items():
+        merged[key] = merged.get(key, 0) + int(value)
+    merged["cache_miss_tokens"] = max(
+        0, merged["prompt_tokens"] - merged["cached_tokens"]
+    )
+    return merged
 
 
 __all__ = ["HarnessProbeRunner", "build_probe_factory"]

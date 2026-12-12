@@ -70,9 +70,11 @@ def fold_events(
             text = message_text(event.data.get("message") or {})
             if text:
                 answer = text
+            # Legacy Usage.add counted every model response, with or
+            # without a provider usage record.
+            totals["llm_calls"] += 1
             record = event.data.get("usage")
             if isinstance(record, dict):
-                totals["llm_calls"] += 1
                 totals["prompt_tokens"] += int(record.get("inputTokens", 0) or 0)
                 totals["completion_tokens"] += int(
                     record.get("outputTokens", 0) or 0

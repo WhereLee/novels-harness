@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
+from typing import Any, Callable
 
 from bookfriend.evaluation import EvalRunner
 from bookfriend.harness.jobs import JobRegistry
@@ -40,10 +41,8 @@ class FakeAgent:
         )
 
 
-def prepare(tmp_path: Path) -> BookRecord:
-    record = BookRecord(id="book-1", title="测试书").bind(
-        tmp_path / "book-1"
-    )
+def prepare(root: Path) -> BookRecord:
+    record = BookRecord(id="book-1", title="测试书").bind(root / "book-1")
     record.root.mkdir(parents=True)
     knowledge = KnowledgeStore(record.knowledge_root)
     knowledge.priors.create(
@@ -65,7 +64,7 @@ def prepare(tmp_path: Path) -> BookRecord:
     return record
 
 
-def by_id(payload: dict) -> dict:
+def run_as_job(work: Callable[[], dict]) -> dict:
     registry = JobRegistry(max_concurrent_per_owner=2)
     detach = registry.attach_controller()
     jobs = KnowledgeJobs(registry)
@@ -74,7 +73,7 @@ def by_id(payload: dict) -> dict:
             kind="eval",
             book_id="book-1",
             label="评测",
-            work=lambda: payload,
+            work=work,
         )
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
@@ -88,16 +87,22 @@ def by_id(payload: dict) -> dict:
         registry.dispose_all()
 
 
+def stable(payload: dict[str, Any]) -> dict[str, Any]:
+    data = dict(payload)
+    data.pop("created_at", None)
+    return data
+
+
 def test_sync_and_async_eval_reports_share_structure(tmp_path: Path) -> None:
-    record = prepare(tmp_path)
-    runner = EvalRunner(record, lambda prior, prior_id: FakeAgent())
+    def evaluate(root: Path) -> dict:
+        record = prepare(root)
+        return EvalRunner(record, lambda prior, prior_id: FakeAgent()).run().to_dict()
 
-    report = runner.run()
-    sync_payload = report.to_dict()
-
-    async_job = by_id(sync_payload)
+    sync_payload = evaluate(tmp_path / "sync")
+    async_job = run_as_job(lambda: evaluate(tmp_path / "async"))
 
     assert async_job["status"] == "succeeded"
-    assert async_job["result"] == sync_payload
-    assert set(async_job["result"]) == set(sync_payload)
-    assert report.status in {"passed", "insufficient"}
+    async_payload = async_job["result"]
+    assert set(async_payload) == set(sync_payload)
+    assert stable(async_payload) == stable(sync_payload)
+    assert async_payload["status"] in {"passed", "insufficient"}
