@@ -1,0 +1,126 @@
+[
+  {
+    "round": 1,
+    "lane": "job/server parity",
+    "reviewer": "independent-subagent",
+    "date": "2026-12-12",
+    "implementation_commit": "232842a",
+    "verdict": "fixed_in_later_round",
+    "findings": [
+      {
+        "id": "R1A-1",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/knowledge/jobs.py submit",
+        "evidence": "Unowned knowledge jobs were retained forever; old server pruned settled jobs at MAX_JOBS=50. Counterexample: N evals permanently grow registry._store.",
+        "fix_commit": "dc282d6",
+        "fix": "KnowledgeJobs(retain=50) prunes oldest settled jobs on submit; running jobs are never evicted; retention test added."
+      },
+      {
+        "id": "R1A-2",
+        "severity": "minor",
+        "file_line": "src/bookfriend/server.py _submit_knowledge_job",
+        "evidence": "Only JobError released the per-book busy flag; Thread.start/commit failures could leave a permanent 409.",
+        "fix_commit": "dc282d6",
+        "fix": "Generic except releases the flag and maps to 500; 429 test asserts the flag is released."
+      },
+      {
+        "id": "R1A-3",
+        "severity": "minor",
+        "file_line": "src/bookfriend/app/runtime.py jobs init",
+        "evidence": "Global unowned limit default 16 could 429 a 17th book; malformed env crashed at import.",
+        "fix_commit": "dc282d6",
+        "fix": "Default 64 via _env_int; design §6.3 records the parity rationale."
+      },
+      {
+        "id": "R1A-4",
+        "severity": "minor",
+        "file_line": "src/bookfriend/harness/knowledge/jobs.py producer",
+        "evidence": "Unexpected producer failures lost the traceback (old code logged).",
+        "fix_commit": "dc282d6",
+        "fix": "log.exception before the 300-char detail."
+      },
+      {
+        "id": "R1A-5",
+        "severity": "minor",
+        "file_line": "src/bookfriend/server.py _profile_updater/_env_*",
+        "evidence": "Dead after _make_agent removal; ruff cannot see unused functions.",
+        "fix_commit": "dc282d6",
+        "fix": "Removed dead helpers and now-unused reader imports."
+      },
+      {
+        "id": "R1A-6",
+        "severity": "minor",
+        "file_line": "tests/test_harness_v1_11b_jobs.py, tests/test_server.py",
+        "evidence": "No exact 8-key payload check, no JobView.to_dict scope serialization, async test never hit 409/429/HTTPException detail/created_at equality.",
+        "fix_commit": "dc282d6",
+        "fix": "Added key-set, scope present/absent, 409, 429, failure-detail, created_at, double-poll tests."
+      },
+      {
+        "id": "R1A-7",
+        "severity": "nit",
+        "file_line": "src/bookfriend/server.py submit response",
+        "evidence": "Submit created_at used server clock while poll echoed registry started_at.",
+        "fix_commit": "dc282d6",
+        "fix": "Submit response echoes the registry created_at (test asserts equality)."
+      }
+    ]
+  },
+  {
+    "round": 1,
+    "lane": "probe/lifecycle",
+    "reviewer": "independent-subagent",
+    "date": "2026-12-12",
+    "implementation_commit": "232842a",
+    "verdict": "fixed_in_later_round",
+    "findings": [
+      {
+        "id": "R1B-1",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/harness/knowledge/probe.py status map",
+        "evidence": "turn/end kind max-tokens defaulted to failed although the partial answer exists; old run_question returned ok after length handling.",
+        "fix_commit": "7ccdd5b",
+        "fix": "max-tokens→ok; test pins partial answer + ok."
+      },
+      {
+        "id": "R1B-2",
+        "severity": "blocking",
+        "file_line": "src/bookfriend/app/probe.py refusal handling",
+        "evidence": "Old agent returned refused (failed probe) on refusal markers; new fold reported ok, so a min_citations-only probe could pass after reading and apologising.",
+        "fix_commit": "7ccdd5b",
+        "fix": "Port _REFUSAL_MARKERS terminal mapping to failed (no retry); test uses a real read_chapter call then refusal."
+      },
+      {
+        "id": "R1B-3",
+        "severity": "minor",
+        "file_line": "src/bookfriend/harness/knowledge/probe.py usage fold",
+        "evidence": "reasoning_tokens/cache_miss_tokens dropped; exception path reported tool_calls=0 and lost trace.",
+        "fix_commit": "7ccdd5b",
+        "fix": "Totals include reasoning/cache-miss; exception path folds partial events for trace/usage."
+      },
+      {
+        "id": "R1B-4",
+        "severity": "minor",
+        "file_line": "docs/harness-v1/V1-11b-knowledge-policy.md §6.1",
+        "evidence": "Doc promised runner.dispose()/answer concatenation; prior_id unused; guardrail drift (quote checks/read hints/tool-mode gating) unregistered.",
+        "fix_commit": "7ccdd5b",
+        "fix": "Doc corrected; D-93 deviation records terminal-only parity and harness-production prompt."
+      },
+      {
+        "id": "R1B-5",
+        "severity": "minor",
+        "file_line": "src/bookfriend/claims.py, src/bookfriend/verify.py",
+        "evidence": "After agent.py deletion only their own tests imported them.",
+        "fix_commit": "7ccdd5b",
+        "fix": "Deleted modules and remaining tests; evidence.py got tests/test_evidence.py replacement coverage."
+      },
+      {
+        "id": "R1B-6",
+        "severity": "minor",
+        "file_line": "tests/test_harness_v1_11b_probe.py",
+        "evidence": "Deny filter test could pass vacuously; no real-tool trace/timeout/max-tokens/refusal tests.",
+        "fix_commit": "7ccdd5b",
+        "fix": "Added mounted-before-filter, real observation, timeout budget, max-tokens, refusal tests."
+      }
+    ]
+  }
+]
