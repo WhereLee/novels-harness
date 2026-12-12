@@ -288,32 +288,28 @@ class ProductionHarness:
             # closing lease (SessionAlreadyOwnedError).
             for runtime in runtimes:
                 runtime.close()
-                self.service.unregister(runtime.session.id)
             for session_id, handle in handles:
                 handle.close()
-                self.service.unregister(session_id)
             # Replacement only swaps the corpus; the sessions themselves live
-            # on in their journals. Rebuild their read models inside the
-            # harness lock: a submit or delete slipping between the check and
-            # the read registration would otherwise leave a stale read model
-            # (or abort the loop on a just-deleted journal).
+            # on in their journals. Swap each read model in place instead of
+            # unregistering it: an accepted mux stream would otherwise see
+            # NOT_FOUND and get a terminal end(session-ended) (D-92). The
+            # whole loop holds the harness lock so a submit or delete cannot
+            # interleave between the check and the read registration.
             with self._lock:
                 self._replacing.discard(book_id)
                 for stat in self.persistence.list():
                     if str(stat.header.metadata.get("bookId") or "") != book_id:
                         continue
                     if self._is_deleted(stat.id) or stat.id in self._deleting:
+                        self.service.unregister(stat.id)
                         continue
                     self._session_books.setdefault(stat.id, book_id)
-                    if (
-                        stat.id in self._read_handles
-                        or stat.id in self._runtimes
-                    ):
-                        continue
                     try:
                         self._register_read(stat.id)
                     except SessionNotFoundError:
                         # Unlinked under a racing delete after the check.
+                        self.service.unregister(stat.id)
                         continue
         finally:
             with self._lock:
