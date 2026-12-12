@@ -136,7 +136,7 @@
         "severity": "blocking",
         "file_line": "tests/test_server.py async submit failure",
         "evidence": "The generic non-JobError branch (round-1 fix) was untested; the 429 test only reproved the JobError path.",
-        "fix_commit": "round-3",
+        "fix_commit": "aa2d690",
         "fix": "Added test_knowledge_async_submit_failure_releases_busy_flag: two consecutive 500s prove the busy flag is released (pre-fix second call 409)."
       },
       {
@@ -144,7 +144,7 @@
         "severity": "minor",
         "file_line": "src/bookfriend/app/runtime.py jobs init",
         "evidence": "_env_int lost the old max(1, ...) clamp; BOOKFRIEND_JOB_LIMIT=0/-1 raised ValueError at ProductionHarness init.",
-        "fix_commit": "round-3",
+        "fix_commit": "aa2d690",
         "fix": "Restored max(1, _env_int('BOOKFRIEND_JOB_LIMIT', 64))."
       },
       {
@@ -152,7 +152,7 @@
         "severity": "minor",
         "file_line": "src/bookfriend/harness/knowledge/jobs.py prune",
         "evidence": "Prune sorted (started_at, job_id) tuples: same-ms ties broke by id and could evict the wrong job; the just-submitted job could self-evict before started_at was assigned (flaky retention test).",
-        "fix_commit": "round-3",
+        "fix_commit": "aa2d690",
         "fix": "Sort by started_at only (stable insertion order for ties) and skip the current submit; 12x stress run is stable."
       },
       {
@@ -160,7 +160,7 @@
         "severity": "nit",
         "file_line": "src/bookfriend/harness/knowledge/jobs.py retain",
         "evidence": "retain<=0 silently disabled pruning.",
-        "fix_commit": "round-3",
+        "fix_commit": "aa2d690",
         "fix": "Clamp retain to at least 1."
       },
       {
@@ -168,7 +168,7 @@
         "severity": "minor",
         "file_line": "docs/harness-v1/V1-11b-knowledge-policy.md §6.3/§8",
         "evidence": "Limit 64 and new contract tests were not documented.",
-        "fix_commit": "round-3",
+        "fix_commit": "aa2d690",
         "fix": "Documented limit/clamp, retention, and the expanded test matrix."
       }
     ]
@@ -186,7 +186,7 @@
         "severity": "blocking",
         "file_line": "src/bookfriend/harness/knowledge/probe.py usage",
         "evidence": "cache_miss_tokens was dead: TokenUsage.to_record never emits cacheMissTokens, so the key vanished under zero filtering; legacy derived prompt-cached.",
-        "fix_commit": "round-3",
+        "fix_commit": "aa2d690",
         "fix": "Derive cache_miss_tokens=max(0, prompt-cached); test pins 12/5→7 plus reasoning."
       },
       {
@@ -194,7 +194,7 @@
         "severity": "minor",
         "file_line": "src/bookfriend/app/probe.py exception path",
         "evidence": "Partial fold in the exception branch was untested; error_script exercises the normal failed path.",
-        "fix_commit": "round-3",
+        "fix_commit": "aa2d690",
         "fix": "Test raises after a real turn+tool run and asserts partial answer/trace/usage survive with status failed."
       },
       {
@@ -202,7 +202,7 @@
         "severity": "minor",
         "file_line": "tests/test_harness_v1_11b_probe.py timeout",
         "evidence": "Assertion '1e' not in answer was vacuous.",
-        "fix_commit": "round-3",
+        "fix_commit": "aa2d690",
         "fix": "Assert terminal cancelled and empty-or-scripted answer."
       },
       {
@@ -210,7 +210,7 @@
         "severity": "minor",
         "file_line": "docs V1-11b §6.1",
         "evidence": "tool_calls counts denied/unknown tool/call events vs legacy executed-only; unregistered deviation.",
-        "fix_commit": "round-3",
+        "fix_commit": "aa2d690",
         "fix": "Registered as a documented deviation in §6.1 and D-93."
       },
       {
@@ -218,7 +218,7 @@
         "severity": "minor",
         "file_line": "src/bookfriend/app/probe.py status",
         "evidence": "Empty completed answer reported ok; legacy returned failed.",
-        "fix_commit": "round-3",
+        "fix_commit": "aa2d690",
         "fix": "Empty answer maps to failed; test added."
       },
       {
@@ -226,7 +226,7 @@
         "severity": "minor",
         "file_line": "docs DECISIONS/D-93, §6.1",
         "evidence": "Status map/usage keys/answer wording stale after round-1 fixes.",
-        "fix_commit": "round-3",
+        "fix_commit": "aa2d690",
         "fix": "Updated D-93 and §6.1 (max-tokens/refusal/empty/cache-miss; last non-empty assistant text)."
       },
       {
@@ -234,7 +234,7 @@
         "severity": "minor",
         "file_line": "tests/test_evidence.py",
         "evidence": "rank_spans_for_answer and loose quote matching were untested.",
-        "fix_commit": "round-3",
+        "fix_commit": "aa2d690",
         "fix": "Added rank-priority test and loose-spacing quote test."
       }
     ]
