@@ -4,8 +4,8 @@
   "dsh_path": "C:\\Users\\lrs\\Desktop\\btxt\\dsh-src",
   "dsh_commit": "da0d9842537f4ce472691d53ad9467eaa5a0b0a8",
   "current_v1": "V1-11b",
-  "step": "S11",
-  "status": "in_progress",
+  "step": "S12",
+  "status": "complete",
   "scope_rulings": [
     {
       "v1": "V1-08",
@@ -49,7 +49,7 @@
     }
   ],
   "workflow": "S0 范围裁决 -> S1 取证 -> S2 设计 -> S3 确认 -> S4 实现 -> S5 回归 -> S6 自审 -> S7 独立审查 -> S8 修复复审 -> S9 接线 -> S10 文档同步 -> S11 提交 -> S12 下一阶段；Gate G0-G6 见 docs/开发404.md §5",
-  "last_commit": "35237fc",
+  "last_commit": "bd5d431",
   "updated_at": "2026-12-12",
   "user_authorization": {
     "date": "2026-12-11",
@@ -147,8 +147,8 @@
     },
     "V1-11b": {
       "module": "complete",
-      "wired": "server knowledge endpoints + eval/prior CLI on harness probes; evidence at 35237fc",
-      "note": "完成（Round 3 zero_blocking，两 lane 终审）：knowledge 探针迁 HarnessProbeRunner，知识 job 迁 JobRegistry unowned+scope（legacy 8 键负载/50 条保留/并发 64），agent.py 与 shadow 脚本删除、claims/verify 无生产 import 删除；822 passed/4 skipped、C01–C13 15/15（C13 34、C08 72）、17/17 E2E、recovery 22/22、性能 3 采样达标、evidence 1390/0；证据在 35237fc 干净树重生成。"
+      "wired": "server knowledge endpoints + eval/prior CLI on harness probes; evidence regenerated at bd5d431 (dirtyCode=false); S12 gate closed",
+      "note": "完成（S12 停下）：knowledge 探针迁 HarnessProbeRunner，知识 job 迁 JobRegistry unowned+scope（legacy 8 键负载/50 条保留/并发 64），agent.py 与 shadow 脚本删除、claims/verify 无生产 import 删除；822→823 passed/4 skipped（Round 4 增 usage 合并测试），C01–C13 15/15（C13 35、C08 72）、17/17 E2E、recovery 22/22、性能 3 采样达标、evidence 0 问题；Round 3 zero_blocking，Round 4 用户复审修复 usage 合并（Usage 循环外累计与折叠总量逐字段相加）与完成状态闭合；证据在 bd5d431 干净树重生成，gate 由 scripts/v1_11b_gate.py 干净树生成（见 artifacts.gate_v1_11b）。"
     }
   },
   "todos": [

@@ -1,6 +1,6 @@
 # V1-11b：knowledge 路径迁移到 harness policy 与 DELETE-LIST 清零
 
-> 状态：S2 设计完成（2026-12-12）。阶段范围见 `STATE.json` 的 `stages.V1-11b`（S0 裁决，2026-12-12）。DSH pin：`da0d9842537f4ce472691d53ad9467eaa5a0b0a8`（0.2.3-alpha.4）。
+> 状态：已完成（2026-12-12，S12 停下）。Round 3 zero_blocking；Round 4 用户复审后修复 usage 合并（[U4-1]，`bd5d431`）。证据在 `bd5d431` 干净树重生成；gate 由 `scripts/v1_11b_gate.py` 在 S12 收尾树干净生成（见 `V1-11b-gate.json`）。阶段范围见 STATE.json 的 `stages.V1-11b`（S0 裁决，2026-12-12）。DSH pin：`da0d9842537f4ce472691d53ad9467eaa5a0b0a8`（0.2.3-alpha.4）。
 
 ## 1. 目标
 
@@ -37,7 +37,7 @@
   - 探针为无人值守一次性运行：工具策略为 allow 集，deny `ask_user`、`update_reading_profile`、`research`；`web_search` 仅在 host 可用时允许。理由：无人值守时 ask 会挂起、profile 写入是未审计副作用、research 需要子代理树；旧实现把 ask 计为失败、profile 可被探针改写，属已登记风险。
   - 每个探针使用独立 ephemeral Session（不跨探针复用对话），避免条件评分相互污染；旧实现同一 agent 连续 `run_question` 会有上下文残留。
   - 预算只保留 `turn_time_budget_s`（沿用 `BOOKFRIEND_TIME_BUDGET_S`）；不迁移 `max_steps/max_tool_calls` 旧挫断（DSH 无步数硬上限，D-05）。
-  - 探针结果映射：turn 完成/`max-tokens`（截断但已有答案）→`ok`；abort/取消/时间预算→`cancelled`；error→`failed`；答案命中旧 `_REFUSAL_MARKERS` 时按旧语义置 `failed`（不迁移一次 refusal 重试）；`usage` 输出完整 legacy 8 键（`prompt_tokens/completion_tokens/reasoning_tokens/cached_tokens/cache_miss_tokens/llm_calls/tool_calls/web_calls`，含 0 值）。
+  - 探针结果映射：turn 完成/`max-tokens`（截断但已有答案）→`ok`；abort/取消/时间预算→`cancelled`；error→`failed`；答案命中旧 `_REFUSAL_MARKERS` 时按旧语义置 `failed`（不迁移一次 refusal 重试）；`usage` 输出完整 legacy 8 键（`prompt_tokens/completion_tokens/reasoning_tokens/cached_tokens/cache_miss_tokens/llm_calls/tool_calls/web_calls`，含 0 值）；`Usage` 累计的循环外调用（web 等）与事件折叠量逐字段相加后再算 `cache_miss`（R4 修复，见 §6.1）。
   - knowledge async job 使用 `JobRegistry` unowned 作业并携带 `scope={"bookId": ...}`；端点返回 legacy 负载：`completed→succeeded`、`failed→failed`、其余 `running`，`result` 为 JSON 字符串解析后的 dict。
 - **D-57/D-65 关闭**：agent.py 删除后 `BookFriendAgent` 不再存在；knowledge job 不再有 server 内存状态机。
 
@@ -55,7 +55,7 @@
   - `HarnessProbeRunner(harness, record, prior_text, prior_id)`：
     - `run_question(question)`：构造 ephemeral `Session`（`SessionHeader(id="probe-<uuid>", cwd=record.root, metadata={"bookId": id})`，`sink=None`）；装配 `BookTools` + novel `DomainPackRegistry.mount` → `ToolRegistry/SystemPrompt`，system section 使用与聊天一致的 `build_book_system_text(record)`（从 `BookSessionRuntime._system_text` 抽出为共享函数，聊天行为字节不变）；
     - `AgentOptions(provider/model/temperature/max_tokens/turn_time_budget_s/route_plan, tool_filter=knowledge_tool_filter(...))`；`AgentLoop.create` → `followup(new_user_message(question))` → `when_idle()`；`prior_id` 仅记录在 runner 上，旧 agent 的 trace 归因字段不迁移；
-    - 折叠本轮事件：answer=最后一条非空 `assistant/message` 的文本（与旧 finalize 取最终回答一致，不做跨消息拼接；空答案置 failed）；tool_trace=`tool/call`(name/args)+`tool/result`(observation)；usage=事件 `usage.inputTokens/outputTokens/cacheReadTokens/reasoningTokens` 映射 legacy 键，`cache_miss_tokens=prompt−cached`（与旧 `Usage.as_dict` 一致）+ `llm_calls`（assistant 消息数）+ `tool_calls`（tool/call 事件数，含被拒绝/未知工具尝试；旧值只计已执行调用，属已登记差异）；status 由 `turn/end.reason.kind` 映射（completed/max-tokens→ok、abort/cancelled→cancelled、error→failed，空答案或 refusal 文本→failed）；
+    - 折叠本轮事件：answer=最后一条非空 `assistant/message` 的文本（与旧 finalize 取最终回答一致，不做跨消息拼接；空答案置 failed）；tool_trace=`tool/call`(name/args)+`tool/result`(observation)；fold 只产出循环内总量——`usage.inputTokens/outputTokens/cacheReadTokens/reasoningTokens` 映射 legacy 键、`llm_calls`=assistant/message 事件数（无论 provider 是否返回 usage，对齐旧 `Usage.add`）、`tool_calls`=tool/call 事件数（含被拒绝/未知工具尝试；旧值只计已执行调用，属已登记差异）；最终 usage = `Usage.as_dict()`（循环外 web/辅助 LLM 累计，含 `web_calls`）与 fold 总量**逐字段相加**，`cache_miss_tokens` 按合并后的 prompt−cached 重算（R4 修复：此前 update 覆盖会丢失 web 用量）；status 由 `turn/end.reason.kind` 映射（completed/max-tokens→ok、abort/cancelled→cancelled、error→failed，空答案或 refusal 文本→failed）；
     - `run_question` 在 finally 内 `agent.dispose()` 并卸载 pack/system section；runner 本身不持有可 dispose 的 agent，可复用（每次 fresh session）。
 - `jobs.py`
   - `KnowledgeJobs(registry: JobRegistry)`：
@@ -138,3 +138,13 @@
 - **Round 3**（实现 687ba58）：两 lane 均 **zero_blocking**；minor/nit 10 项（usage 8 键零值补齐、编号行引用定位测试、running job 保留反例、末条非空答案折叠/负 cache-miss 钳制、vitest 证据刷新、sync/async 结构一致性测试、wiki/文档口径）。修复 de6cbd1/35237fc/403a887，S10 关闭文档门。
 
 **终审结论：zero_blocking。** 证据在 `35237fc` 干净树重生成：822 passed/4 skipped、ruff 干净、C01–C13 15/15（C13 34 tests、C08 vitest 72）、17/17 E2E、recovery 22/22、性能 3 采样达标、`audit_evidence` 1390 检查 0 问题。
+
+### S12 后 Round 4（用户复审，2026-12-12）
+
+用户对完成声明做复审，报 blocking 2 项、minor 3 项，账本见 Round 4：
+
+- **U4-1 blocking usage 合并丢量**：`tokens.update(totals)` 覆盖 `Usage.as_dict()`，web/辅助 LLM 的 token 与 `llm_calls` 被丢弃。修复 `bd5d431`：逐字段相加、`cache_miss` 按合并值重算、`web_calls` 保留，新测试钉住 10/5 + 100/20 → 110/25。
+- **U4-2 blocking 完成状态未闭合**：STATE 停在 S11/in_progress 且 last_commit 落后、阶段文档头部仍是 S2、gate command 不可复现且 dirty=true。修复：STATE 推进 S12/complete（last_commit=`bd5d431`）、文档头部改为完成态、gate 改由 `scripts/v1_11b_gate.py` 在干净树重生成（dirty=false/dirtyCode=false）。
+- U4-3/4/5 minor：`llm_calls` 按 assistant 消息计（无 usage 也计，对齐旧 `Usage.add`）、一致性测试改为双路径真实执行 `EvalRunner`、gate provenance 可复现并区分 dirty/dirtyCode。
+
+修复后终态证据（`bd5d431` 干净树）：823 passed/4 skipped、ruff 干净、C01–C13 15/15（C13 35、C08 72）、17/17 E2E、recovery 22/22、性能 3 采样达标（含 live first token）、`audit_evidence` 0 问题。
