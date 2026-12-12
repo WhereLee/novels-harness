@@ -119,4 +119,14 @@
 
 ## 13. 审查记录
 
-（待 S7 独立审查后填写；账本见 `V1-11b-review-ledger.json`。）
+### S6 自审（2026-12-12，commit 232842a）
+
+- 序列化形状：`JobView.to_dict()` 仅在非 None 时输出 scope，旧 job 负载完全未变；payload 键集合与旧实现逐一对照（job_id/book_id/kind/status/result/error/created_at/finished_at），HTTPException→`KnowledgeJobError` 保留 `detail[:300]`，非预期异常保留 `type: message[:300]`。
+- 生命周期：probe 每问一个 ephemeral Session（sink 不落盘），`finally` dispose agent 并卸载 pack/system section；CLI 在 `finally` 关闭 `ProductionHarness`；job producer 线程自我结算，registry controller 未 attach 时提交显式报错。
+- 边界：工具 allow 集减去 deny；模型仍请求 denied 工具时 core pipeline 以 `unknown tool` 回喂、不执行、不挂起（反例测试）；跨 book poll 抛 KeyError、未知 job 由 registry 抛 JobError，端点统一 404。
+- 错误路径：turn/end reason completed/aborted/cancelled/error 分别映射 ok/cancelled/failed；无 turn/end 默认 failed；runner 内部异常转 failed 并保留 trace。
+- 分层：core 纯净守卫（`test_core_harness_does_not_import_domain_types`）要求 runner 组合层落在 `app/probe.py`；已在 §6.1 记录修订。
+
+### S7/S8 独立审查
+
+（账本见 `V1-11b-review-ledger.json`。）
