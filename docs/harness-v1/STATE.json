@@ -146,9 +146,9 @@
       "note": "完成（Round 6 zero_blocking）：C01–C13 全绿（C07 51、C13 6）、17/17 E2E、recovery 22/22、性能 3 采样达标；D-89/D-90/D-91/D-92 与替换流存活修复；证据在 bc3552c 干净树生成；S11 commit 见本次提交。"
     },
     "V1-11b": {
-      "module": "not_started",
-      "wired": "none",
-      "note": "knowledge 路径 policy 拆分、旧 agent.py 删除、D-57/D-65 关闭与 DELETE-LIST 清空。"
+      "module": "in_progress",
+      "wired": "none yet",
+      "note": "S0 范围裁决（2026-12-12）：沿用 404 §2.12 拆分，不再细分。范围 = knowledge 任务（librarian/consolidate/select-prior/eval）迁到 harness domain policy + jobs registry，删除 src/bookfriend/agent.py、server 内存 `_jobs/_submit_job/knowledge_job` 轮询（D-57/D-65 关闭），DELETE-LIST 清零；保留 HTTP 端点与前端 job 负载契约。"
     }
   },
   "todos": [
