@@ -1,0 +1,120 @@
+# V1-11b：knowledge 路径迁移到 harness policy 与 DELETE-LIST 清零
+
+> 状态：S2 设计完成（2026-12-12）。阶段范围见 `STATE.json` 的 `stages.V1-11b`（S0 裁决，2026-12-12）。DSH pin：`da0d9842537f4ce472691d53ad9467eaa5a0b0a8`（0.2.3-alpha.4）。
+
+## 1. 目标
+
+1. knowledge 三个后台任务（consolidate / select-prior / eval）的探针执行从 `BookFriendAgent` 迁到 harness `AgentLoop` + domain pack 工具策略（knowledge policy），使 harness 成为唯一生产 agent 事实源。
+2. `?async=1` 的知识 job 从 server 内存 `_jobs/_submit_job/knowledge_job` 迁到 harness `JobRegistry`（unowned + book scope），端点与负载保持旧契约（legacy `/legacy` 知识面板以 2s 轮询消费）。
+3. 删除 `src/bookfriend/agent.py` 与其专属测试；关闭 D-57、D-65；`DELETE-LIST.md` 全部清零。
+
+## 2. 非目标
+
+- 不改聊天链路（`BookSessionRuntime`、projection、mux）；不改 librarian/probe judge 的算法；不新增前端知识 UI；不引入多实例持久化语义（知识 job 与旧实现一致，重启即失，`JobRegistry` unowned 不写 durable 事件，见 §10）。
+- 不迁移 `verify.py/claims.py/context.py` 的公共能力：`context.py` 仍被 `/api/health` 使用；`verify.py/claims.py` 若仅被 `agent.py` 引用则随 agent.py 删除（以实际 import 检查为准）。
+
+## 3. Wiki 主张
+
+| 页面 | 主张 | 初始可信度 |
+|---|---|---|
+| 06-tools.md | 工具策略以 allow/deny 继承执行：allow 只保留声明项，deny 移除且兜底覆盖 | 高（已在 V1-10a 核验） |
+| 10-orchestration.md | `JobSpec.owner` 可选；unowned job 对任意 caller 可见；终态恰一个（completed/killed/failed） | 高（已在 V1-09a/b 核验） |
+| 05-agent-loop.md | `followup` = next-turn + wake；idle 状态即一轮结束 | 高（已在 V1-04 核验） |
+
+## 4. DSH 源码证据
+
+| path | line | 片段/说明 |
+|---|---|---|
+| `packages/core/tools/src/index.ts` | 269-291 | allow/deny 继承执行，deny 兜底；knowledge policy 的 tool_filter 语义基线 |
+| `packages/jobs/jobs/src/types.ts` | 185-196 | `JobSpec.owner` 可选；unowned job 对任意 caller；book-scoped 知识 job 的依据 |
+| `packages/jobs/jobs/src/view.ts` | 14-19 | job 状态 running → 可选 stopping → 恰一个终态；legacy job 负载映射依据 |
+| `packages/core/agent-loop/src/agent.ts` | 168-187 | followup=next-turn+wake、steer/inject 语义；探针一问一答的基元 |
+| `packages/core/agent-loop/src/agent.ts` | 154-166 | AgentStatus 仅 idle/running，when_idle 即一轮收尾；探针同步等待依据 |
+
+## 5. 与 wiki / 既有实现的差异（登记 DECISIONS）
+
+- **D-93（新增）knowledge 运行策略与 job 映射**：
+  - 探针为无人值守一次性运行：工具策略为 allow 集，deny `ask_user`、`update_reading_profile`、`research`；`web_search` 仅在 host 可用时允许。理由：无人值守时 ask 会挂起、profile 写入是未审计副作用、research 需要子代理树；旧实现把 ask 计为失败、profile 可被探针改写，属已登记风险。
+  - 每个探针使用独立 ephemeral Session（不跨探针复用对话），避免条件评分相互污染；旧实现同一 agent 连续 `run_question` 会有上下文残留。
+  - 预算只保留 `turn_time_budget_s`（沿用 `BOOKFRIEND_TIME_BUDGET_S`）；不迁移 `max_steps/max_tool_calls` 旧挫断（DSH 无步数硬上限，D-05）。
+  - 探针结果映射：turn 完成→`ok`；abort→`cancelled`；error/超时→`failed`；`usage` 输出 legacy 键（`prompt_tokens/completion_tokens/cached_tokens/llm_calls/tool_calls`）。
+  - knowledge async job 使用 `JobRegistry` unowned 作业并携带 `scope={"bookId": ...}`；端点返回 legacy 负载：`succeeded→completed`、`failed→failed`、其余 `running`，`result` 为 JSON 字符串解析后的 dict。
+- **D-57/D-65 关闭**：agent.py 删除后 `BookFriendAgent` 不再存在；knowledge job 不再有 server 内存状态机。
+
+## 6. 设计契约
+
+### 6.1 新模块 `src/bookfriend/harness/knowledge/`
+
+- `policy.py`
+  - `KNOWLEDGE_DENY = ("ask_user", "update_reading_profile", "research")`
+  - `knowledge_tool_filter(names: Iterable[str]) -> tuple[str, ...]`：从注册集减去 deny（allow 继承语义）。
+- `probe.py`
+  - `ProbeAnswer` dataclass：`status/answer/tool_trace/usage/elapsed_ms`（与 evaluation/prior 读取的属性一致，替代 `QuestionResult`）。
+  - `HarnessProbeRunner(harness, record, prior_text, prior_id)`：
+    - `run_question(question)`：构造 ephemeral `Session`（`SessionHeader(id="probe-<uuid>", cwd=record.root, metadata={"bookId": id})`，`sink=None`）；装配 `BookTools` + novel `DomainPackRegistry.mount` → `ToolRegistry/SystemPrompt`，system section 使用与聊天一致的 `build_book_system_text(record)`（从 `BookSessionRuntime._system_text` 抽出为共享函数，聊天行为字节不变）；
+    - `AgentOptions(provider/model/temperature/max_tokens/turn_time_budget_s/route_plan, tool_filter=knowledge_tool_filter(...))`；`AgentLoop.create` → `followup(new_user_message(question))` → `when_idle()`；
+    - 折叠本轮事件：answer=`assistant/message` 文本拼接；tool_trace=`tool/call`(name/args)+`tool/result`(observation)；usage=事件 `usage.inputTokens/outputTokens/cacheReadTokens` 映射 legacy 键 + `llm_calls`（assistant 消息数）+ `tool_calls`（tool/call 数）；status 由 `turn/end.reason.kind` 映射；
+    - `dispose()`：关闭 agent/loop；runner 可复用（每次 fresh session），server/CLI 在 finally 调用。
+- `jobs.py`
+  - `KnowledgeJobs(registry: JobRegistry)`：
+    - `submit(kind, book_id, label, work) -> str`：`JobSpec(kind, label, scope={"bookId": book_id}, run=_producer)`；producer 起线程执行 `work()`，`done` future 置 `JobOutcome(status="completed", result=json.dumps(dict))`；异常置 `failed` + `detail[:300]`；`cancel` 为 no-op（旧 job 不可取消，保持契约）；
+    - `poll(book_id, job_id) -> dict`：`registry.get(job_id)` → legacy 负载 `{job_id, book_id, kind, status, result, error, created_at, finished_at}`；非本 book 抛 `KeyError`。
+
+### 6.2 JobSpec/JobView 扩展（向后兼容）
+
+- `JobSpec.scope: Mapping[str, Any] | None = None`；`_TrackedJob.scope`；`JobView.scope` 并在 `to_dict()` 输出；owner job 的 durable `job/registered|settled` 记录同样携带 scope。缺省 None 不改变现有序列化。
+
+### 6.3 改动点
+
+- `app/runtime.py`：抽出 `build_book_system_text(record)` 供聊天与探针共用；`ProductionHarness` 增加 `self.jobs = JobRegistry(max_concurrent_per_owner=…)` 并在 server 启动时 `attach_controller()`（unowned knowledge jobs 需要 controller 在位）。
+- `server.py`：
+  - `_make_agent` → `_make_probe_runner`（使用 `production_harness.llm/route_plan/temperature/max_tokens/time_budget_s`）；
+  - `_submit_job/_jobs/_jobs_lock/prune/MAX_JOBS/knowledge_job` 旧实现删除，改由 `production_harness.jobs` + `KnowledgeJobs`；
+  - 三个 `?async=1` 端点保持 409 busy 语义（`_begin_knowledge_run`），job 结束时 `_end_knowledge_run`；
+  - `GET /api/books/{id}/knowledge/jobs/{job_id}` 返回 legacy 负载（旧前端不改）。
+- `evaluation.py/prior_selection.py`：`BookFriendAgent` 类型与 import 换成 `ProbeAgent` Protocol；CLI `main()` 的 factory 改为 `HarnessProbeRunner`（模型/provider 走 harness LlmRuntime/RoutePlan）。
+- 删除：`src/bookfriend/agent.py`；其专属测试（`test_agent_internals/test_agent_guards/test_claims/test_evidence/test_generic/test_no_tool_request/test_python_java_fixes/test_quotes/test_reader/test_compaction` 等按 import 实测清单）；`scripts/v1_10b_shadow.py`（一次性证据脚本，不能 import 已删模块）；`test_evaluation/test_prior_selection/test_context_budget` 中的 `QuestionResult` 引用改为 `ProbeAnswer`/本地 stub。
+- DELETE-LIST：V1-09 行（`_jobs/_submit_job/knowledge_job`）标记完成；D-57/D-65 行更新关闭；"已完成 V1 的删除状态" 增补 V1-11b。
+
+## 7. 验收标准
+
+- 全量 pytest / ruff / vitest / build 绿；无 `BookFriendAgent`/`bookfriend.agent` 引用。
+- knowledge 三任务在 sync 与 async 模式下产出相同 report 结构（`EvalReport`/`SelectionReport`/`LibrarianResult` 字段不变，落盘不变）。
+- async job 端点返回 legacy 负载；成功/失败/未知/跨 book 语义与旧实现一致。
+- 探针策略：deny 集不进入 `AgentOptions.tool_filter`；trace 中不出现 denied 工具；deny 路径有反例测试。
+- 反例：探针模型请求 `ask_user` 时不得挂起（工具不可见/拒绝），runner 仍返回终态。
+- 非小说 fixture：knowledge 探针在 smoke 书（机械钟表史）上跑通一问一答（脚本消费者）。
+- G5 接线：server 端点 + CLI 两个消费者均走 harness runner。
+
+## 8. 测试计划
+
+- 单元：`tests/test_harness_v1_11b_probe.py`（ScriptedAdapter：纯文本答案、工具调用→trace/usage、失败→failed、abort→cancelled、deny 工具不可见）。
+- job：`tests/test_harness_v1_11b_jobs.py`（submit/poll completed、failed detail、跨 book KeyError、controller 未 attach 错误、scope 序列化）。
+- 回归：`tests/test_evaluation.py`、`tests/test_prior_selection.py`（FakeAgent 换 ProbeAnswer）、`tests/test_server.py`（monkeypatch runner 的最小 server 测试仍过）。
+- conformance：C13 增加 `tests/test_harness_v1_11b_*.py` 模式；`CONFORMANCE-SEEDS.md` C13 描述更新。
+- lint/build：`ruff check src tests`、`npm run build`（web 无改动亦跑）。
+
+## 9. Integration seams
+
+- 暴露：`build_book_system_text(record)`（app）、`HarnessProbeRunner`、`knowledge_tool_filter`、`KnowledgeJobs`、`JobSpec.scope`。
+- 消费：`server.py` knowledge 端点、`evaluation.py`、`prior_selection.py`、`ProductionHarness.jobs`。
+- 不消费：chat `BookSessionRuntime` 保持原装配（仅改为调用共享 system-text 函数）。
+
+## 10. Event / metric outputs
+
+- 探针不写 durable 事件（ephemeral session，sink=None）；usage 汇总进 `eval_report.json`/`prior_selection.json` 的既有字段。
+- knowledge job 为 unowned registry 作业：不产生 `job/registered|settled` durable 事件（与旧内存 job 一致）；`JobRegistry` 的 progress/status 仅在进程内可见。
+
+## 11. 风险与回滚
+
+- 风险：探针提示词/工具集差异导致评分漂移。缓解：system text 抽出前后字节一致（快照测试）；工具 allow 集与原 `_make_agent` 的 knowledge 探针配置对齐；不迁移步数硬上限，time budget 承担上限。
+- 回滚：`git revert` 本阶段提交；知识任务端点契约不变，回滚仅影响执行器与 job 存储。
+
+## 12. Wiki 反哺项
+
+- `06-tools.md`：补充"allow/deny 用于无人值守后台任务"的落地案例。
+- `10-orchestration.md`：补充 unowned + scope 的 book-scoped job 用法。
+
+## 13. 审查记录
+
+（待 S7 独立审查后填写；账本见 `V1-11b-review-ledger.json`。）

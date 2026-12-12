@@ -1,0 +1,65 @@
+[
+  {
+    "wiki_page": "06-tools.md",
+    "claim": "工具策略以 allow/deny 继承执行：allow 只保留声明项，deny 移除且兜底覆盖；knowledge 无人值守探针用同一策略排除交互/写入/研究工具",
+    "wiki_evidence": "packages/core/tools/src/index.ts:269-291",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-12"
+  },
+  {
+    "wiki_page": "06-tools.md",
+    "claim": "system prompt 的 tools 段按 registry 全集取 schema（knownNames），toolStep 声明排序；per-agent tool_filter 不影响装配",
+    "wiki_evidence": "packages/core/tools/src/index.ts:149-157",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-12"
+  },
+  {
+    "wiki_page": "06-tools.md",
+    "claim": "工具注册 = schema + 执行 + 可选 guidance/presentation；knowledge 探针复用 novel pack 的注册面",
+    "wiki_evidence": "packages/core/tools/src/index.ts:160-199",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-12"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "JobSpec.owner 可选；unowned job 对任意 caller 可见；book scope 作为元数据随作业保存",
+    "wiki_evidence": "packages/jobs/jobs/src/types.ts:185-196",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-12"
+  },
+  {
+    "wiki_page": "10-orchestration.md",
+    "claim": "job 状态 running → 可选 stopping → 恰一个终态 completed/killed/failed；legacy knowledge job 状态映射依据",
+    "wiki_evidence": "packages/jobs/jobs/src/view.ts:14-19",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-12"
+  },
+  {
+    "wiki_page": "05-agent-loop.md",
+    "claim": "followup = next-turn + wake；探针 run_question 的一问一答基元",
+    "wiki_evidence": "packages/core/agent-loop/src/agent.ts:168-187",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-12"
+  },
+  {
+    "wiki_page": "05-agent-loop.md",
+    "claim": "AgentStatus 仅 idle/running；when_idle 即一轮收尾，探针同步等待依据",
+    "wiki_evidence": "packages/core/agent-loop/src/agent.ts:154-166",
+    "source_verified": true,
+    "drift": null,
+    "verifier": "implementer",
+    "date": "2026-12-12"
+  }
+]
