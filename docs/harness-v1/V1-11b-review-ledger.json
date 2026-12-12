@@ -238,5 +238,113 @@
         "fix": "Added rank-priority test and loose-spacing quote test."
       }
     ]
+  },
+  {
+    "round": 3,
+    "lane": "final adversarial verification",
+    "reviewer": "independent-subagent",
+    "date": "2026-12-12",
+    "implementation_commit": "687ba58",
+    "verdict": "zero_blocking",
+    "findings": [
+      {
+        "id": "R3A-1",
+        "severity": "minor",
+        "file_line": "src/bookfriend/app/probe.py usage merge",
+        "evidence": "Zero-valued usage keys were dropped, so eval/prior reports were not key-identical to legacy 8-key Usage.as_dict.",
+        "fix_commit": "de6cbd1",
+        "fix": "Emit the full legacy 8-key set (zeros included); totals overlay unconditionally."
+      },
+      {
+        "id": "R3A-2",
+        "severity": "minor",
+        "file_line": "tests/test_evidence.py",
+        "evidence": "Numbered-line quote localization (_quoted_line_spans) was untested; the deleted agent test covered it.",
+        "fix_commit": "de6cbd1",
+        "fix": "Added a numbered read-chapter quote test asserting start/end at the quoted line."
+      },
+      {
+        "id": "R3A-3",
+        "severity": "minor",
+        "file_line": "tests/test_harness_v1_11b_jobs.py retention",
+        "evidence": "Retention test used only settled jobs; evicting-running mutations were uncaught.",
+        "fix_commit": "de6cbd1",
+        "fix": "Added a gated running job that must survive pruning while settled peers are evicted."
+      },
+      {
+        "id": "R3A-4",
+        "severity": "minor",
+        "file_line": "tests/test_harness_v1_11b_probe.py fold",
+        "evidence": "Last-non-empty answer and negative cache-miss clamp were uncaught by tests.",
+        "fix_commit": "de6cbd1",
+        "fix": "Added two-assistant-message fold test and cacheRead>input clamp test."
+      },
+      {
+        "id": "R3A-5",
+        "severity": "nit",
+        "file_line": "src/bookfriend/server.py submit generic handler",
+        "evidence": "JOB_DISPOSED during shutdown can release the flag while the producer still runs; unreachable in normal operation.",
+        "fix_commit": "accepted",
+        "fix": "Documented as shutdown-only; no-op cancel keeps parity with legacy jobs."
+      }
+    ]
+  },
+  {
+    "round": 3,
+    "lane": "acceptance contract audit",
+    "reviewer": "independent-subagent",
+    "date": "2026-12-12",
+    "implementation_commit": "687ba58",
+    "verdict": "zero_blocking",
+    "findings": [
+      {
+        "id": "R3B-1",
+        "severity": "minor",
+        "file_line": "docs §7 vitest/build evidence",
+        "evidence": "No fresh vitest/build artifact at the final commit; no web changes in V1-11b.",
+        "fix_commit": "35237fc",
+        "fix": "Final conformance run at the evidence commit re-runs vitest; build runs in E2E evidence."
+      },
+      {
+        "id": "R3B-2",
+        "severity": "minor",
+        "file_line": "docs §7 sync/async structure",
+        "evidence": "No direct test that sync and async eval reports share structure.",
+        "fix_commit": "35237fc",
+        "fix": "Added test_harness_v1_11b_consistency.py comparing EvalRunner sync output to the KnowledgeJobs result."
+      },
+      {
+        "id": "R3B-3",
+        "severity": "minor",
+        "file_line": "docs/dsh-wiki/15-current-gap.md, appendix/coverage.md",
+        "evidence": "Stale agent.py current-fact/evidence entries remained.",
+        "fix_commit": "403a887",
+        "fix": "Wiki/coverage updated to post-V1-11b facts; audit_evidence stays 0/0."
+      },
+      {
+        "id": "R3B-4",
+        "severity": "nit",
+        "file_line": "docs §1/§5",
+        "evidence": "Claimed consolidate probe migration (it stays LibrarianRunner) and inverted the status arrow.",
+        "fix_commit": "403a887",
+        "fix": "Corrected scope wording and completed→succeeded mapping."
+      },
+      {
+        "id": "R3B-5",
+        "severity": "minor",
+        "file_line": "docs §8 test list",
+        "evidence": "429 mapping listed under jobs tests though it is server-only; evaluation CLI untested.",
+        "fix_commit": "403a887",
+        "fix": "Doc list corrected; evaluation CLI factory wiring test added."
+      },
+      {
+        "id": "R3B-6",
+        "severity": "major",
+        "file_line": "STATE.json / 开发404.md / §13",
+        "evidence": "S10 doc gates were still stale (expected until stage close).",
+        "fix_commit": "S10 commit",
+        "fix": "Closed in S10: STATE/stage status, 404 tables, §13 review summary, artifact pointers."
+      }
+    ]
   }
 ]

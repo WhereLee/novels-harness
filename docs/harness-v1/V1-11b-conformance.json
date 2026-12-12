@@ -1,0 +1,392 @@
+{
+  "stage": "V1-11b",
+  "generatedAt": "2026-12-12T02:21:39Z",
+  "provenance": {
+    "commit": "35237fcbf209557c8080e2b322fc79dd12d05bbe",
+    "codeCommit": "35237fcbf209557c8080e2b322fc79dd12d05bbe",
+    "dirty": true,
+    "dirtyCode": false,
+    "codePaths": [
+      "src",
+      "scripts",
+      "tests",
+      "web-next/src",
+      "pyproject.toml"
+    ],
+    "command": "python scripts/v1_11a_conformance.py --stage V1-11b"
+  },
+  "status": "passed",
+  "seeds": [
+    {
+      "seed": "C01",
+      "kind": "pytest",
+      "files": [
+        "tests\\test_harness_v1_01_events.py",
+        "tests\\test_harness_v1_01_jsonl.py",
+        "tests\\test_harness_v1_01_projections.py",
+        "tests\\test_harness_v1_01_repair.py"
+      ],
+      "collected": 32,
+      "passed": 32,
+      "failed": 0,
+      "skipped": 0,
+      "errors": 0,
+      "exitCode": 0,
+      "elapsedMs": 1793,
+      "summary": "32 passed in 0.43s",
+      "skipReasons": [],
+      "status": "passed"
+    },
+    {
+      "seed": "C02",
+      "kind": "pytest",
+      "files": [
+        "tests\\test_harness_v1_02a_adapters.py",
+        "tests\\test_harness_v1_02a_assembler.py",
+        "tests\\test_harness_v1_02a_cancel.py",
+        "tests\\test_harness_v1_02a_fallback.py",
+        "tests\\test_harness_v1_02a_retry.py",
+        "tests\\test_harness_v1_02a_runtime.py",
+        "tests\\test_harness_v1_02a_session_schema.py",
+        "tests\\test_harness_v1_02a_sse.py",
+        "tests\\test_harness_v1_02a_stream.py",
+        "tests\\test_harness_v1_02a_transport.py",
+        "tests\\test_harness_v1_02a_types.py",
+        "tests\\test_harness_v1_02a_usage.py"
+      ],
+      "collected": 107,
+      "passed": 107,
+      "failed": 0,
+      "skipped": 0,
+      "errors": 0,
+      "exitCode": 0,
+      "elapsedMs": 4708,
+      "summary": "107 passed in 3.36s",
+      "skipReasons": [],
+      "status": "passed"
+    },
+    {
+      "seed": "C03",
+      "kind": "pytest",
+      "files": [
+        "tests\\test_harness_v1_02b_conformance.py",
+        "tests\\test_harness_v1_02b_live.py",
+        "tests\\test_harness_v1_02b_messages_adapter.py",
+        "tests\\test_harness_v1_02b_messages_replay.py",
+        "tests\\test_harness_v1_02b_messages_serialize.py",
+        "tests\\test_harness_v1_02b_messages_translate.py"
+      ],
+      "collected": 73,
+      "passed": 69,
+      "failed": 0,
+      "skipped": 4,
+      "errors": 0,
+      "exitCode": 0,
+      "elapsedMs": 1796,
+      "summary": "69 passed, 4 skipped in 0.40s",
+      "skipReasons": [
+        "130: set RUN_LIVE_LLM=1 to run real provider smoke tests",
+        "163: set RUN_LIVE_LLM=1 to run real provider smoke tests"
+      ],
+      "status": "passed"
+    },
+    {
+      "seed": "C04",
+      "kind": "pytest",
+      "files": [
+        "tests\\test_harness_v1_03_batch.py",
+        "tests\\test_harness_v1_03_conformance.py",
+        "tests\\test_harness_v1_03_pipeline.py",
+        "tests\\test_harness_v1_03_presentation.py",
+        "tests\\test_harness_v1_03_registry.py",
+        "tests\\test_harness_v1_03_schema.py"
+      ],
+      "collected": 69,
+      "passed": 69,
+      "failed": 0,
+      "skipped": 0,
+      "errors": 0,
+      "exitCode": 0,
+      "elapsedMs": 2523,
+      "summary": "69 passed in 1.15s",
+      "skipReasons": [],
+      "status": "passed"
+    },
+    {
+      "seed": "C05",
+      "kind": "pytest",
+      "files": [
+        "tests\\test_harness_v1_04_agent.py",
+        "tests\\test_harness_v1_04_nonfiction_smoke.py",
+        "tests\\test_harness_v1_04_review_fixes.py"
+      ],
+      "collected": 33,
+      "passed": 33,
+      "failed": 0,
+      "skipped": 0,
+      "errors": 0,
+      "exitCode": 0,
+      "elapsedMs": 1650,
+      "summary": "33 passed in 0.40s",
+      "skipReasons": [],
+      "status": "passed"
+    },
+    {
+      "seed": "C06",
+      "kind": "pytest",
+      "files": [
+        "tests\\test_harness_v1_05_nonfiction.py",
+        "tests\\test_harness_v1_05_review_fixes.py"
+      ],
+      "collected": 21,
+      "passed": 21,
+      "failed": 0,
+      "skipped": 0,
+      "errors": 0,
+      "exitCode": 0,
+      "elapsedMs": 1525,
+      "summary": "21 passed in 0.23s",
+      "skipReasons": [],
+      "status": "passed"
+    },
+    {
+      "seed": "C07",
+      "kind": "pytest",
+      "files": [
+        "tests\\test_harness_v1_06_presentation.py",
+        "tests\\test_api_mux.py",
+        "tests\\test_api_client_stream.py",
+        "tests\\test_api_reconnect.py",
+        "tests\\test_api_fastapi.py",
+        "tests\\test_api_contract.py",
+        "tests\\test_api_controller.py"
+      ],
+      "collected": 51,
+      "passed": 51,
+      "failed": 0,
+      "skipped": 0,
+      "errors": 0,
+      "exitCode": 0,
+      "elapsedMs": 2151,
+      "summary": "51 passed in 0.85s",
+      "skipReasons": [],
+      "status": "passed"
+    },
+    {
+      "seed": "C09",
+      "kind": "pytest",
+      "files": [
+        "tests\\test_harness_v1_08a_control.py",
+        "tests\\test_harness_v1_08a_recovery.py",
+        "tests\\test_harness_v1_08a_review_fixes.py",
+        "tests\\test_harness_v1_08a_runtime.py",
+        "tests\\test_harness_v1_08a_settlement.py",
+        "tests\\test_harness_v1_08b_api.py",
+        "tests\\test_harness_v1_08b_registry.py"
+      ],
+      "collected": 53,
+      "passed": 53,
+      "failed": 0,
+      "skipped": 0,
+      "errors": 0,
+      "exitCode": 0,
+      "elapsedMs": 11536,
+      "summary": "53 passed in 10.19s",
+      "skipReasons": [],
+      "status": "passed"
+    },
+    {
+      "seed": "C10",
+      "kind": "pytest",
+      "files": [
+        "tests\\test_harness_v1_09a_notify.py",
+        "tests\\test_harness_v1_09a_registry.py",
+        "tests\\test_harness_v1_09a_ring.py",
+        "tests\\test_harness_v1_09a_tools.py",
+        "tests\\test_harness_v1_09b_api.py",
+        "tests\\test_harness_v1_09b_projection.py"
+      ],
+      "collected": 68,
+      "passed": 68,
+      "failed": 0,
+      "skipped": 0,
+      "errors": 0,
+      "exitCode": 0,
+      "elapsedMs": 2734,
+      "summary": "68 passed in 1.42s",
+      "skipReasons": [],
+      "status": "passed"
+    },
+    {
+      "seed": "C11",
+      "kind": "pytest",
+      "files": [
+        "tests\\test_harness_v1_10a_domain.py"
+      ],
+      "collected": 31,
+      "passed": 31,
+      "failed": 0,
+      "skipped": 0,
+      "errors": 0,
+      "exitCode": 0,
+      "elapsedMs": 1880,
+      "summary": "31 passed in 0.59s",
+      "skipReasons": [],
+      "status": "passed"
+    },
+    {
+      "seed": "C12",
+      "kind": "pytest",
+      "files": [
+        "tests\\test_app_v1_10b_citations.py",
+        "tests\\test_app_v1_10b_legacy.py",
+        "tests\\test_app_v1_10b_runtime.py"
+      ],
+      "collected": 64,
+      "passed": 64,
+      "failed": 0,
+      "skipped": 0,
+      "errors": 0,
+      "exitCode": 0,
+      "elapsedMs": 3333,
+      "summary": "64 passed in 2.03s",
+      "skipReasons": [],
+      "status": "passed"
+    },
+    {
+      "seed": "C12",
+      "kind": "artifact",
+      "artifacts": [
+        {
+          "file": "V1-10b-parity.json",
+          "exists": true,
+          "status": "passed",
+          "commit": "5765abbef534d8ff6e02d660b0b1dba72b4801af",
+          "dirtyCode": false
+        },
+        {
+          "file": "V1-10b-conformance.json",
+          "exists": true,
+          "status": "passed",
+          "commit": "dc63ba30a89c28e6d5105edd6c62cda9a11637b3",
+          "dirtyCode": false
+        },
+        {
+          "file": "V1-10b-mutations.json",
+          "exists": true,
+          "status": "passed",
+          "commit": "e727911dbb6c5dd996561a782174903dd31304d0",
+          "dirtyCode": false
+        },
+        {
+          "file": "V1-10b-rollback.json",
+          "exists": true,
+          "status": "passed",
+          "commit": "557416c290a7627332d0b78b39057f1a4d50465f",
+          "dirtyCode": false
+        },
+        {
+          "file": "V1-10b-evidence-scan.json",
+          "exists": true,
+          "status": "passed",
+          "commit": "74a962a2865e6b00a5d675b7b560bee9763cab37",
+          "dirtyCode": false
+        }
+      ],
+      "status": "passed"
+    },
+    {
+      "seed": "C13",
+      "kind": "pytest",
+      "files": [
+        "tests\\test_harness_v1_11a_recovery.py",
+        "tests\\test_harness_v1_11b_consistency.py",
+        "tests\\test_harness_v1_11b_jobs.py",
+        "tests\\test_harness_v1_11b_probe.py"
+      ],
+      "collected": 34,
+      "passed": 34,
+      "failed": 0,
+      "skipped": 0,
+      "errors": 0,
+      "exitCode": 0,
+      "elapsedMs": 6315,
+      "summary": "34 passed in 5.01s",
+      "skipReasons": [],
+      "status": "passed"
+    },
+    {
+      "seed": "C13",
+      "kind": "artifact",
+      "artifacts": [
+        {
+          "file": "V1-11a-e2e.json",
+          "exists": true,
+          "status": "passed",
+          "commit": "35237fcbf209557c8080e2b322fc79dd12d05bbe",
+          "dirtyCode": false
+        },
+        {
+          "file": "V1-11a-recovery.json",
+          "exists": true,
+          "status": "passed",
+          "commit": "35237fcbf209557c8080e2b322fc79dd12d05bbe",
+          "dirtyCode": false
+        },
+        {
+          "file": "V1-11a-perf.json",
+          "exists": true,
+          "status": "passed",
+          "commit": "35237fcbf209557c8080e2b322fc79dd12d05bbe",
+          "dirtyCode": false
+        },
+        {
+          "file": "V1-11a-browser.json",
+          "exists": true,
+          "status": "passed",
+          "commit": "bc3552c500adf1a60c93d5ea0d9d573c53c58989",
+          "dirtyCode": false
+        },
+        {
+          "file": "V1-11a-ui-gate.json",
+          "exists": true,
+          "status": "passed",
+          "commit": "bc3552c500adf1a60c93d5ea0d9d573c53c58989",
+          "dirtyCode": false
+        },
+        {
+          "file": "V1-11a-trace.jsonl",
+          "exists": true,
+          "bytes": 20862,
+          "status": "passed"
+        }
+      ],
+      "status": "passed"
+    },
+    {
+      "seed": "C08",
+      "kind": "vitest",
+      "files": [
+        "web-next\\src\\harness\\contract.test.ts",
+        "web-next\\src\\harness\\jobsApi.test.ts",
+        "web-next\\src\\harness\\runtime.test.ts",
+        "web-next\\src\\harness\\store.test.ts",
+        "web-next\\src\\harness\\subagent.test.ts",
+        "web-next\\src\\harness\\transport.test.ts",
+        "web-next\\src\\harness\\views.test.ts",
+        "web-next\\src\\lib\\format.test.ts"
+      ],
+      "tests": 72,
+      "testFiles": 8,
+      "exitCode": 0,
+      "elapsedMs": 1658,
+      "summary": "   Duration  368ms (import 39%, tests 30%, worker 17%, transform 14%)",
+      "status": "passed"
+    }
+  ],
+  "totals": {
+    "seeds": 15,
+    "passed": 15,
+    "failed": 0
+  }
+}

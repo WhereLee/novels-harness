@@ -1,0 +1,37 @@
+{
+  "stage": "V1-11b",
+  "generatedAt": "2026-12-12T02:22:55Z",
+  "provenance": {
+    "commit": "35237fcbf209557c8080e2b322fc79dd12d05bbe",
+    "codeCommit": "35237fcbf209557c8080e2b322fc79dd12d05bbe",
+    "dirty": true,
+    "dirtyCode": false,
+    "codePaths": [
+      "src",
+      "scripts",
+      "tests",
+      "web-next/src",
+      "pyproject.toml"
+    ],
+    "command": "python scripts/-"
+  },
+  "status": "passed",
+  "checks": {
+    "pytest": {
+      "passed": 822,
+      "skipped": 4
+    },
+    "ruff": "passed",
+    "evidenceAudit": {
+      "checked": 1390,
+      "missing": 0,
+      "badRange": 0,
+      "snippetMiss": 0
+    },
+    "conformance": "docs/harness-v1/V1-11b-conformance.json",
+    "recovery": "docs/harness-v1/V1-11a-recovery.json",
+    "e2e": "docs/harness-v1/V1-11a-e2e.json",
+    "perf": "docs/harness-v1/V1-11a-perf.json",
+    "review": "docs/harness-v1/V1-11b-review-ledger.json (rounds 1-3, zero_blocking)"
+  }
+}

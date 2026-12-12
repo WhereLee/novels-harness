@@ -3,8 +3,8 @@
   "plan": "docs/开发404.md",
   "dsh_path": "C:\\Users\\lrs\\Desktop\\btxt\\dsh-src",
   "dsh_commit": "da0d9842537f4ce472691d53ad9467eaa5a0b0a8",
-  "current_v1": "V1-11a",
-  "step": "S7",
+  "current_v1": "V1-11b",
+  "step": "S11",
   "status": "in_progress",
   "scope_rulings": [
     {
@@ -49,7 +49,7 @@
     }
   ],
   "workflow": "S0 范围裁决 -> S1 取证 -> S2 设计 -> S3 确认 -> S4 实现 -> S5 回归 -> S6 自审 -> S7 独立审查 -> S8 修复复审 -> S9 接线 -> S10 文档同步 -> S11 提交 -> S12 下一阶段；Gate G0-G6 见 docs/开发404.md §5",
-  "last_commit": "bc3552c",
+  "last_commit": "35237fc",
   "updated_at": "2026-12-12",
   "user_authorization": {
     "date": "2026-12-11",
@@ -146,9 +146,9 @@
       "note": "完成（Round 6 zero_blocking）：C01–C13 全绿（C07 51、C13 6）、17/17 E2E、recovery 22/22、性能 3 采样达标；D-89/D-90/D-91/D-92 与替换流存活修复；证据在 bc3552c 干净树生成；S11 commit 见本次提交。"
     },
     "V1-11b": {
-      "module": "in_progress",
-      "wired": "none yet",
-      "note": "S0 范围裁决（2026-12-12）：沿用 404 §2.12 拆分，不再细分。范围 = knowledge 任务（librarian/consolidate/select-prior/eval）迁到 harness domain policy + jobs registry，删除 src/bookfriend/agent.py、server 内存 `_jobs/_submit_job/knowledge_job` 轮询（D-57/D-65 关闭），DELETE-LIST 清零；保留 HTTP 端点与前端 job 负载契约。"
+      "module": "complete",
+      "wired": "server knowledge endpoints + eval/prior CLI on harness probes; evidence at 35237fc",
+      "note": "完成（Round 3 zero_blocking，两 lane 终审）：knowledge 探针迁 HarnessProbeRunner，知识 job 迁 JobRegistry unowned+scope（legacy 8 键负载/50 条保留/并发 64），agent.py 与 shadow 脚本删除、claims/verify 无生产 import 删除；822 passed/4 skipped、C01–C13 15/15（C13 34、C08 72）、17/17 E2E、recovery 22/22、性能 3 采样达标、evidence 1390/0；证据在 35237fc 干净树重生成。"
     }
   },
   "todos": [
@@ -257,14 +257,14 @@
     {
       "id": "V1-11a-T6",
       "desc": "S5-S11：全量回归 + 3 轮独立审查 + 证据重生成 + 浏览器/后端 trace + gate/ledger + commit/push",
-      "status": "in_progress",
+      "status": "done",
       "step": "S5-S11"
     },
     {
       "id": "V1-11b-T1",
       "desc": "knowledge policy 拆分与旧 agent.py 删除；D-57/D-65 关闭与 DELETE-LIST 清空",
-      "status": "pending",
-      "step": "V1-11b"
+      "status": "done",
+      "step": "S5-S11"
     }
   ],
   "goal_definition": {
@@ -278,11 +278,11 @@
     "delete_list": "docs/harness-v1/DELETE-LIST.md",
     "conformance_seeds": "docs/harness-v1/CONFORMANCE-SEEDS.md",
     "history": "docs/harness-v1/HISTORY.md",
-    "gate": "docs/harness-v1/V1-09b-gate.json",
+    "gate": "docs/harness-v1/V1-11b-gate.json",
     "wiring": "docs/harness-v1/V1-09b-demo.json",
     "browser": "docs/harness-v1/V1-09b-browser.json",
-    "review_ledger": "docs/harness-v1/V1-09b-review-ledger.json",
-    "evidence": "docs/harness-v1/V1-09b-evidence.json",
+    "review_ledger": "docs/harness-v1/V1-11b-review-ledger.json",
+    "evidence": "docs/harness-v1/V1-11b-evidence.json",
     "design_v1_09b": "docs/harness-v1/V1-09b-job-control-plane.md",
     "evidence_v1_09b": "docs/harness-v1/V1-09b-evidence.json",
     "design_v1_10b": "docs/harness-v1/V1-10b-migration-cutover.md",
@@ -306,7 +306,12 @@
     "perf_v1_11a": "docs/harness-v1/V1-11a-perf.json",
     "browser_v1_11a": "docs/harness-v1/V1-11a-browser.json",
     "trace_v1_11a": "docs/harness-v1/V1-11a-trace.jsonl",
-    "ui_gate_v1_11a": "docs/harness-v1/V1-11a-ui-gate.json"
+    "ui_gate_v1_11a": "docs/harness-v1/V1-11a-ui-gate.json",
+    "design_v1_11b": "docs/harness-v1/V1-11b-knowledge-policy.md",
+    "evidence_v1_11b": "docs/harness-v1/V1-11b-evidence.json",
+    "review_ledger_v1_11b": "docs/harness-v1/V1-11b-review-ledger.json",
+    "conformance_v1_11b": "docs/harness-v1/V1-11b-conformance.json",
+    "gate_v1_11b": "docs/harness-v1/V1-11b-gate.json"
   },
   "blockers": [],
   "rulings": [

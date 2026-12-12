@@ -131,4 +131,10 @@
 
 ### S7/S8 独立审查
 
-（账本见 `V1-11b-review-ledger.json`。）
+三轮独立子代理审查（两 lane：job/server parity + probe/lifecycle → job/server verification + probe semantics verification → final adversarial verification + acceptance contract audit），账本见 `V1-11b-review-ledger.json`。
+
+- **Round 1**（实现 232842a）：blocking 2 项——unowned 知识 job 无上限保留（R1A-1）、max-tokens 终态误判 failed（R1B-1）与 refusal 未按旧语义置 failed（R1B-2）；minor/nit 11 项（busy 标志泄漏、limit 默认/钳制、traceback 丢失、死代码、payload 键集/created_at/scope 测试缺口等）。修复 dc282d6/7ccdd5b。
+- **Round 2**（实现 dc282d6）：blocking 1 项——submit 通用失败分支未测（R2A-1）；minor 11 项（limit=0 崩溃回归、prune 同毫秒 tie/自驱逐、retain<=0、cache_miss 死键、异常路径部分折叠、空答案→failed、文档偏差登记等）。修复 aa2d690。
+- **Round 3**（实现 687ba58）：两 lane 均 **zero_blocking**；minor/nit 10 项（usage 8 键零值补齐、编号行引用定位测试、running job 保留反例、末条非空答案折叠/负 cache-miss 钳制、vitest 证据刷新、sync/async 结构一致性测试、wiki/文档口径）。修复 de6cbd1/35237fc/403a887，S10 关闭文档门。
+
+**终审结论：zero_blocking。** 证据在 `35237fc` 干净树重生成：822 passed/4 skipped、ruff 干净、C01–C13 15/15（C13 34 tests、C08 vitest 72）、17/17 E2E、recovery 22/22、性能 3 采样达标、`audit_evidence` 1390 检查 0 问题。
