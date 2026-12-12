@@ -1,9 +1,9 @@
 {
   "stage": "V1-11a",
-  "generatedAt": "2026-12-11T23:57:02Z",
+  "generatedAt": "2026-12-12T00:28:01Z",
   "provenance": {
-    "commit": "e80548edb709197257f8f90053a5410c7fa72171",
-    "codeCommit": "e80548edb709197257f8f90053a5410c7fa72171",
+    "commit": "8ca616d38c8e11e82d9644bd0666a330661d901f",
+    "codeCommit": "8ca616d38c8e11e82d9644bd0666a330661d901f",
     "dirty": true,
     "dirtyCode": false,
     "codePaths": [
@@ -16,17 +16,17 @@
     "command": "python scripts/v1_11a_browser.py"
   },
   "status": "passed",
-  "elapsedMs": 5722,
+  "elapsedMs": 5510,
   "result": {
     "bookId": "<redacted>",
-    "sessionId": "5915cfb99f64",
+    "sessionId": "0e2f373a9ce9",
     "turn1": {
       "status": "completed",
-      "elapsedMs": 3258,
-      "firstTextMs": 2324,
-      "answerChars": 38,
+      "elapsedMs": 3035,
+      "firstTextMs": 2103,
+      "answerChars": 36,
       "journalStatus": "ok",
-      "answerCharsJournal": 38,
+      "answerCharsJournal": 36,
       "citations": 0
     },
     "turn2": {
@@ -68,7 +68,7 @@
       {
         "check": "turn1_has_text",
         "ok": true,
-        "detail": 38
+        "detail": 36
       },
       {
         "check": "turn1_journal_ok",
@@ -113,6 +113,6 @@
     "frames": 25,
     "framesIn": 25,
     "framesOut": 2,
-    "bytes": 22987
+    "bytes": 20871
   }
 }

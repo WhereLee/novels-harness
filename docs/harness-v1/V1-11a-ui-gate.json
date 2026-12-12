@@ -1,10 +1,10 @@
 {
   "stage": "V1-11a",
   "mode": "in-app-browser",
-  "generatedAt": "2026-12-11T23:58:11Z",
+  "generatedAt": "2026-12-12T00:26:22Z",
   "provenance": {
-    "commit": "e80548edb709197257f8f90053a5410c7fa72171",
-    "codeCommit": "e80548edb709197257f8f90053a5410c7fa72171",
+    "commit": "8ca616d38c8e11e82d9644bd0666a330661d901f",
+    "codeCommit": "8ca616d38c8e11e82d9644bd0666a330661d901f",
     "dirty": true,
     "dirtyCode": false,
     "codePaths": [
@@ -14,23 +14,60 @@
       "web-next/src",
       "pyproject.toml"
     ],
-    "command": "python scripts/v1_11a_ui_gate.py --session a9c8c66cbdf9 --journal-statuses ok,cancelled --stopped-notes 1 --session-deleted"
+    "command": "python scripts/v1_11a_ui_gate.py --port 8765 --session 83d6a90e595b --journal-statuses ok,cancelled --stopped-notes 1 --book-opened --answer-visible --stop-button-visible --stop-clicked --session-deleted"
   },
-  "command": "RUN_LIVE_LLM=1 python scripts/v1_11a_browser.py --serve --port 8765 + in-app browser agent gate + python scripts/v1_11a_ui_gate.py --session a9c8c66cbdf9 ...",
-  "page": "http://127.0.0.1:8765/books/<book>/sessions/a9c8c66cbdf9",
+  "command": "RUN_LIVE_LLM=1 python scripts/v1_11a_browser.py --serve --port 8765 + in-app browser agent gate + python scripts/v1_11a_ui_gate.py --session 83d6a90e595b ...",
+  "page": "http://127.0.0.1:8765/books/<book>/sessions/83d6a90e595b",
   "status": "passed",
   "checks": [
-    "bookOpened",
-    "submitted",
-    "streamCompleted",
-    "answerVisible",
-    "stopButtonVisible",
-    "stopClicked",
-    "stoppedNoteVisible",
-    "noEmptyPlaceholder",
-    "noOverflow",
-    "noConsoleErrors",
-    "disposableSessionDeleted"
+    {
+      "check": "bookOpened",
+      "ok": true
+    },
+    {
+      "check": "submitted",
+      "ok": true
+    },
+    {
+      "check": "streamCompleted",
+      "ok": true
+    },
+    {
+      "check": "answerVisible",
+      "ok": true
+    },
+    {
+      "check": "stopButtonVisible",
+      "ok": true
+    },
+    {
+      "check": "stopClicked",
+      "ok": true
+    },
+    {
+      "check": "stoppedTurnTerminal",
+      "ok": true
+    },
+    {
+      "check": "stoppedNoteVisible",
+      "ok": true
+    },
+    {
+      "check": "noEmptyPlaceholder",
+      "ok": true
+    },
+    {
+      "check": "noOverflow",
+      "ok": true
+    },
+    {
+      "check": "noConsoleErrors",
+      "ok": true
+    },
+    {
+      "check": "disposableSessionDeleted",
+      "ok": true
+    }
   ],
   "observed": {
     "journalStatuses": [

@@ -1,6 +1,6 @@
 # V1-11a：全量 conformance + 17 E2E + 崩溃恢复 + 性能
 
-> 状态：S0–S6 + Round 1 审查修复完成（2026-12-12）。代码提交 `e80548e`；17/17 E2E 0 skip、C01–C13 全绿（C07 51 项、C13 2 项回归 + 6 份证据）、recovery 22/22、性能 3 采样全达标（首帧 max 884ms、首 token max 1167ms、300 turn snapshot 13ms）；Round 1/2 的 blocker 已修并重跑证据；Round 3 终审判定 1 blocker（客户端未完成 resync 闭环）与 end_replace 读模型丢失，已修复并重跑全部证据；待 Round 4 确认与 S10/S11。
+> 状态：S0–S6 + Round 1 审查修复完成（2026-12-12）。代码提交 `8ca616d`；17/17 E2E 0 skip、C01–C13 全绿（C07 51 项、C13 3 项回归 + 6 份证据）、recovery 22/22、性能 3 采样全达标（首帧 max 893ms、首 token max 1592ms、300 turn snapshot 15ms）；Round 1/2 的 blocker 已修并重跑证据；Round 3 终审判定 1 blocker（客户端未完成 resync 闭环）与 end_replace 读模型丢失，已修复并在同一提交重跑全部证据；待 Round 4 确认与 S10/S11。
 > 事实来源优先级：DSH 源码 > wiki > 404 > 代码现状。DSH pin `da0d9842537f4ce472691d53ad9467eaa5a0b0a8`。
 
 ## 1. 目标
@@ -89,9 +89,9 @@ Mock 契约：`open` 回 `{type:"open",generation,seq:0,snapshot:{contractVersio
 | 证据 | 结果 |
 |---|---|
 | `V1-11a-e2e.json` | build + Playwright 17/17，0 failed，0 skipped，trace=retain-on-failure |
-| `V1-11a-conformance.json` | C01–C13 全 passed（15 seed 行）；C03 4 skips 均为 `test_harness_v1_02b_live.py` 的 RUN_LIVE_LLM gate（脚本校验 reason）；C07 51 项；C08 vitest 69/8 files；C13 2 项回归 + 6 份证据 |
+| `V1-11a-conformance.json` | C01–C13 全 passed（15 seed 行）；C03 4 skips 均为 `test_harness_v1_02b_live.py` 的 RUN_LIVE_LLM gate（脚本校验 reason）；C07 51 项；C08 vitest 72/8 files；C13 3 项回归 + 6 份证据（全部 commit=8ca616d、dirtyCode=false） |
 | `V1-11a-recovery.json` | crash 5/5、restart/tombstone 5/5、multi-tab 12/12（真实空闲路径 + 未 accept 不推送） |
-| `V1-11a-perf.json` | 首帧 [478,401,884] ms（62 消息会话）、首 token [1007,1051,1167] ms（live，mimo-flash）、300 turn snapshot [13,13,13]、journal [39,24,24]、list [58,59,60] ms |
+| `V1-11a-perf.json` | 首帧 [493,893,422] ms（62 消息会话）、首 token [1426,1592,1432] ms（live，mimo-flash）、300 turn snapshot [13,15,15]、journal [45,26,21]、list [52,62,62] ms |
 | `V1-11a-browser.json` + `V1-11a-trace.jsonl` | 入帧 25 / 出帧 2，turn1 completed/journal ok，turn2 线上 aborted（journal cancelled）；trace 已脱敏（cwd/书名/问题/正文） |
 | `V1-11a-ui-gate.json` | 内置浏览器：流式上屏、停止按钮、每轮一条“这次已停止。”、无占位、overflow 0、console error 0 |
 

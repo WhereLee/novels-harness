@@ -1,9 +1,9 @@
 {
   "stage": "V1-11a",
-  "generatedAt": "2026-12-11T23:57:04Z",
+  "generatedAt": "2026-12-12T00:27:44Z",
   "provenance": {
-    "commit": "e80548edb709197257f8f90053a5410c7fa72171",
-    "codeCommit": "e80548edb709197257f8f90053a5410c7fa72171",
+    "commit": "8ca616d38c8e11e82d9644bd0666a330661d901f",
+    "codeCommit": "8ca616d38c8e11e82d9644bd0666a330661d901f",
     "dirty": true,
     "dirtyCode": false,
     "codePaths": [
@@ -16,7 +16,7 @@
     "command": "python scripts/v1_11a_recovery.py"
   },
   "status": "passed",
-  "elapsedMs": 907,
+  "elapsedMs": 904,
   "probes": [
     {
       "name": "crash_cold_read",
@@ -40,7 +40,7 @@
         {
           "check": "list_status_interrupted",
           "ok": true,
-          "detail": "{\"id\": \"93db98c24727\", \"title\": \"第 1 个问题\", \"user_message_count\": 1, \"assistant_message_count\": 1, \"tool_result_count\": 0, \"message_count\": 2, \"active_turn\": 0, \"status\": \"interrupted\", \"updated_at\": \"2026-12-11T23:57:03.893000+00:00\", \"bookId\": \"book-1\", \"created_at\": \"2026-12-11T23:57:03.878000+00:00\", \"answered_count\": 1, \"turn_count\": 1}"
+          "detail": "{\"id\": \"1011e1a197bf\", \"title\": \"第 1 个问题\", \"user_message_count\": 1, \"assistant_message_count\": 1, \"tool_result_count\": 0, \"message_count\": 2, \"active_turn\": 0, \"status\": \"interrupted\", \"updated_at\": \"2026-12-12T00:27:43.477000+00:00\", \"bookId\": \"book-1\", \"created_at\": \"2026-12-12T00:27:43.461000+00:00\", \"answered_count\": 1, \"turn_count\": 1}"
         },
         {
           "check": "disk_untouched_by_cold_read",
@@ -61,7 +61,7 @@
         {
           "check": "restart_rows_consistent",
           "ok": true,
-          "detail": "before=[('b552ce5b9831', 'completed')] after=[('b552ce5b9831', 'completed')]"
+          "detail": "before=[('5292bb837afd', 'completed')] after=[('5292bb837afd', 'completed')]"
         },
         {
           "check": "restart_journal_consistent",

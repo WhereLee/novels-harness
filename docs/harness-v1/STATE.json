@@ -49,7 +49,7 @@
     }
   ],
   "workflow": "S0 范围裁决 -> S1 取证 -> S2 设计 -> S3 确认 -> S4 实现 -> S5 回归 -> S6 自审 -> S7 独立审查 -> S8 修复复审 -> S9 接线 -> S10 文档同步 -> S11 提交 -> S12 下一阶段；Gate G0-G6 见 docs/开发404.md §5",
-  "last_commit": "e80548e",
+  "last_commit": "8ca616d",
   "updated_at": "2026-12-12",
   "user_authorization": {
     "date": "2026-12-11",
@@ -143,7 +143,7 @@
     "V1-11a": {
       "module": "in_progress",
       "wired": "server.py harness router + web-next dist; 17/17 E2E, S9 browser + mux trace",
-      "note": "Round 1/2 发现并修复：空闲 clear 不推送（D-90）、同轮多步重复停止提示（D-89）、interrupted/aborted 空行无提示、基线缩短发终止错误（D-91）、证据脱敏与 C13 重复计数；C01–C13 全绿（C07 51）、recovery 22/22、性能 3 采样达标、证据在 e80548e（dirtyCode=false）生成；待 Round 3。"
+      "note": "Round 1/2/3 发现并修复：空闲 clear 不推送（D-90）、同轮多步/零条目取消的停止提示（D-89）、interrupted/aborted 空行无提示、基线缩短的 resync 服务端+客户端闭环（D-91）、替换正文后读模型重建（D-92）、取消失败冻结实时流、UI gate 逐项校验；C01–C13 全绿（C07 51、C13 3）、17/17 E2E、recovery 22/22、性能 3 采样达标，全部证据在 8ca616d（dirtyCode=false）生成；待 Round 4 确认。"
     },
     "V1-11b": {
       "module": "not_started",
