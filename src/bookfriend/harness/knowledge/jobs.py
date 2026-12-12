@@ -3,16 +3,27 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
+from collections import OrderedDict
 from concurrent.futures import Future
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from bookfriend.harness.jobs import JobOutcome, JobRegistry, JobRun, JobSpec
+from bookfriend.harness.jobs import (
+    TERMINAL_STATUSES,
+    JobError,
+    JobOutcome,
+    JobRegistry,
+    JobRun,
+    JobSpec,
+)
+
+log = logging.getLogger(__name__)
 
 
 class KnowledgeJobError(Exception):
-    """Producer failure whose message is the user-facing detail (HTTP ?)."""
+    """Producer failure whose message is the user-facing detail."""
 
 
 def _iso(ms: int | None) -> str:
@@ -26,11 +37,15 @@ class KnowledgeJobs:
 
     Job state, settlement and concurrency live in ``JobRegistry``; this class
     only maps the registry view to the legacy ``/knowledge/jobs`` payload
-    consumed by the pre-existing knowledge panel.
+    consumed by the pre-existing knowledge panel. ``retain`` mirrors the old
+    server-side ``MAX_JOBS`` bound so settled reports do not accumulate.
     """
 
-    def __init__(self, registry: JobRegistry) -> None:
+    def __init__(self, registry: JobRegistry, *, retain: int = 50) -> None:
         self.registry = registry
+        self.retain = max(0, int(retain))
+        self._lock = threading.Lock()
+        self._order: OrderedDict[str, None] = OrderedDict()
 
     def submit(
         self,
@@ -53,11 +68,11 @@ class KnowledgeJobs:
                         )
                     )
                 except Exception as error:  # noqa: BLE001 - job failure payload
-                    detail = (
-                        str(error)
-                        if isinstance(error, KnowledgeJobError)
-                        else f"{type(error).__name__}: {error}"
-                    )
+                    if isinstance(error, KnowledgeJobError):
+                        detail = str(error)
+                    else:
+                        log.exception("knowledge job failed: %s", kind)
+                        detail = f"{type(error).__name__}: {error}"
                     done.set_result(
                         JobOutcome(status="failed", detail=detail[:300])
                     )
@@ -74,13 +89,19 @@ class KnowledgeJobs:
             scope={"bookId": book_id},
             run=producer,
         )
-        return self.registry.start(spec)
+        job_id = self.registry.start(spec)
+        with self._lock:
+            self._order[job_id] = None
+        self._prune()
+        return job_id
 
     def poll(self, book_id: str, job_id: str) -> dict[str, Any]:
         view = self.registry.get(job_id)
         scope = view.scope or {}
         if scope.get("bookId") != book_id:
             raise KeyError(job_id)
+        # Cancellation is a no-op for legacy knowledge jobs; "killed" can
+        # only appear if a controller kills one, and stays terminal-failed.
         status = {
             "completed": "succeeded",
             "failed": "failed",
@@ -107,6 +128,31 @@ class KnowledgeJobs:
             "created_at": _iso(view.started_at),
             "finished_at": _iso(view.finished_at),
         }
+
+    def _prune(self) -> None:
+        if self.retain <= 0:
+            return
+        with self._lock:
+            overflow = len(self._order) - self.retain
+            if overflow <= 0:
+                return
+            drop: list[str] = []
+            for job_id in self._order:
+                if len(drop) >= overflow:
+                    break
+                try:
+                    view = self.registry.get(job_id)
+                except JobError:
+                    drop.append(job_id)
+                    continue
+                if view.status in TERMINAL_STATUSES:
+                    drop.append(job_id)
+            for job_id in drop:
+                try:
+                    self.registry.remove(job_id)
+                except (JobError, ValueError):
+                    pass
+                self._order.pop(job_id, None)
 
 
 __all__ = ["KnowledgeJobError", "KnowledgeJobs"]

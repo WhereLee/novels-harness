@@ -249,3 +249,30 @@ def test_denied_tool_request_cannot_hang_the_probe(tmp_path: Path) -> None:
     assert answer.usage["tool_calls"] == 1
     assert answer.tool_trace[0]["tool"] == "ask_user"
     assert 'unknown tool "ask_user"' in answer.tool_trace[0]["observation"]
+
+
+def test_prior_selection_cli_dry_run_wires_harness(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    from bookfriend.knowledge import KnowledgeStore, ProbeCase
+    from bookfriend.prior_selection import main
+
+    root = tmp_path / "library"
+    record = BookRecord(id="book-1", title="测试书").bind(root / "book-1")
+    record.save()
+    store = KnowledgeStore(record.knowledge_root)
+    store.probes.create(
+        ProbeCase(
+            id="probe-1",
+            book_id="book-1",
+            question="谁用一阳指？",
+            kind="real",
+            expect={"must_include": ["一灯"], "min_citations": 1},
+        )
+    )
+    monkeypatch.setenv("BOOKFRIEND_MODEL", "mimo-flash")
+    code = main(
+        ["--book", "book-1", "--library-root", str(root), "--dry-run"]
+    )
+    assert code == 0

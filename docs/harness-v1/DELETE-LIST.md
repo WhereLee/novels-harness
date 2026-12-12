@@ -17,13 +17,14 @@
 | V1-07 | `api.ts` 手写 `StreamEvent` / `readEventStream` / `parseBlock` | `web-next/src/lib/api.ts:310-320/338-378/423-452` | 前端只读 projection，transport 独立 | V1-07 S9 |
 | V1-07 | `BookPage.tsx` 的 effect 同步 transcript 到本地 messages | `web-next/src/features/chat/BookPage.tsx:243-306` | 消除同一状态的第四份副本 | V1-07 S9 |
 | V1-08 | 同步 `_run_research()`（子 Agent 临时对象） | `src/bookfriend/agent.py:2031-2095` | 换成 child Session + activation + notice | 已完成（2026-12-12，ProductionHarness research/D-31） |
-| V1-09 | `_jobs` dict / `_submit_job` / `_prune_jobs_locked` / `knowledge_job` 轮询 | `src/bookfriend/server.py:193-195/624-666/608-621/1810-1817` | 禁止临时 dict + thread 冒充 registry | V1-09 S9 |
+| V1-09 | `_jobs` dict / `_submit_job` / `_prune_jobs_locked` / `knowledge_job` 轮询 | `src/bookfriend/server.py:193-195/624-666/608-621/1810-1817` | 禁止临时 dict + thread 冒充 registry | 已完成（V1-11b：`KnowledgeJobs` + `JobRegistry` scope，232842a） |
 | V1-10a | `BookTools.execute()` if/else 分支 | `src/bookfriend/domains/novel/pack.py`（已迁移） | 工具经 registry 注册 | 完成（V1-10a S9） |
 | V1-10b | 旧 `TurnRuntime` | `src/bookfriend/turns.py`（已删） | V1-04 退出标准"不依赖旧 TurnRuntime" | 已完成（2026-12-12） |
 | V1-10b | 旧 turn 级 `SessionStore` / `SessionMeta` | `src/bookfriend/session.py`、`sessions.py`（已删） | 事件内核成为唯一事实源 | 已完成（2026-12-12） |
 | V1-10b | 旧 `novel_harness.llm` 客户端（含 circuit breaker） | `src/novel_harness/llm.py`（已删） | harness runtime 成为唯一 LLM 路径 | 已完成（2026-12-12） |
 | V1-10b | 旧 `useTurnStream.ts` 本地 transcript 状态 | `web-next/src/features/chat/useTurnStream.ts`（已删） | 由 projection store 取代 | 已完成（2026-12-12） |
 | V1-10b | 旧 endpoint 的兼容层 | `server.py` 聊天/会话路由（已删） | 保留最多一个版本，到期删除；延后须登记 DECISIONS | 已完成（2026-12-12；journal 保留） |
+| V1-11 | `src/bookfriend/agent.py`（knowledge 探针专用）与 `scripts/v1_10b_shadow.py` | `src/bookfriend/agent.py`、`scripts/v1_10b_shadow.py`（已删） | 探针迁 harness `HarnessProbeRunner`；一次性影子脚本不可再 import 已删模块 | 已完成（V1-11b，232842a） |
 
 ## 双写截止日
 
@@ -34,7 +35,7 @@
 ## 已完成 V1 的删除状态
 
 - V1-01~03：无删除项（它们只新增 harness 模块，未接生产；旧栈仍在，由后续 V1 承接）。
-- V1-04：harness AgentLoop 的 `max_steps` 硬上限已删除（D-05）；旧 `agent.py` 的 `max_steps` 参数仍存在于 knowledge eval/prior 路径，按 D-57 延到 V1-11 一并迁移/删除（非聊天主路径）。
+- V1-04：harness AgentLoop 的 `max_steps` 硬上限已删除（D-05）；旧 `agent.py` 的 `max_steps` 参数已随 V1-11b 删除 `agent.py` 一并移除（D-57 关闭）。
 - V1-06：生产 SSE/mux 删除项已在 V1-10b S4 完成（旧聊天 SSE/续流端点与 `_sse` helper 删除；harness 内部 `parse_event_stream` 保留）。
 - V1-07：`api.ts` 手写 SSE 解析与 `BookPage` transcript effect 已在 V1-10b S4 删除；前端改用 projection store/mux。
 - V1-08a：生产 `_run_research()` 已在 V1-10b S4 替换为 `ProductionHarness` 的 research 工具（child Session + activation wait）；控制面保持 V1-08b 实现。

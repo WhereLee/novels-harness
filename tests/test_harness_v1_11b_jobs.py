@@ -6,7 +6,13 @@ import time
 
 import pytest
 
-from bookfriend.harness.jobs import JobError, JobRegistry
+from bookfriend.harness.jobs import (
+    JobError,
+    JobOutcome,
+    JobRegistry,
+    JobRun,
+    JobSpec,
+)
 from bookfriend.harness.knowledge import KnowledgeJobError, KnowledgeJobs
 
 
@@ -59,6 +65,16 @@ def test_completed_job_maps_to_legacy_payload() -> None:
         assert payload["job_id"] == job_id
         assert payload["book_id"] == "book-1"
         assert payload["kind"] == "evaluation"
+        assert set(payload) == {
+            "job_id",
+            "book_id",
+            "kind",
+            "status",
+            "result",
+            "error",
+            "created_at",
+            "finished_at",
+        }
         assert payload["result"] == {"passed": 3, "total": 4}
         assert payload["error"] == ""
         assert payload["created_at"]
@@ -150,3 +166,68 @@ def _sleep_until(deadline: float) -> dict:
     while time.monotonic() < deadline:
         time.sleep(0.01)
     return {"ok": True}
+
+
+def _noop_producer(_handle) -> JobRun:
+    from concurrent.futures import Future
+
+    done: Future = Future()
+    done.set_result(JobOutcome(status="completed", result="{}"))
+    return JobRun(done=done, cancel=lambda _reason: None)
+
+
+def wait_status(registry: JobRegistry, job_id: str, timeout: float = 5.0) -> str:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        status = registry.get(job_id).status
+        if status in {"completed", "failed", "killed"}:
+            return status
+        time.sleep(0.01)
+    raise AssertionError(f"job {job_id} did not settle")
+
+
+def test_scope_serializes_only_when_present() -> None:
+    registry, jobs, detach = make_jobs()
+    try:
+        scoped = jobs.submit(
+            kind="evaluation",
+            book_id="book-1",
+            label="评测",
+            work=lambda: {"ok": True},
+        )
+        wait_settled(jobs, "book-1", scoped)
+        view = registry.get(scoped)
+        assert view.to_dict()["scope"] == {"bookId": "book-1"}
+
+        plain = registry.start(
+            JobSpec(kind="plain", label="plain", run=_noop_producer)
+        )
+        assert wait_status(registry, plain) == "completed"
+        assert "scope" not in registry.get(plain).to_dict()
+    finally:
+        detach()
+        registry.dispose_all()
+
+
+def test_settled_jobs_are_pruned_to_the_retention_bound() -> None:
+    registry = JobRegistry(max_concurrent_per_owner=4)
+    detach = registry.attach_controller()
+    jobs = KnowledgeJobs(registry, retain=2)
+    try:
+        ids = []
+        for index in range(3):
+            job_id = jobs.submit(
+                kind="evaluation",
+                book_id="book-1",
+                label=f"评测 {index}",
+                work=lambda: {"index": 0},
+            )
+            ids.append(job_id)
+            wait_settled(jobs, "book-1", job_id)
+        with pytest.raises(JobError):
+            registry.get(ids[0])
+        assert registry.get(ids[1]).status in {"completed", "failed", "killed"}
+        assert registry.get(ids[2]).status in {"completed", "failed", "killed"}
+    finally:
+        detach()
+        registry.dispose_all()

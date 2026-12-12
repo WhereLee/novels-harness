@@ -49,7 +49,7 @@ from .metrics import MetricsStore
 from .prior_selection import PriorSelectionRunner
 from .probe_judge import ProbeJudge
 from .profile import build_profile, load_profile, save_profile
-from .reader import apply_reader_note, load_reader, save_reader
+from .reader import load_reader
 from .usage import Usage
 
 load_env()
@@ -70,20 +70,6 @@ INTERNAL_AUTH_SECRET = os.environ.get(
 ).strip()
 
 log = configure_logging()
-
-
-def _env_int(name: str, default: int) -> int:
-    try:
-        return int(os.environ.get(name, str(default)))
-    except ValueError:
-        return default
-
-
-def _env_float(name: str, default: float) -> float:
-    try:
-        return float(os.environ.get(name, str(default)))
-    except ValueError:
-        return default
 
 
 def _protocol_name() -> str:
@@ -268,11 +254,23 @@ def _submit_knowledge_job(
                 status_code=429, detail="后台任务太多，请稍后再试"
             ) from error
         raise HTTPException(status_code=500, detail=str(error)) from error
+    except Exception as error:  # noqa: BLE001 - release the busy flag
+        _end_knowledge_run(book_id)
+        log.exception("bookfriend: 知识任务提交失败")
+        raise HTTPException(
+            status_code=500,
+            detail=f"任务提交失败：{type(error).__name__}: {error}"[:300],
+        ) from error
+    created_at = _now_iso()
+    try:
+        created_at = _knowledge_jobs.poll(book_id, job_id)["created_at"]
+    except (KeyError, JobError):
+        pass
     return {
         "job_id": job_id,
         "kind": kind,
         "status": "running",
-        "created_at": _now_iso(),
+        "created_at": created_at,
     }
 
 
@@ -388,40 +386,6 @@ def _invalidate_knowledge(record: BookRecord) -> None:
         if prior.status != "archived":
             knowledge.priors.archive(prior.id, "语料已替换")
     KnowledgeDB(record.knowledge_root).sync()
-
-
-def _profile_updater(
-    record: BookRecord,
-) -> Callable[[str, str, str], dict[str, Any]]:
-    def update(kind: str, note: str, action: str) -> dict[str, Any]:
-        current = load_reader(
-            record.root,
-            record.id,
-            legacy_profile_path=record.profile_path,
-        )
-        updated = apply_reader_note(current, kind, note, action)
-        if updated is None:
-            return {
-                "updated": False,
-                "version": current.version,
-                "note": (
-                    "阅读偏好里没找到这条，可能已经删了或写法不同。"
-                    if action == "remove"
-                    else "这条已经在阅读偏好里了。"
-                ),
-            }
-        save_reader(record.root, updated)
-        record.reader_version = updated.version
-        record.save()
-        return {
-            "updated": True,
-            "version": updated.version,
-            "kind": kind,
-            "action": action,
-            "note": note,
-        }
-
-    return update
 
 
 def _make_probe_runner(

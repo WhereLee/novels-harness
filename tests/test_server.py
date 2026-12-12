@@ -298,3 +298,106 @@ def test_knowledge_async_job_returns_legacy_payload(
         "/api/books/no-such-book/knowledge/jobs/job-missing"
     )
     assert other.status_code == 404
+
+
+def test_server_probe_runner_is_the_harness_runner(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    from bookfriend.app.probe import HarnessProbeRunner
+
+    client = make_client(tmp_path, monkeypatch)
+    book = upload_book(client)
+    record = server.library.get(book["id"])
+    assert record is not None
+    monkeypatch.setattr(server.production_harness, "provider", object())
+    runner = server._make_probe_runner(
+        record, reading_prior="先验正文", reading_prior_id="p1"
+    )
+    assert isinstance(runner, HarnessProbeRunner)
+    assert runner.prior_text == "先验正文"
+    assert runner.prior_id == "p1"
+
+
+def test_knowledge_async_job_conflicts_and_failure_detail(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    import threading
+
+    client = make_client(tmp_path, monkeypatch)
+    book = upload_book(client)
+    gate = threading.Event()
+
+    def slow(_record, _payload):
+        gate.wait(timeout=5)
+        return {"status": "passed"}
+
+    monkeypatch.setattr(server, "_do_eval", slow)
+    first = client.post(
+        f"/api/books/{book['id']}/knowledge/eval?async=1", json={}
+    )
+    assert first.status_code == 200, first.text
+    started = first.json()
+    conflict = client.post(
+        f"/api/books/{book['id']}/knowledge/eval?async=1", json={}
+    )
+    assert conflict.status_code == 409
+    gate.set()
+    deadline = time.monotonic() + 5
+    job: dict[str, Any] = started
+    while time.monotonic() < deadline:
+        job = client.get(
+            f"/api/books/{book['id']}/knowledge/jobs/{started['job_id']}"
+        ).json()
+        if job["status"] != "running":
+            break
+        time.sleep(0.01)
+    assert job["status"] == "succeeded"
+    assert job["created_at"] == started["created_at"]
+    again = client.get(
+        f"/api/books/{book['id']}/knowledge/jobs/{started['job_id']}"
+    ).json()
+    assert again["result"] == job["result"]
+
+    from fastapi import HTTPException
+
+    def bad(_record, _payload):
+        raise HTTPException(status_code=400, detail="评测参数不对")
+
+    monkeypatch.setattr(server, "_do_eval", bad)
+    failed = client.post(
+        f"/api/books/{book['id']}/knowledge/eval?async=1", json={}
+    )
+    assert failed.status_code == 200
+    failed_id = failed.json()["job_id"]
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        payload = client.get(
+            f"/api/books/{book['id']}/knowledge/jobs/{failed_id}"
+        ).json()
+        if payload["status"] != "running":
+            break
+        time.sleep(0.01)
+    assert payload["status"] == "failed"
+    assert payload["error"] == "评测参数不对"
+
+
+def test_knowledge_async_job_limit_maps_to_429(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    from bookfriend.harness.jobs import JobError
+
+    client = make_client(tmp_path, monkeypatch)
+    book = upload_book(client)
+
+    def limited(**_kwargs):
+        raise JobError("too many", "JOB_LIMIT_REACHED")
+
+    monkeypatch.setattr(server._knowledge_jobs, "submit", limited)
+    for _ in range(2):
+        response = client.post(
+            f"/api/books/{book['id']}/knowledge/eval?async=1", json={}
+        )
+        assert response.status_code == 429

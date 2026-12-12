@@ -60,7 +60,8 @@
 - `jobs.py`
   - `KnowledgeJobs(registry: JobRegistry)`：
     - `submit(kind, book_id, label, work) -> str`：`JobSpec(kind, label, scope={"bookId": book_id}, run=_producer)`；producer 起线程执行 `work()`，`done` future 置 `JobOutcome(status="completed", result=json.dumps(dict))`；异常置 `failed` + `detail[:300]`；`cancel` 为 no-op（旧 job 不可取消，保持契约）；
-    - `poll(book_id, job_id) -> dict`：`registry.get(job_id)` → legacy 负载 `{job_id, book_id, kind, status, result, error, created_at, finished_at}`；非本 book 抛 `KeyError`。
+    - `poll(book_id, job_id) -> dict`：`registry.get(job_id)` → legacy 负载 `{job_id, book_id, kind, status, result, error, created_at, finished_at}`；`completed→succeeded`、`failed/killed→failed`、其余 `running`；非本 book 抛 `KeyError`。
+    - 保留边界：`KnowledgeJobs(retain=50)` 在每次提交后按最旧优先移除已结算 job（等价旧 `MAX_JOBS=50`），不驱逐仍在运行的 job；非预期异常写 `log.exception` 后再截断 detail。
 
 ### 6.2 JobSpec/JobView 扩展（向后兼容）
 
