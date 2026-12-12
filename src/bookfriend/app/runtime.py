@@ -292,27 +292,32 @@ class ProductionHarness:
             for session_id, handle in handles:
                 handle.close()
                 self.service.unregister(session_id)
+            # Replacement only swaps the corpus; the sessions themselves live
+            # on in their journals. Rebuild their read models inside the
+            # harness lock: a submit or delete slipping between the check and
+            # the read registration would otherwise leave a stale read model
+            # (or abort the loop on a just-deleted journal).
+            with self._lock:
+                self._replacing.discard(book_id)
+                for stat in self.persistence.list():
+                    if str(stat.header.metadata.get("bookId") or "") != book_id:
+                        continue
+                    if self._is_deleted(stat.id) or stat.id in self._deleting:
+                        continue
+                    self._session_books.setdefault(stat.id, book_id)
+                    if (
+                        stat.id in self._read_handles
+                        or stat.id in self._runtimes
+                    ):
+                        continue
+                    try:
+                        self._register_read(stat.id)
+                    except SessionNotFoundError:
+                        # Unlinked under a racing delete after the check.
+                        continue
         finally:
             with self._lock:
                 self._replacing.discard(book_id)
-        # Replacement only swaps the corpus; the sessions themselves live on
-        # in their journals. Rebuild their read models so mux streams and the
-        # session list do not vanish until the next submit re-opens a runtime.
-        for stat in self.persistence.list():
-            if str(stat.header.metadata.get("bookId") or "") != book_id:
-                continue
-            if self._is_deleted(stat.id):
-                continue
-            with self._lock:
-                if stat.id in self._deleting:
-                    continue
-                self._session_books.setdefault(stat.id, book_id)
-                known = (
-                    stat.id in self._read_handles
-                    or stat.id in self._runtimes
-                )
-            if not known:
-                self._register_read(stat.id)
 
     def _tombstone_path(self, session_id: str) -> Path:
         return self.persistence.path(session_id).with_suffix(".deleted")

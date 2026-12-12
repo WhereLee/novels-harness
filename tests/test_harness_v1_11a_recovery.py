@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -80,6 +81,120 @@ def test_end_replace_re_registers_read_models_for_mux(tmp_path: Path) -> None:
             opened = ws.receive_json()
             assert opened["type"] == "open"
             assert opened["snapshot"]["seq"] >= 2
+    harness.close()
+
+
+def test_end_replace_does_not_clobber_concurrent_runtime(
+    tmp_path: Path, monkeypatch
+) -> None:
+    harness, record = make_harness(tmp_path)
+    session_id = harness.create_session(record.id)["id"]
+    handle = harness.persistence.open(session_id, access="write")
+    handle.session.append("turn/start", {"turn": 1, "turn_id": "t1"})
+    handle.session.flush()
+    handle.close()
+
+    original = harness._register_read
+    paused = threading.Event()
+    release = threading.Event()
+    seen = {"calls": 0}
+
+    def slow_register(target: str) -> None:
+        seen["calls"] += 1
+        if seen["calls"] == 1:
+            paused.set()
+            release.wait(2)
+        original(target)
+
+    monkeypatch.setattr(harness, "_register_read", slow_register)
+    worker = threading.Thread(target=harness.end_replace, args=(record.id,))
+    worker.start()
+    assert paused.wait(2)
+
+    takeover: dict = {}
+
+    def emulated_submit() -> None:
+        # open_runtime takes the harness lock, opens the writer and registers
+        # the runtime session; a late read registration must not overwrite it.
+        with harness._lock:
+            writer = harness.persistence.open(session_id, access="write")
+            writer.session.append(
+                "ask/request", {"question": "替换后还在吗？", "options": ["在"]}
+            )
+            writer.session.flush()
+            harness.service.register(writer.session)
+            takeover["handle"] = writer
+            takeover["session"] = writer.session
+
+    submitter = threading.Thread(target=emulated_submit)
+    submitter.start()
+    time.sleep(0.2)
+    release.set()
+    worker.join(5)
+    submitter.join(5)
+    assert not worker.is_alive() and not submitter.is_alive()
+    try:
+        assert harness.service.session(session_id) is takeover["session"]
+        assert harness.service.snapshot(session_id)["seq"] == takeover["session"].seq
+    finally:
+        takeover["handle"].close()
+    harness.close()
+
+
+def test_delete_during_end_replace_keeps_other_sessions_registered(
+    tmp_path: Path, monkeypatch
+) -> None:
+    harness, record = make_harness(tmp_path)
+    kept = harness.create_session(record.id)["id"]
+    doomed = harness.create_session(record.id)["id"]
+    for session_id in (kept, doomed):
+        handle = harness.persistence.open(session_id, access="write")
+        handle.session.append("turn/start", {"turn": 1, "turn_id": "t1"})
+        handle.session.flush()
+        handle.close()
+
+    original = harness._register_read
+    paused = threading.Event()
+    release = threading.Event()
+    seen = {"calls": 0}
+
+    def slow_register(target: str) -> None:
+        seen["calls"] += 1
+        if seen["calls"] == 1:
+            paused.set()
+            release.wait(2)
+        original(target)
+
+    monkeypatch.setattr(harness, "_register_read", slow_register)
+    errors: list[Exception] = []
+
+    def replace() -> None:
+        try:
+            harness.end_replace(record.id)
+        except Exception as error:  # noqa: BLE001 - reported by the assertion
+            errors.append(error)
+
+    worker = threading.Thread(target=replace)
+    worker.start()
+    assert paused.wait(2)
+    completed = threading.Event()
+
+    def delete() -> None:
+        try:
+            harness.delete_session(doomed)
+        except Exception as error:  # noqa: BLE001 - reported by the assertion
+            errors.append(error)
+        completed.set()
+
+    deleter = threading.Thread(target=delete)
+    deleter.start()
+    release.set()
+    worker.join(5)
+    deleter.join(5)
+    assert not errors
+    assert completed.is_set()
+    assert kept in harness.service.session_ids()
+    assert doomed not in harness.service.session_ids()
     harness.close()
 
 
