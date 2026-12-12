@@ -20,15 +20,20 @@
 
 ## 证据
 
-**Evidence** `scripts/v1_10b_shadow.py:68-76`
+一次性脚本 `scripts/v1_10b_shadow.py` 随 V1-11b 删除（依赖已删的 `agent.py`）；以下为落盘产物。
 
-```python
-def run_new(library: Library, record) -> dict:
-    harness = ProductionHarness(library)
-    harness.bootstrap()
-    created = harness.create_session(record.id, "shadow")
-    session_id = created["id"]
-    runtime = harness.open_runtime(session_id)
+**Evidence** `docs/harness-v1/V1-10b-shadow.json:1-12`
+
+```json
+{
+  "generatedAt": "2026-12-11T22:14:02.644687+00:00",
+  "provenance": {
+    "commit": "2cb1d8defaf4cfb6c2d97413ffee07d4bf21dbf7",
+    "codeCommit": "dc63ba30a89c28e6d5105edd6c62cda9a11637b3",
+    "dirty": false,
+    "dirtyCode": false,
+    "codePaths": [
+      "src",
 ```
 
 ## Open items

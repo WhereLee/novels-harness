@@ -280,18 +280,20 @@ async startLocal(
 }
 ```
 
-**当前事实**：`_run_research()` 创建临时 `BookFriendAgent`，同步 `run_question()`，返回 brief；没有 child Session/id/lifecycle，也不传 `cancel_check`。
+**当前事实（V1-08 已闭环；V1-11b 删除旧路径）**：旧 `_run_research()` 随 `agent.py` 删除；研究子任务由 harness `SubagentRuntime` 承载 durable session、activation 收据、cancel 传播与 catalog/control 工具。
 
-**Evidence** `src/bookfriend/agent.py:2032-2085`
+**Evidence** `src/bookfriend/harness/subagent/runtime.py:299-310`
 
 ```python
-child = BookFriendAgent(
-    self.book, self.provider, self.model,
-    max_steps=8, max_tool_calls=6, time_budget_s=90.0,
-    mode="research", depth=self.depth + 1, max_depth=self.max_depth,
-)
-result = child.run_question(task, max_tool_calls=24)
-return {"brief": result.answer, "status": result.status, "tool_trace": result.tool_trace, "usage": result.usage}
+class SubagentRuntime:
+    """One process's subagent tree service over durable sessions."""
+
+    def __init__(
+        self,
+        *,
+        loop: AgentLoop,
+        persistence: SessionPersistence,
+        max_active_subagents: int = 8,
 ```
 
 **差距**：父 turn 阻塞；子 Agent 无 durable Session/无法恢复；父取消不传子；无 catalog/list/send/interrupt/wait；无容量/深度 runtime 错误；无 structured output/failure taxonomy；无 UI 子 Agent 面板。
@@ -407,21 +409,18 @@ export abstract class CompactionEngine extends Service {
 }
 ```
 
-**当前事实**：`compact_history`/`_maybe_compact` 在 agent 内手动摘要；`/api/sessions/{id}/compact` 调它；没有 durable bracket，没有自动 pressure/overflow 触发。
+**当前事实（V1-05 已闭环；V1-11b 删除旧路径）**：`agent.py` 的 `compact_history` 已删除；压缩由 harness `BasicCompactionEngine` 提供 durable 区间、pressure/overflow 触发与手动 maintenance 入口。
 
-**Evidence** `src/bookfriend/agent.py:433-448`
+**Evidence** `src/bookfriend/harness/compaction/engine.py:33-45`
 
 ```python
-def compact_history(
-    self,
-    history: list[dict[str, Any]],
-    *,
-    force: bool = True,
-    memory_anchors: dict[str, list[str]] | None = None,
-) -> tuple[...]:
-    usage = Usage()
-    compacted, meta = self._maybe_compact(...)
-    return compacted, meta, usage.as_dict()
+class BasicCompactionEngine:
+    def __init__(
+        self,
+        *,
+        ask_model: Callable[[SummaryInput], SummaryOutput],
+        meter: TokenMeter,
+        spec: CompactSpec,
 ```
 
 **差距**：压缩与 turn 生命周期没有锁关系；并发手动压缩/正常请求可能竞争；没有 token meter 统一；没有 surface replace 的可重放记录。

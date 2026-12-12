@@ -23,7 +23,7 @@
 | V1-09 | C10 | job 状态机 + owner fence + output ring + kill + 通知去重 + 重启恢复（`jobs/jobs/src/index.ts:89-114`、`jobs-local/src/index.ts:619-654/661-684`、`tool-jobs/src/index.ts:415-432`） | 非小说长任务（如全章统计） | 跨 owner 访问、输出无限增长、kill 后通知、进程重启不伪 running |
 | V1-10a | C11 | domain pack registry seam + 逐工具迁移 + 非小说 smoke 证明 core 通用 | 第二本非小说（代码/语料中未出现） | core import novel 类型检查、未注册工具执行、引用校验失败 |
 | V1-10b | C12 | 影子写差异表逐项关闭 + 全量会话 transcript parity + cutover（`17-migration-saas.md:88/204-208`） | 全部保留会话 | 任一差异未关闭、指纹变化后旧引用仍指向新正文 |
-| V1-11 | C13 | DSH 行为全矩阵 + 17 E2E + 崩溃/重启/多标签 + 首帧/首 token/长会话性能 | 真实长书 | 未解释的行为差异、性能超预算 |
+| V1-11 | C13 | DSH 行为全矩阵 + 17 E2E + 崩溃/重启/多标签 + 首帧/首 token/长会话性能 + knowledge 无人值守探针/ book-scoped job 映射（`tests/test_harness_v1_11b_*.py`） | 真实长书 + 机械钟表史 smoke | 未解释的行为差异、性能超预算、denied 工具可见、job 跨 book 泄漏 |
 
 ## 每 V1 的填写要求
 

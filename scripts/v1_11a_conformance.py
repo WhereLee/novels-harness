@@ -42,7 +42,10 @@ PYTEST_SEEDS = [
     ("C10", ["tests/test_harness_v1_09a_*.py", "tests/test_harness_v1_09b_*.py"]),
     ("C11", ["tests/test_harness_v1_10a_*.py"]),
     ("C12", ["tests/test_app_v1_10b_*.py"]),
-    ("C13", ["tests/test_harness_v1_11a_*.py"]),
+    ("C13", [
+        "tests/test_harness_v1_11a_*.py",
+        "tests/test_harness_v1_11b_*.py",
+    ]),
 ]
 
 ARTIFACT_CHECKS = {

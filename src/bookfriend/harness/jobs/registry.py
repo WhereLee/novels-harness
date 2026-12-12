@@ -105,6 +105,7 @@ class _TrackedJob:
     spill_paths: list[str | None] = field(default_factory=list)
     state: dict[str, Any] = field(default_factory=dict)
     tool_call: dict[str, Any] | None = None
+    scope: dict[str, Any] | None = None
 
 
 class JobRegistry:
@@ -322,6 +323,12 @@ class JobRegistry:
     def get(self, job_id: str, caller: str | None = None) -> JobView:
         with self._lock:
             return self._view(self._expect(job_id, caller))
+
+    def result(self, job_id: str, caller: str | None = None) -> str | None:
+        """Settled result payload, non-consuming (control-plane reads)."""
+
+        with self._lock:
+            return self._expect(job_id, caller).result
 
     def read(self, job_id: str, caller: str | None = None) -> JobRead:
         with self._lock:
@@ -543,6 +550,7 @@ class JobRegistry:
             cancel=hooks.cancel,
             state=state,
             tool_call=dict(spec.tool_call) if spec.tool_call is not None else None,
+            scope=dict(spec.scope) if spec.scope is not None else None,
         )
         state["job"] = job
         self._store[job_id] = job
@@ -589,6 +597,7 @@ class JobRegistry:
             finished_at=job.finished_at,
             output_total=job.ring.total,
             output_earliest=job.ring.earliest,
+            scope=dict(job.scope) if job.scope is not None else None,
             spill_paths=spill_paths,
         )
 
@@ -607,6 +616,8 @@ class JobRegistry:
         }
         if job.tool_call is not None:
             data["toolCall"] = dict(job.tool_call)
+        if job.scope is not None:
+            data["scope"] = dict(job.scope)
         try:
             if settlement is None:
                 session.append("job/registered", data)

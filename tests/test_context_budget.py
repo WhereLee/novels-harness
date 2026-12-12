@@ -99,9 +99,9 @@ def _result(
     history: list[dict[str, Any]] | None = None,
     trace: list[dict[str, Any]] | None = None,
 ):
-    from bookfriend.agent import QuestionResult
+    from bookfriend.harness.knowledge.probe import ProbeAnswer
 
-    return QuestionResult(
+    return ProbeAnswer(
         question=question,
         answer=answer,
         status="ok",

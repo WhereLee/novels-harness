@@ -77,6 +77,7 @@ class JobSpec:
     output_limit_bytes: int | None = None
     output: tuple[JobOutputSource, ...] = ()
     tool_call: Mapping[str, Any] | None = None
+    scope: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -114,6 +115,7 @@ class JobView:
     finished_at: int | None
     output_total: int
     output_earliest: int
+    scope: Mapping[str, Any] | None = None
     spill_paths: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
@@ -140,6 +142,8 @@ class JobView:
             data["exitCode"] = self.exit_code
         if self.finished_at is not None:
             data["finishedAt"] = self.finished_at
+        if self.scope is not None:
+            data["scope"] = dict(self.scope)
         if self.spill_paths:
             data["output"]["spillPaths"] = list(self.spill_paths)
         return data

@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from bookfriend.agent import QuestionResult
+from bookfriend.harness.knowledge.probe import ProbeAnswer
 from bookfriend.knowledge import (
     KnowledgeStore,
     PriorStore,
@@ -76,7 +76,7 @@ class FakeAgent:
         self.prior_id = prior_id
         self.holdout_fail = holdout_fail
 
-    def run_question(self, question: str) -> QuestionResult:
+    def run_question(self, question: str) -> ProbeAnswer:
         holdout = "王重阳" in question
         if self.prior_id == "p_good":
             if holdout and self.holdout_fail:
@@ -106,7 +106,7 @@ class FakeAgent:
                 if holdout
                 else []
             )
-        return QuestionResult(
+        return ProbeAnswer(
             question=question,
             answer=answer,
             status="ok",

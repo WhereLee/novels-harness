@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from bookfriend.agent import QuestionResult
+from bookfriend.harness.knowledge.probe import ProbeAnswer
 from bookfriend.evaluation import EvalRunner, _probe_set_hash
 from bookfriend.knowledge import KnowledgeStore, PriorVersion, ProbeCase
 from bookfriend.library import BookRecord
@@ -40,7 +40,7 @@ class FakeAgent:
     def __init__(self, good: bool):
         self.good = good
 
-    def run_question(self, question: str) -> QuestionResult:
+    def run_question(self, question: str) -> ProbeAnswer:
         holdout = "王重阳" in question
         if self.good:
             answer = "先天功" if holdout else "一灯用一阳指"
@@ -54,7 +54,7 @@ class FakeAgent:
         else:
             answer = "不知道"
             tool_trace = []
-        return QuestionResult(
+        return ProbeAnswer(
             question=question,
             answer=answer,
             status="ok",

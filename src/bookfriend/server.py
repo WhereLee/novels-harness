@@ -4,7 +4,6 @@ import asyncio
 import json
 import os
 import threading
-import uuid
 from collections import OrderedDict
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -24,11 +23,13 @@ from novel_harness.config import (
     get_provider_config,
     load_env,
 )
+from .app.probe import HarnessProbeRunner
 from .app.routes import create_production_router
 from .app.runtime import ProductionHarness
 from .harness.api.fastapi import create_router as create_harness_router
-from .harness.llm.compat import make_client, make_resilient_client
-from .agent import BookFriendAgent
+from .harness.jobs import JobError
+from .harness.knowledge import KnowledgeJobError, KnowledgeJobs
+from .harness.llm.compat import make_client
 from .book_map import build_book_map, write_book_map
 from .context import ContextBudget
 from .evaluation import EvalRunner
@@ -158,6 +159,8 @@ app.add_middleware(
 )
 library = Library(LIBRARY_ROOT)
 production_harness = ProductionHarness(library)
+production_harness.jobs.attach_controller()
+_knowledge_jobs = KnowledgeJobs(production_harness.jobs)
 app.include_router(create_harness_router(production_harness.service))
 app.include_router(create_production_router(production_harness))
 _metrics = MetricsStore()
@@ -168,9 +171,6 @@ _replacing_books: set[str] = set()
 _work_lock = threading.Lock()
 _active_lock = _work_lock
 _knowledge_lock = _work_lock
-_jobs: dict[str, dict[str, Any]] = {}
-_jobs_lock = threading.Lock()
-MAX_JOBS = 50
 _book_cache: OrderedDict[tuple[str, str], Any] = OrderedDict()
 _book_cache_lock = threading.Lock()
 _book_cache_size = max(
@@ -234,70 +234,45 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _prune_jobs_locked() -> None:
-    if len(_jobs) <= MAX_JOBS:
-        return
-    finished = [
-        item
-        for item in _jobs.items()
-        if item[1].get("status") != "running"
-    ]
-    ordered = sorted(
-        finished,
-        key=lambda item: str(item[1].get("created_at", "")),
-    )
-    for job_id, _job in ordered[: max(0, len(_jobs) - MAX_JOBS)]:
-        _jobs.pop(job_id, None)
-
-
-def _submit_job(
+def _submit_knowledge_job(
     book_id: str,
     kind: str,
     busy_detail: str,
     work: Callable[[], dict[str, Any]],
 ) -> dict[str, Any]:
-    """把长任务放到后台线程，立即返回 job_id 供轮询。
+    """Register the long task on the harness job registry (D-65)."""
 
-    同步接口会占住线程池并可能撞上网关超时；异步模式下网关只需短超时。
-    """
     if not _begin_knowledge_run(book_id):
         raise HTTPException(status_code=409, detail=busy_detail)
-    job_id = uuid.uuid4().hex[:12]
-    job: dict[str, Any] = {
-        "job_id": job_id,
-        "book_id": book_id,
-        "kind": kind,
-        "status": "running",
-        "result": None,
-        "error": "",
-        "created_at": _now_iso(),
-        "finished_at": "",
-    }
-    with _jobs_lock:
-        _jobs[job_id] = job
-        _prune_jobs_locked()
 
-    def runner() -> None:
+    def runner() -> dict[str, Any]:
         try:
-            job["result"] = work()
-            job["status"] = "succeeded"
-        except HTTPException as exc:
-            job["status"] = "failed"
-            job["error"] = str(exc.detail)[:300]
-        except Exception as exc:  # noqa: BLE001 - job must report, not crash
-            log.exception("bookfriend: 知识任务失败")
-            job["status"] = "failed"
-            job["error"] = f"{type(exc).__name__}: {exc}"[:300]
+            try:
+                return work()
+            except HTTPException as exc:
+                raise KnowledgeJobError(str(exc.detail)) from exc
         finally:
-            job["finished_at"] = _now_iso()
             _end_knowledge_run(book_id)
 
-    threading.Thread(target=runner, daemon=True).start()
+    try:
+        job_id = _knowledge_jobs.submit(
+            kind=kind,
+            book_id=book_id,
+            label=f"{kind} · {book_id}",
+            work=runner,
+        )
+    except JobError as error:
+        _end_knowledge_run(book_id)
+        if error.code == "JOB_LIMIT_REACHED":
+            raise HTTPException(
+                status_code=429, detail="后台任务太多，请稍后再试"
+            ) from error
+        raise HTTPException(status_code=500, detail=str(error)) from error
     return {
         "job_id": job_id,
         "kind": kind,
-        "status": job["status"],
-        "created_at": job["created_at"],
+        "status": "running",
+        "created_at": _now_iso(),
     }
 
 
@@ -449,50 +424,19 @@ def _profile_updater(
     return update
 
 
-def _make_agent(
+def _make_probe_runner(
     record: BookRecord,
     *,
-    token_calibration: float = 1.0,
     reading_prior: str = "",
     reading_prior_id: str = "",
-) -> BookFriendAgent:
-    model = get_model(MODEL_ALIAS)
-    provider = get_provider_config(model.provider)
-    if not provider.api_key:
+) -> HarnessProbeRunner:
+    if production_harness.provider is None:
         raise RuntimeError("未配置模型 API key")
-    book = _book_for(record)
-    profile = load_profile(record.profile_path)
-    reader_profile = load_reader(
-        record.root,
-        record.id,
-        legacy_profile_path=record.profile_path,
-    )
-    max_tokens = _env_int("BOOKFRIEND_MAX_OUTPUT_TOKENS", 4_096) or None
-    client = make_resilient_client(
-        provider,
-        model,
-        os.environ.get("BOOKFRIEND_FALLBACK_MODEL", ""),
-    )
-    return BookFriendAgent(
-        book,
-        provider,
-        model,
-        client=client,
-        max_steps=_env_int("BOOKFRIEND_MAX_STEPS", 12),
-        max_tool_calls=_env_int("BOOKFRIEND_MAX_TOOL_CALLS", 12),
-        time_budget_s=_env_float("BOOKFRIEND_TIME_BUDGET_S", 180.0),
-        max_tokens=max_tokens,
-        temperature=float(os.environ.get("BOOKFRIEND_TEMPERATURE", "0.5")),
-        budget=ContextBudget.from_env(),
-        token_calibration=token_calibration,
-        reading_prior=reading_prior,
-        reading_prior_id=reading_prior_id,
-        book_title=record.title,
-        profile=profile,
-        reader_profile=reader_profile,
-        memory_root=record.memory_root,
-        knowledge=KnowledgeStore(record.knowledge_root),
-        profile_update=_profile_updater(record),
+    return HarnessProbeRunner(
+        production_harness,
+        record,
+        reading_prior,
+        reading_prior_id,
     )
 
 
@@ -736,7 +680,7 @@ def build_book_map_endpoint(
 ) -> dict[str, Any]:
     record = _record_or_404(book_id)
     if async_mode:
-        return _submit_job(
+        return _submit_knowledge_job(
             book_id,
             "book_map",
             "这本书正在建阅读地图",
@@ -923,7 +867,7 @@ def _do_select_prior(
 ) -> dict[str, Any]:
     runner = PriorSelectionRunner(
         record,
-        lambda prior_text, prior_id: _make_agent(
+        lambda prior_text, prior_id: _make_probe_runner(
             record,
             reading_prior=prior_text,
             reading_prior_id=prior_id,
@@ -938,7 +882,7 @@ def _do_select_prior(
 def _do_eval(record: BookRecord, payload: EvalRunIn) -> dict[str, Any]:
     runner = EvalRunner(
         record,
-        lambda prior_text, prior_id: _make_agent(
+        lambda prior_text, prior_id: _make_probe_runner(
             record,
             reading_prior=prior_text,
             reading_prior_id=prior_id,
@@ -981,7 +925,7 @@ def knowledge_consolidate(
 ) -> dict[str, Any]:
     record = _record_or_404(book_id)
     if async_mode:
-        return _submit_job(
+        return _submit_knowledge_job(
             book_id,
             "consolidate",
             "这本书正在整理中",
@@ -1003,7 +947,7 @@ def knowledge_select_prior(
 ) -> dict[str, Any]:
     record = _record_or_404(book_id)
     if async_mode:
-        return _submit_job(
+        return _submit_knowledge_job(
             book_id,
             "select_prior",
             "这本书正在评估中",
@@ -1025,7 +969,7 @@ def knowledge_eval(
 ) -> dict[str, Any]:
     record = _record_or_404(book_id)
     if async_mode:
-        return _submit_job(
+        return _submit_knowledge_job(
             book_id,
             "eval",
             "这本书正在评测中",
@@ -1042,11 +986,10 @@ def knowledge_eval(
 @app.get("/api/books/{book_id}/knowledge/jobs/{job_id}")
 def knowledge_job(book_id: str, job_id: str) -> dict[str, Any]:
     _record_or_404(book_id)
-    with _jobs_lock:
-        job = _jobs.get(job_id)
-    if job is None or job.get("book_id") != book_id:
-        raise HTTPException(status_code=404, detail="找不到这个任务")
-    return dict(job)
+    try:
+        return _knowledge_jobs.poll(book_id, job_id)
+    except (KeyError, JobError):
+        raise HTTPException(status_code=404, detail="找不到这个任务") from None
 
 
 @app.get("/api/books/{book_id}/chapters/{seq}")

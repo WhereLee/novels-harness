@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from typing import Any
 
@@ -252,3 +253,48 @@ def test_journal_route_maps_session_errors(
 
     monkeypatch.setattr(server.production_harness, "journal_entries", corrupt)
     assert client.get("/api/sessions/bad/journal").status_code == 500
+
+
+def test_knowledge_async_job_returns_legacy_payload(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    book = upload_book(client)
+    monkeypatch.setattr(
+        server,
+        "_do_eval",
+        lambda _record, _payload: {"status": "insufficient", "runs": []},
+    )
+    response = client.post(
+        f"/api/books/{book['id']}/knowledge/eval?async=1",
+        json={},
+    )
+    assert response.status_code == 200, response.text
+    started = response.json()
+    assert started["status"] == "running"
+    assert started["kind"] == "eval"
+    assert started["job_id"]
+
+    deadline = time.monotonic() + 5
+    job: dict[str, Any] = started
+    while time.monotonic() < deadline:
+        job = client.get(
+            f"/api/books/{book['id']}/knowledge/jobs/{started['job_id']}"
+        ).json()
+        if job["status"] != "running":
+            break
+        time.sleep(0.01)
+    assert job["status"] == "succeeded"
+    assert job["result"] == {"status": "insufficient", "runs": []}
+    assert job["error"] == ""
+    assert job["book_id"] == book["id"]
+
+    missing = client.get(
+        f"/api/books/{book['id']}/knowledge/jobs/job-missing"
+    )
+    assert missing.status_code == 404
+    other = client.get(
+        "/api/books/no-such-book/knowledge/jobs/job-missing"
+    )
+    assert other.status_code == 404

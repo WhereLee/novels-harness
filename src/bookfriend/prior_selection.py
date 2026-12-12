@@ -8,7 +8,7 @@ import sys
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 from novel_harness.config import (
     PROJECT_ROOT,
@@ -18,7 +18,9 @@ from novel_harness.config import (
 )
 from .harness.llm.compat import make_client
 
-from .agent import BookFriendAgent
+if TYPE_CHECKING:
+    from .harness.knowledge.probe import ProbeAgent
+
 from .knowledge import (
     KnowledgeStore,
     PriorVersion,
@@ -27,7 +29,6 @@ from .knowledge import (
 )
 from .library import BookRecord, Library
 from .probe_judge import ProbeJudge
-from .profile import load_profile
 
 MAX_CANDIDATES = 3
 
@@ -220,7 +221,7 @@ class PriorSelectionRunner:
     def __init__(
         self,
         record: BookRecord,
-        agent_factory: Callable[[str, str], Any],
+        agent_factory: Callable[[str, str], ProbeAgent],
         *,
         judge: Any | None = None,
     ):
@@ -523,13 +524,6 @@ def _default_library_root() -> Path:
     return PROJECT_ROOT / "data" / "library"
 
 
-def _env_int(name: str, default: int) -> int:
-    try:
-        return int(os.environ.get(name, str(default)))
-    except ValueError:
-        return default
-
-
 def import_probes(
     store: Any,
     book_id: str,
@@ -621,41 +615,27 @@ def main(argv: list[str] | None = None) -> int:
     if not args.dry_run and not provider.api_key:
         print(f"{provider.name} 没有配置 API key", file=sys.stderr)
         return 2
-    book = record.book(library.root)
-    profile = load_profile(record.profile_path)
     client = None if args.dry_run else make_client(provider, model)
-    max_tokens = _env_int("BOOKFRIEND_MAX_OUTPUT_TOKENS", 4_096) or None
+    from .app.runtime import ProductionHarness
+    from .app.probe import build_probe_factory
 
-    def factory(prior_text: str, prior_id: str) -> BookFriendAgent:
-        return BookFriendAgent(
-            book,
-            provider,
-            model,
-            max_steps=_env_int("BOOKFRIEND_MAX_STEPS", 80),
-            max_tool_calls=_env_int("BOOKFRIEND_MAX_TOOL_CALLS", 60),
-            time_budget_s=float(
-                os.environ.get("BOOKFRIEND_TIME_BUDGET_S", "900")
-            ),
-            max_tokens=max_tokens,
-            temperature=float(
-                os.environ.get("BOOKFRIEND_TEMPERATURE", "0.5")
-            ),
-            reading_prior=prior_text,
-            reading_prior_id=prior_id,
-            book_title=record.title,
-            profile=profile,
-            memory_root=record.memory_root,
-            knowledge=KnowledgeStore(record.knowledge_root),
-            profile_update=None,
-            client=client,
+    harness = ProductionHarness(library)
+    if not args.dry_run and harness.provider is None:
+        print("harness 未配置模型 API key", file=sys.stderr)
+        return 2
+    try:
+        judge = None if args.dry_run else ProbeJudge(client)
+        runner = PriorSelectionRunner(
+            record,
+            build_probe_factory(harness, record),
+            judge=judge,
         )
-
-    judge = None if args.dry_run else ProbeJudge(client)
-    runner = PriorSelectionRunner(record, factory, judge=judge)
-    report = runner.run(
-        max_candidates=args.max_candidates,
-        dry_run=args.dry_run,
-    )
+        report = runner.run(
+            max_candidates=args.max_candidates,
+            dry_run=args.dry_run,
+        )
+    finally:
+        harness.close()
     print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
     return 0 if report.status in (
         "promoted",

@@ -45,6 +45,8 @@
 
 ### 6.1 新模块 `src/bookfriend/harness/knowledge/`
 
+> 分层修订（S3 实测）：core harness 纯净守卫禁止 `bookfriend.harness` import app/domain 层，因此组合 BookTools/novel pack/system prompt 的 runner 落在 `src/bookfriend/app/probe.py`；`harness/knowledge/` 只保留 core 的 `policy.py`、`jobs.py`、`ProbeAnswer`/`ProbeAgent`/事件折叠。对外 API 名称不变（`HarnessProbeRunner`/`build_probe_factory`/`knowledge_tool_filter`/`KnowledgeJobs`）。
+
 - `policy.py`
   - `KNOWLEDGE_DENY = ("ask_user", "update_reading_profile", "research")`
   - `knowledge_tool_filter(names: Iterable[str]) -> tuple[str, ...]`：从注册集减去 deny（allow 继承语义）。
@@ -81,7 +83,7 @@
 - 全量 pytest / ruff / vitest / build 绿；无 `BookFriendAgent`/`bookfriend.agent` 引用。
 - knowledge 三任务在 sync 与 async 模式下产出相同 report 结构（`EvalReport`/`SelectionReport`/`LibrarianResult` 字段不变，落盘不变）。
 - async job 端点返回 legacy 负载；成功/失败/未知/跨 book 语义与旧实现一致。
-- 探针策略：deny 集不进入 `AgentOptions.tool_filter`；trace 中不出现 denied 工具；deny 路径有反例测试。
+- 探针策略：deny 集不进入 `AgentOptions.tool_filter`；若模型仍请求 denied 工具，调用以 `UNKNOWN_TOOL` 错误回喂且不执行；deny 路径有反例测试。
 - 反例：探针模型请求 `ask_user` 时不得挂起（工具不可见/拒绝），runner 仍返回终态。
 - 非小说 fixture：knowledge 探针在 smoke 书（机械钟表史）上跑通一问一答（脚本消费者）。
 - G5 接线：server 端点 + CLI 两个消费者均走 harness runner。
@@ -96,7 +98,7 @@
 
 ## 9. Integration seams
 
-- 暴露：`build_book_system_text(record)`（app）、`HarnessProbeRunner`、`knowledge_tool_filter`、`KnowledgeJobs`、`JobSpec.scope`。
+- 暴露：`build_book_system_text(record)`（app）、`HarnessProbeRunner`（`bookfriend.app.probe`）、`knowledge_tool_filter`、`KnowledgeJobs`、`JobSpec.scope`。
 - 消费：`server.py` knowledge 端点、`evaluation.py`、`prior_selection.py`、`ProductionHarness.jobs`。
 - 不消费：chat `BookSessionRuntime` 保持原装配（仅改为调用共享 system-text 函数）。
 

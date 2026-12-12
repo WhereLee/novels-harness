@@ -1,0 +1,251 @@
+"""V1-11b: knowledge probes run unattended on the harness agent loop."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+from v1_04_helpers import ScriptedAdapter, error_script, text_script, tool_script
+
+from bookfriend.app.probe import HarnessProbeRunner
+from bookfriend.app.runtime import ProductionHarness
+from bookfriend.harness.knowledge import (
+    KNOWLEDGE_DENY,
+    fold_events,
+    knowledge_tool_filter,
+)
+from bookfriend.harness.llm import LlmRuntime, Route, RoutePlan, TokenUsage
+from bookfriend.library import BookRecord
+
+
+class StubLibrary:
+    def __init__(self, record: BookRecord, root: Path) -> None:
+        self.record = record
+        self.root = root
+
+    def list(self) -> list[BookRecord]:
+        return [self.record]
+
+    def get(self, book_id: str) -> BookRecord | None:
+        return self.record if book_id == self.record.id else None
+
+
+def make_probe(
+    tmp_path: Path,
+    scripts: list[Any],
+    *,
+    title: str = "测试书",
+    chapter_text: str = "原文。",
+) -> tuple[ProductionHarness, BookRecord, ScriptedAdapter, HarnessProbeRunner]:
+    record = BookRecord(
+        id="book-1", title=title, corpus_fingerprint="fp-probe"
+    ).bind(tmp_path / "library" / "book-1")
+    raw = record.root / "raw"
+    raw.mkdir(parents=True)
+    (raw / "manifest.json").write_text(
+        json.dumps(
+            {
+                "book": record.title,
+                "sections": [
+                    {
+                        "seq": 1,
+                        "kind": "chapter",
+                        "title": "第一章",
+                        "file": "0001.txt",
+                        "chars": len(chapter_text),
+                    }
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    (raw / "0001.txt").write_text(chapter_text, encoding="utf-8")
+    library = StubLibrary(record, tmp_path / "library")
+    harness = ProductionHarness(library, data_root=tmp_path / "data")
+
+    adapter = ScriptedAdapter(scripts)
+    harness.llm = LlmRuntime()
+    harness.llm.register_adapter(["scripted"], adapter)
+    harness.route_plan = RoutePlan(
+        routes=(Route(provider="scripted", model="scripted-model"),)
+    )
+    harness.model = SimpleNamespace(model="scripted-model", provider="scripted")
+    harness.provider = SimpleNamespace(
+        name="scripted",
+        api_key="test-key",
+        base_url="http://127.0.0.1:1",
+        timeout=5,
+        stream_timeout=None,
+        max_output_tokens=None,
+    )
+    return harness, record, adapter, HarnessProbeRunner(harness, record)
+
+
+def test_probe_answers_on_the_agent_loop(tmp_path: Path) -> None:
+    harness, _record, _adapter, runner = make_probe(
+        tmp_path,
+        [
+            text_script(
+                "一灯用一阳指",
+                usage=TokenUsage(input_tokens=12, output_tokens=7),
+            )
+        ],
+    )
+    try:
+        answer = runner.run_question("谁用一阳指？")
+    finally:
+        harness.close()
+
+    assert answer.status == "ok"
+    assert answer.question == "谁用一阳指？"
+    assert answer.answer == "一灯用一阳指"
+    assert answer.elapsed_ms >= 0
+    assert answer.usage["llm_calls"] == 1
+    assert answer.usage["prompt_tokens"] == 12
+    assert answer.usage["completion_tokens"] == 7
+    assert answer.usage["tool_calls"] == 0
+    assert answer.tool_trace == []
+
+
+def test_probe_tool_filter_denies_unattended_tools(tmp_path: Path) -> None:
+    harness, _record, adapter, runner = make_probe(
+        tmp_path, [text_script("ok")]
+    )
+    try:
+        runner.run_question("列出主要人物")
+    finally:
+        harness.close()
+
+    assert adapter.calls, "adapter never received a request"
+    names = [tool.name for tool in adapter.calls[0].tools or ()]
+    assert names, "probe request carried no tool schemas"
+    for denied in KNOWLEDGE_DENY:
+        assert denied not in names
+    assert "read_chapter" in names
+    assert knowledge_tool_filter(
+        ["ask_user", "read_chapter", "research", "update_reading_profile"]
+    ) == ("read_chapter",)
+
+
+def test_probe_failure_maps_to_failed(tmp_path: Path) -> None:
+    harness, _record, _adapter, runner = make_probe(tmp_path, [error_script()])
+    try:
+        answer = runner.run_question("这本书讲什么？")
+    finally:
+        harness.close()
+
+    assert answer.status == "failed"
+    assert answer.answer == ""
+    assert answer.tool_trace == []
+
+
+def test_fold_links_tool_observations_and_maps_abort() -> None:
+    events = [
+        SimpleNamespace(seq=1, type="turn/start", data={}, source_event_seqs=()),
+        SimpleNamespace(
+            seq=2,
+            type="tool/call",
+            data={"name": "read_chapter", "arguments": '{"chapter": 1}'},
+            source_event_seqs=(),
+        ),
+        SimpleNamespace(
+            seq=3,
+            type="tool/result",
+            data={"message": {"content": [{"type": "text", "text": "原文"}]}},
+            source_event_seqs=(2,),
+        ),
+        SimpleNamespace(
+            seq=4,
+            type="assistant/message",
+            data={
+                "message": {"content": [{"type": "text", "text": "回答"}]},
+                "usage": {
+                    "inputTokens": 5,
+                    "outputTokens": 2,
+                    "cacheReadTokens": 1,
+                },
+            },
+            source_event_seqs=(),
+        ),
+        SimpleNamespace(
+            seq=5,
+            type="turn/end",
+            data={"reason": {"kind": "aborted"}},
+            source_event_seqs=(),
+        ),
+    ]
+
+    answer, status, trace, tokens = fold_events(events)
+
+    assert status == "cancelled"
+    assert answer == "回答"
+    assert trace == [
+        {
+            "tool": "read_chapter",
+            "args": {"chapter": 1},
+            "observation": "原文",
+        }
+    ]
+    assert tokens["llm_calls"] == 1
+    assert tokens["prompt_tokens"] == 5
+    assert tokens["completion_tokens"] == 2
+    assert tokens["cached_tokens"] == 1
+    assert tokens["tool_calls"] == 1
+
+
+def test_fold_defaults_to_failed_without_terminal_reason() -> None:
+    events = [
+        SimpleNamespace(
+            seq=1,
+            type="assistant/message",
+            data={"message": {"content": [{"type": "text", "text": "半句"}]}},
+            source_event_seqs=(),
+        )
+    ]
+
+    answer, status, trace, tokens = fold_events(events)
+
+    assert status == "failed"
+    assert answer == "半句"
+    assert trace == []
+    assert tokens["llm_calls"] == 0
+
+
+def test_probe_runs_on_nonfiction_smoke_book(tmp_path: Path) -> None:
+    harness, _record, _adapter, runner = make_probe(
+        tmp_path,
+        [text_script("惠更斯在 1656 年制造了首座摆钟。")],
+        title="机械钟表史",
+        chapter_text="1656 年，惠更斯依据伽利略的摆研究制造了首座摆钟。",
+    )
+    try:
+        answer = runner.run_question("谁制造了第一座摆钟？")
+    finally:
+        harness.close()
+
+    assert answer.status == "ok"
+    assert "惠更斯" in answer.answer
+    assert answer.usage["llm_calls"] == 1
+
+
+def test_denied_tool_request_cannot_hang_the_probe(tmp_path: Path) -> None:
+    harness, _record, _adapter, runner = make_probe(
+        tmp_path,
+        [
+            tool_script("c1", "ask_user", '{"question": "要问谁？"}'),
+            text_script("无法提问，直接作答。"),
+        ],
+    )
+    try:
+        answer = runner.run_question("谁用一阳指？")
+    finally:
+        harness.close()
+
+    assert answer.status == "ok"
+    assert answer.answer == "无法提问，直接作答。"
+    assert answer.usage["tool_calls"] == 1
+    assert answer.tool_trace[0]["tool"] == "ask_user"
+    assert 'unknown tool "ask_user"' in answer.tool_trace[0]["observation"]

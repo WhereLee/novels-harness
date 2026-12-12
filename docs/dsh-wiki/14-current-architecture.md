@@ -3,7 +3,7 @@
 > 本页只描述当前仓库的事实，不评价 DSH。所有结论都引用本仓库源码；对 DSH 的对照放在 `15-current-gap.md`。
 > 目标：回答“我们现在的 harness 实际是什么形状、状态归谁、为什么继续加功能会变成补丁”。
 >
-> **V1-10b cutover（2026-12-12）**：聊天主路径已切到 harness；旧 `TurnRuntime`/`SessionMeta`/`BookPage`/`useTurnStream`/`novel_harness.llm`/旧 SSE 路由已删除或只读保留。本页保留 pre-cutover 考古结论，删除项以新 harness 路径替代并标注；`agent.py` 仅 knowledge eval/prior selection 仍在使用（D-57）。
+> **V1-10b cutover（2026-12-12）**：聊天主路径已切到 harness；旧 `TurnRuntime`/`SessionMeta`/`BookPage`/`useTurnStream`/`novel_harness.llm`/旧 SSE 路由已删除或只读保留。本页保留 pre-cutover 考古结论，删除项以新 harness 路径替代并标注；`agent.py` 已随 V1-11b 删除（D-57 关闭，knowledge 任务改走 harness 探针）。
 
 ## 1. 结论摘要
 
@@ -13,7 +13,7 @@
 | CUR-02 | 一个 turn 的生命周期由 `AgentLoop` + durable event log 驱动；浏览器经 mux 读 projection | `src/bookfriend/harness/agent/loop.py:99-140` |
 | CUR-03 | 会话持久化是 append-only JSONL 事件日志；turn/step/assistant/tool 都是 durable 事件 | `src/bookfriend/harness/session/session.py:37-80` |
 | CUR-04 | 会话状态归 event log + projection registry；前端只读 projection store | `src/bookfriend/harness/api/controller.py:27-60`, `web-next/src/harness/store.ts:45-70` |
-| CUR-05 | knowledge agent 仍是单类 `BookFriendAgent`，`run_question` 承担知识评测/prior selection（D-57） | `agent.py:450-466` |
+| CUR-05 | knowledge 探针已迁 harness `AgentLoop`（`HarnessProbeRunner`，V1-11b；D-57 关闭） | `app/probe.py:53-65` |
 | CUR-06 | 工具分发在 domain pack registry（V1-10a）：`BookTools.execute` 只做 registry 查询与旧错误契约适配 | `src/bookfriend/tools.py:87-104`, `src/bookfriend/domains/novel/pack.py` |
 | CUR-07 | LLM 唯一路径 = `LlmRuntime` + compat 门面；旧 `novel_harness.llm` 已删除 | `src/bookfriend/harness/llm/runtime.py:144-170`, `src/bookfriend/harness/llm/compat.py:343-352` |
 | CUR-08 | 前端消费 harness projection store/mux；旧 `BookPage`/`useTurnStream` 已删除 | `web-next/src/features/harness/HarnessBookPage.tsx:36-60`, `web-next/src/harness/useSessionRuntime.ts:12-40` |
@@ -89,36 +89,22 @@ class Session:
 
 ## 3. Agent 与工具
 
-### 3.1 单类 Agent
+### 3.1 单类 Agent（V1-11b 后已删除）
 
-【实现事实】`BookFriendAgent` 是唯一的 agent 实现；`run_question` 一个方法从构造 tools、拼 prompt、step loop、超时、quote retry、质量重写一直到 finalize。
+【实现事实】`BookFriendAgent` 随 V1-11b 删除（D-57 关闭）；知识评测/prior selection 改由 `HarnessProbeRunner` 在 harness `AgentLoop` 上以 ephemeral Session 执行，无人值守工具策略 deny `ask_user`/`update_reading_profile`/`research`。
 
-**Evidence** `src/bookfriend/agent.py:450-489`
+**Evidence** `src/bookfriend/app/probe.py:53-65`
 
 ```python
-def run_question(
-    self,
-    question: str,
-    history: list[dict[str, Any]] | None = None,
-    state: dict[str, Any] | None = None,
-    *,
-    max_tool_calls: int | None = None,
-    ...
-    memory_anchors: dict[str, list[str]] | None = None,
-) -> QuestionResult:
-    started = time.monotonic()
-    usage = Usage()
-    ...
-    tools = BookTools(
-        self.book,
-        web,
-        usage,
-        memory=self.memory,
-        book_map=self.book_map,
-        knowledge=self.knowledge,
-        research_runner=...,
-        profile_update=self.profile_update,
-    )
+def run_question(self, question: str) -> ProbeAnswer:
+    started = time.perf_counter()
+    session = Session(
+        SessionHeader(
+            id=f"probe-{uuid.uuid4().hex[:12]}",
+            created_at=int(time.time() * 1000),
+            cwd=str(self.record.root),
+            metadata={
+                "bookId": self.record.id,
 ```
 
 【判断】这是 application service，不是可替换的 agent loop。任何新能力（子 Agent、job、inbox、compaction）都只能继续往这个方法里加分支。
@@ -309,7 +295,7 @@ class InternalAuthMiddleware:
 - `src/bookfriend/turns.py`
 - `src/bookfriend/session.py`
 - `src/bookfriend/sessions.py`
-- `src/bookfriend/agent.py`（`run_question`、`_run_research`、工具/质量分支）
+- `src/bookfriend/agent.py`（V1-11b 已删除）
 - `src/bookfriend/tools.py`
 - `src/bookfriend/internal_auth.py`
 - `src/novel_harness/llm.py`（已删除）

@@ -8,7 +8,7 @@ import sys
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 from novel_harness.config import (
     PROJECT_ROOT,
@@ -18,7 +18,9 @@ from novel_harness.config import (
 )
 from .harness.llm.compat import make_client
 
-from .agent import BookFriendAgent
+if TYPE_CHECKING:
+    from .harness.knowledge.probe import ProbeAgent
+
 from .knowledge import KnowledgeStore, write_json_atomic
 from .library import BookRecord, Library
 from .probe_judge import ProbeJudge
@@ -30,7 +32,6 @@ from .prior_selection import (
     _score_condition,
     _usage_add,
 )
-from .profile import load_profile
 
 
 @dataclass
@@ -97,7 +98,7 @@ class EvalRunner:
     def __init__(
         self,
         record: BookRecord,
-        agent_factory: Callable[[str, str], Any],
+        agent_factory: Callable[[str, str], ProbeAgent],
         *,
         min_pass_rate: float = 0.8,
         judge: Any | None = None,
@@ -263,13 +264,6 @@ def _default_library_root() -> Path:
     return PROJECT_ROOT / "data" / "library"
 
 
-def _env_int(name: str, default: int) -> int:
-    try:
-        return int(os.environ.get(name, str(default)))
-    except ValueError:
-        return default
-
-
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="对当前 active 先验跑回归评测。"
@@ -312,42 +306,24 @@ def main(argv: list[str] | None = None) -> int:
     if not provider.api_key:
         print(f"{provider.name} 没有配置 API key", file=sys.stderr)
         return 2
-    book = record.book(library.root)
-    profile = load_profile(record.profile_path)
     client = make_client(provider, model)
-    max_tokens = _env_int("BOOKFRIEND_MAX_OUTPUT_TOKENS", 4_096) or None
+    from .app.runtime import ProductionHarness
+    from .app.probe import build_probe_factory
 
-    def factory(prior_text: str, prior_id: str) -> BookFriendAgent:
-        return BookFriendAgent(
-            book,
-            provider,
-            model,
-            max_steps=_env_int("BOOKFRIEND_MAX_STEPS", 80),
-            max_tool_calls=_env_int("BOOKFRIEND_MAX_TOOL_CALLS", 60),
-            time_budget_s=float(
-                os.environ.get("BOOKFRIEND_TIME_BUDGET_S", "900")
-            ),
-            max_tokens=max_tokens,
-            temperature=float(
-                os.environ.get("BOOKFRIEND_TEMPERATURE", "0.5")
-            ),
-            reading_prior=prior_text,
-            reading_prior_id=prior_id,
-            book_title=record.title,
-            profile=profile,
-            memory_root=record.memory_root,
-            knowledge=KnowledgeStore(record.knowledge_root),
-            profile_update=None,
-            client=client,
+    harness = ProductionHarness(library)
+    if harness.provider is None:
+        print("harness 未配置模型 API key", file=sys.stderr)
+        return 2
+    try:
+        runner = EvalRunner(
+            record,
+            build_probe_factory(harness, record),
+            min_pass_rate=args.min_pass_rate,
+            judge=ProbeJudge(client),
         )
-
-    runner = EvalRunner(
-        record,
-        factory,
-        min_pass_rate=args.min_pass_rate,
-        judge=ProbeJudge(client),
-    )
-    report = runner.run(include_holdout=not args.no_holdout)
+        report = runner.run(include_holdout=not args.no_holdout)
+    finally:
+        harness.close()
     print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
     return 0 if report.status == "passed" else 1
 
