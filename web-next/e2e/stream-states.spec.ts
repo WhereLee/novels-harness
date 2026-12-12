@@ -160,6 +160,56 @@ test("cancelled turn renders stopped state and keeps partial text", async ({
   expect(errors).toEqual([]);
 });
 
+test("tool phase shows a working placeholder until text arrives", async ({
+  page,
+  request,
+}) => {
+  const errors = trackErrors(page);
+  const picked = await pickSession(request);
+  const mux = new MuxMock({
+    sessionId: picked.session.id,
+    transcript: [],
+    active: null,
+    latest: null,
+    ask: null,
+    list: { id: picked.session.id },
+  });
+  await mux.install(page);
+  mockSubmit(page, async (body) => {
+    mux.emitTranscript(
+      [userEntry(body.clientMessageId ?? "u1", body.text ?? "", 1)],
+      {
+        active: mux.turn("running", ""),
+        list: { id: picked.session.id, message_count: 1 },
+      },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    mux.emitTranscript(
+      [
+        userEntry(body.clientMessageId ?? "u1", body.text ?? "", 1),
+        assistantEntry("回答", 2, "completed", 1),
+      ],
+      {
+        active: null,
+        latest: mux.turn("completed", "回答"),
+        list: { id: picked.session.id, message_count: 2 },
+      },
+    );
+  });
+
+  await page.goto(picked.url);
+  const composer = page.getByRole("textbox", { name: "输入问题" });
+  await composer.fill("谁在场？");
+  await composer.press("Enter");
+
+  const working = page.getByTestId("assistant-working");
+  await expect(working).toBeVisible();
+  await expect(working).toContainText("在翻书…");
+  await expect(page.getByText("回答")).toBeVisible();
+  await expect(working).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test("reconnect after dropped stream reloads without duplicate bubbles", async ({
   page,
   request,

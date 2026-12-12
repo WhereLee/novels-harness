@@ -1,6 +1,6 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { getBook } from "../../api";
 import type { BookRecord, ChatMessage, Citation, SessionSummary } from "../../types";
@@ -23,6 +23,7 @@ import { CitationDrawer } from "../citations/CitationDrawer";
 import { SessionSidebar } from "../sessions/SessionSidebar";
 import { Composer } from "../chat/Composer";
 import { MessageRow } from "../chat/MessageRow";
+import { Modal } from "../../ui/Modal";
 import { CloseIcon, MenuIcon, PlusIcon } from "../../ui/icons";
 
 function errorText(error: unknown): string {
@@ -68,6 +69,38 @@ export function HarnessBookPage() {
   const book = bookQuery.data?.book;
   const rows = useMemo(() => sessionsQuery.data ?? [], [sessionsQuery.data]);
   const sessions = book ? rowsToMessages(rows, book) : [];
+  const [pendingDelete, setPendingDelete] = useState<SessionSummary | null>(
+    null,
+  );
+
+  const remove = useMutation({
+    mutationFn: (session: SessionSummary) => deleteHarnessSession(session.id),
+    onSuccess: (_data, session) => {
+      setPendingDelete(null);
+      void queryClient.invalidateQueries({
+        queryKey: ["harness-sessions", bookId],
+      });
+      if (session.id === sessionId) {
+        const remaining = rows.filter((row) => row.id !== session.id);
+        navigate(
+          remaining[0]
+            ? `/books/${bookId}/sessions/${remaining[0].id}`
+            : `/books/${bookId}`,
+          { replace: true },
+        );
+      }
+    },
+    onError: (error) => {
+      setPendingDelete(null);
+      setErrorBanner(errorText(error));
+    },
+  });
+
+  const refreshSessions = useCallback(() => {
+    void queryClient.invalidateQueries({
+      queryKey: ["harness-sessions", bookId],
+    });
+  }, [queryClient, bookId]);
 
   const createSession = create.mutate;
   const preferredSession = searchParams.get("session");
@@ -120,37 +153,50 @@ export function HarnessBookPage() {
   }
 
   return (
-    <HarnessBookShell
-      book={book}
-      sessionId={sessionId}
-      sessions={sessions}
-      rows={rows}
-      onNew={() => create.mutate()}
-      onSelect={(session) =>
-        navigate(`/books/${bookId}/sessions/${session.id}`)
-      }
-      onDelete={async (session) => {
-        if (!window.confirm("删除这段对话？删除后不能恢复。")) return;
-        try {
-          await deleteHarnessSession(session.id);
-          void queryClient.invalidateQueries({
-            queryKey: ["harness-sessions", bookId],
-          });
-          if (session.id === sessionId) {
-            const remaining = rows.filter((row) => row.id !== session.id);
-            navigate(
-              remaining[0]
-                ? `/books/${bookId}/sessions/${remaining[0].id}`
-                : `/books/${bookId}`,
-              { replace: true },
-            );
-          }
-        } catch (error) {
-          setErrorBanner(errorText(error));
+    <>
+      <HarnessBookShell
+        book={book}
+        sessionId={sessionId}
+        sessions={sessions}
+        rows={rows}
+        onNew={() => create.mutate()}
+        onSelect={(session) =>
+          navigate(`/books/${bookId}/sessions/${session.id}`)
         }
-      }}
-      onBookStatus={(status) => setErrorBanner(status)}
-    />
+        onDelete={(session) => setPendingDelete(session)}
+        onSessionsChanged={refreshSessions}
+        onBookStatus={(status) => setErrorBanner(status)}
+      />
+      <Modal
+        open={Boolean(pendingDelete)}
+        onOpenChange={(open) => {
+          if (!open && !remove.isPending) setPendingDelete(null);
+        }}
+        title="删除这段对话？"
+        description={
+          pendingDelete
+            ? `「${pendingDelete.title || "新对话"}」删除后不能恢复。`
+            : undefined
+        }
+      >
+        <div className="form-actions">
+          <button
+            className="ghost-button"
+            onClick={() => setPendingDelete(null)}
+            disabled={remove.isPending}
+          >
+            取消
+          </button>
+          <button
+            className="primary-button"
+            onClick={() => pendingDelete && remove.mutate(pendingDelete)}
+            disabled={remove.isPending}
+          >
+            {remove.isPending ? "正在删除…" : "删除"}
+          </button>
+        </div>
+      </Modal>
+    </>
   );
 }
 
@@ -162,6 +208,7 @@ type ShellProps = {
   onNew: () => void;
   onSelect: (session: SessionSummary) => void;
   onDelete: (session: SessionSummary) => void;
+  onSessionsChanged: () => void;
   onBookStatus: (status: string) => void;
 };
 
@@ -173,6 +220,7 @@ function HarnessBookShell({
   onNew,
   onSelect,
   onDelete,
+  onSessionsChanged,
   onBookStatus,
 }: ShellProps) {
   const navigate = useNavigate();
@@ -197,6 +245,12 @@ function HarnessBookShell({
     const node = scrollRef.current;
     if (node) node.scrollTop = node.scrollHeight;
   }, [messages.length, draftTurn?.text, ask?.question]);
+
+  const wasRunning = useRef(false);
+  useEffect(() => {
+    if (wasRunning.current && !running) onSessionsChanged();
+    wasRunning.current = running;
+  }, [running, onSessionsChanged]);
 
   useEffect(() => {
     onBookStatus(
@@ -326,6 +380,22 @@ function HarnessBookShell({
                         <span>在翻书…</span>
                       </div>
                       {draftTurn.text && <p>{draftTurn.text}</p>}
+                    </div>
+                  </article>
+                )}
+                {running && !draftTurn && (
+                  <article
+                    className="message-assistant"
+                    data-testid="assistant-working"
+                  >
+                    <div className="assistant-mark" aria-hidden="true">
+                      书
+                    </div>
+                    <div className="assistant-content">
+                      <div className="status-line" aria-live="polite">
+                        <span className="status-dot" />
+                        <span>在翻书…</span>
+                      </div>
                     </div>
                   </article>
                 )}

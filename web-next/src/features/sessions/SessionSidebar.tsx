@@ -139,7 +139,7 @@ export function SessionSidebar({
       </div>
 
       <div className="sidebar-foot">
-        引用都能回到原文；没有引用的地方会明确标出来。
+        引用都回到原文；没有引用会明确标出。
       </div>
     </>
   );

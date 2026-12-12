@@ -79,22 +79,19 @@ test("deleting the active session asks in-app and leaves a usable page", async (
   const activeRow = page.locator(".session-row-wrap", {
     has: page.locator(".session-row.is-active"),
   });
-  const messages: string[] = [];
-  page.once("dialog", async (dialog) => {
-    messages.push(dialog.message());
-    await dialog.dismiss();
-  });
   await activeRow.getByRole("button", { name: /删除会话/ }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("删除这段对话？")).toBeVisible();
+  await dialog.getByRole("button", { name: "取消" }).click();
+  await expect(dialog).toBeHidden();
   await expect(page).toHaveURL(new RegExp(created.id));
 
-  page.once("dialog", async (dialog) => {
-    await dialog.accept();
-  });
   await activeRow.getByRole("button", { name: /删除会话/ }).click();
+  await dialog.getByRole("button", { name: "删除", exact: true }).click();
 
   await expect(page).not.toHaveURL(new RegExp(created.id));
   await expect(page.getByRole("textbox", { name: "输入问题" })).toBeVisible();
-  expect(messages[0]).toContain("删除这段对话？");
   expect(failed).toEqual([]);
   expect(errors).toEqual([]);
 });

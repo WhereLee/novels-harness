@@ -193,6 +193,12 @@
   color: var(--faint);
   font-size: var(--text-xs);
   white-space: nowrap;
+  border-left: 1px solid var(--line-soft);
+  padding-left: 10px;
+  min-width: 0;
+  max-width: 48%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .book-body {
@@ -569,9 +575,9 @@
   border: 0;
   border-bottom: 1px solid var(--line-strong, var(--line));
   background: transparent;
-  color: var(--muted);
+  color: var(--ink-soft);
   font-family: var(--font-ui);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.8;
   transition: color var(--motion-fast) var(--ease-out);
 }

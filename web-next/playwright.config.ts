@@ -1,5 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
+const BASE_URL = process.env.PLAYWRIGHT_BASE_URL || "http://127.0.0.1:8000";
+
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: false,
@@ -9,7 +11,7 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   reporter: [["list"]],
   use: {
-    baseURL: "http://127.0.0.1:8000",
+    baseURL: BASE_URL,
     locale: "zh-CN",
     timezoneId: "Asia/Shanghai",
     channel: process.env.PLAYWRIGHT_CHANNEL || "chrome",
@@ -38,7 +40,7 @@ export default defineConfig({
   ],
   webServer: {
     command: "bookfriend --host 127.0.0.1 --port 8000",
-    url: "http://127.0.0.1:8000/api/health",
+    url: `${BASE_URL}/api/health`,
     reuseExistingServer: true,
     timeout: 60_000,
   },
