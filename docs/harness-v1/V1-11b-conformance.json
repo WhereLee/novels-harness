@@ -1,9 +1,9 @@
 {
   "stage": "V1-11b",
-  "generatedAt": "2026-12-12T02:21:39Z",
+  "generatedAt": "2026-12-12T13:42:52Z",
   "provenance": {
-    "commit": "35237fcbf209557c8080e2b322fc79dd12d05bbe",
-    "codeCommit": "35237fcbf209557c8080e2b322fc79dd12d05bbe",
+    "commit": "bd5d43163d8b9b5c3a6805bd2a7bc788980d3ed0",
+    "codeCommit": "bd5d43163d8b9b5c3a6805bd2a7bc788980d3ed0",
     "dirty": true,
     "dirtyCode": false,
     "codePaths": [
@@ -32,8 +32,8 @@
       "skipped": 0,
       "errors": 0,
       "exitCode": 0,
-      "elapsedMs": 1793,
-      "summary": "32 passed in 0.43s",
+      "elapsedMs": 2202,
+      "summary": "32 passed in 0.96s",
       "skipReasons": [],
       "status": "passed"
     },
@@ -60,8 +60,8 @@
       "skipped": 0,
       "errors": 0,
       "exitCode": 0,
-      "elapsedMs": 4708,
-      "summary": "107 passed in 3.36s",
+      "elapsedMs": 4580,
+      "summary": "107 passed in 3.32s",
       "skipReasons": [],
       "status": "passed"
     },
@@ -82,8 +82,8 @@
       "skipped": 4,
       "errors": 0,
       "exitCode": 0,
-      "elapsedMs": 1796,
-      "summary": "69 passed, 4 skipped in 0.40s",
+      "elapsedMs": 1585,
+      "summary": "69 passed, 4 skipped in 0.36s",
       "skipReasons": [
         "130: set RUN_LIVE_LLM=1 to run real provider smoke tests",
         "163: set RUN_LIVE_LLM=1 to run real provider smoke tests"
@@ -107,8 +107,8 @@
       "skipped": 0,
       "errors": 0,
       "exitCode": 0,
-      "elapsedMs": 2523,
-      "summary": "69 passed in 1.15s",
+      "elapsedMs": 2343,
+      "summary": "69 passed in 1.11s",
       "skipReasons": [],
       "status": "passed"
     },
@@ -126,7 +126,7 @@
       "skipped": 0,
       "errors": 0,
       "exitCode": 0,
-      "elapsedMs": 1650,
+      "elapsedMs": 1669,
       "summary": "33 passed in 0.40s",
       "skipReasons": [],
       "status": "passed"
@@ -144,7 +144,7 @@
       "skipped": 0,
       "errors": 0,
       "exitCode": 0,
-      "elapsedMs": 1525,
+      "elapsedMs": 1443,
       "summary": "21 passed in 0.23s",
       "skipReasons": [],
       "status": "passed"
@@ -167,8 +167,8 @@
       "skipped": 0,
       "errors": 0,
       "exitCode": 0,
-      "elapsedMs": 2151,
-      "summary": "51 passed in 0.85s",
+      "elapsedMs": 2148,
+      "summary": "51 passed in 0.87s",
       "skipReasons": [],
       "status": "passed"
     },
@@ -190,8 +190,8 @@
       "skipped": 0,
       "errors": 0,
       "exitCode": 0,
-      "elapsedMs": 11536,
-      "summary": "53 passed in 10.19s",
+      "elapsedMs": 11320,
+      "summary": "53 passed in 10.04s",
       "skipReasons": [],
       "status": "passed"
     },
@@ -212,8 +212,8 @@
       "skipped": 0,
       "errors": 0,
       "exitCode": 0,
-      "elapsedMs": 2734,
-      "summary": "68 passed in 1.42s",
+      "elapsedMs": 2707,
+      "summary": "68 passed in 1.41s",
       "skipReasons": [],
       "status": "passed"
     },
@@ -229,8 +229,8 @@
       "skipped": 0,
       "errors": 0,
       "exitCode": 0,
-      "elapsedMs": 1880,
-      "summary": "31 passed in 0.59s",
+      "elapsedMs": 1775,
+      "summary": "31 passed in 0.55s",
       "skipReasons": [],
       "status": "passed"
     },
@@ -248,8 +248,8 @@
       "skipped": 0,
       "errors": 0,
       "exitCode": 0,
-      "elapsedMs": 3333,
-      "summary": "64 passed in 2.03s",
+      "elapsedMs": 3697,
+      "summary": "64 passed in 2.42s",
       "skipReasons": [],
       "status": "passed"
     },
@@ -304,14 +304,14 @@
         "tests\\test_harness_v1_11b_jobs.py",
         "tests\\test_harness_v1_11b_probe.py"
       ],
-      "collected": 34,
-      "passed": 34,
+      "collected": 35,
+      "passed": 35,
       "failed": 0,
       "skipped": 0,
       "errors": 0,
       "exitCode": 0,
-      "elapsedMs": 6315,
-      "summary": "34 passed in 5.01s",
+      "elapsedMs": 6415,
+      "summary": "35 passed in 5.15s",
       "skipReasons": [],
       "status": "passed"
     },
@@ -323,21 +323,21 @@
           "file": "V1-11a-e2e.json",
           "exists": true,
           "status": "passed",
-          "commit": "35237fcbf209557c8080e2b322fc79dd12d05bbe",
+          "commit": "bd5d43163d8b9b5c3a6805bd2a7bc788980d3ed0",
           "dirtyCode": false
         },
         {
           "file": "V1-11a-recovery.json",
           "exists": true,
           "status": "passed",
-          "commit": "35237fcbf209557c8080e2b322fc79dd12d05bbe",
+          "commit": "bd5d43163d8b9b5c3a6805bd2a7bc788980d3ed0",
           "dirtyCode": false
         },
         {
           "file": "V1-11a-perf.json",
           "exists": true,
           "status": "passed",
-          "commit": "35237fcbf209557c8080e2b322fc79dd12d05bbe",
+          "commit": "bd5d43163d8b9b5c3a6805bd2a7bc788980d3ed0",
           "dirtyCode": false
         },
         {
@@ -379,8 +379,8 @@
       "tests": 72,
       "testFiles": 8,
       "exitCode": 0,
-      "elapsedMs": 1658,
-      "summary": "   Duration  368ms (import 39%, tests 30%, worker 17%, transform 14%)",
+      "elapsedMs": 1707,
+      "summary": "   Duration  393ms (import 36%, tests 31%, transform 19%, worker 14%)",
       "status": "passed"
     }
   ],
