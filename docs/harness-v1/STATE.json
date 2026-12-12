@@ -49,7 +49,7 @@
     }
   ],
   "workflow": "S0 范围裁决 -> S1 取证 -> S2 设计 -> S3 确认 -> S4 实现 -> S5 回归 -> S6 自审 -> S7 独立审查 -> S8 修复复审 -> S9 接线 -> S10 文档同步 -> S11 提交 -> S12 下一阶段；Gate G0-G6 见 docs/开发404.md §5",
-  "last_commit": "bd5d431",
+  "last_commit": "3bc6ba7",
   "updated_at": "2026-12-12",
   "user_authorization": {
     "date": "2026-12-11",
