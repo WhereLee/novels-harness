@@ -239,6 +239,7 @@ function HarnessBookShell({
   const [stopError, setStopError] = useState("");
   const citationTrigger = useRef<HTMLElement | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const stickRef = useRef(true);
 
   const row = rows.find((item) => item.id === sessionId);
   const messages = useMemo(() => readerMessages(state), [state]);
@@ -253,10 +254,32 @@ function HarnessBookShell({
     [state, turn],
   );
 
-  useEffect(() => {
+  const scrollToBottom = useCallback(() => {
     const node = scrollRef.current;
     if (node) node.scrollTop = node.scrollHeight;
-  }, [messages.length, draftTurn?.text, ask?.question]);
+  }, []);
+
+  // Follow the stream only while the reader stays at the bottom; once they
+  // scroll up to read, new deltas must not yank the page down again.
+  useEffect(() => {
+    stickRef.current = true;
+    scrollToBottom();
+  }, [sessionId, scrollToBottom]);
+
+  useEffect(() => {
+    if (stickRef.current) scrollToBottom();
+  }, [messages.length, draftTurn?.text, turn?.reasoning, scrollToBottom]);
+
+  useEffect(() => {
+    scrollToBottom();
+  }, [ask?.question, scrollToBottom]);
+
+  const followScroll = () => {
+    const node = scrollRef.current;
+    if (!node) return;
+    const distance = node.scrollHeight - node.scrollTop - node.clientHeight;
+    stickRef.current = distance < 64;
+  };
 
   const wasRunning = useRef(false);
   useEffect(() => {
@@ -274,6 +297,7 @@ function HarnessBookShell({
     const text = draft.trim();
     if (!text || running) return;
     setDraft("");
+    stickRef.current = true;
     void submit(text);
   };
 
@@ -363,7 +387,7 @@ function HarnessBookShell({
         </Dialog.Root>
 
         <main className="chat-pane">
-          <div className="chat-scroll" ref={scrollRef}>
+          <div className="chat-scroll" ref={scrollRef} onScroll={followScroll}>
             <div className="chat-inner">
               {messages.length === 0 && !running && !ask && (
                 <section className="empty-chat">
@@ -414,6 +438,7 @@ function HarnessBookShell({
                             className="ghost-button"
                             onClick={() => {
                               setDraft(option);
+                              stickRef.current = true;
                               void submit(option);
                             }}
                           >

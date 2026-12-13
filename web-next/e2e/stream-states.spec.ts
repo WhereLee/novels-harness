@@ -332,6 +332,97 @@ test("live turn streams draft text and shows model thinking", async ({
   expect(errors).toEqual([]);
 });
 
+test("streaming follows the bottom until the reader scrolls up", async ({
+  page,
+  request,
+}) => {
+  const errors = trackErrors(page);
+  const picked = await pickSession(request);
+  const filler = Array.from({ length: 24 }, (_, index) => index).flatMap(
+    (index) => [
+      userEntry(`f-u${index}`, `旧问题 ${index}`, index * 2 + 1),
+      assistantEntry(
+        `旧回答 ${index}。${"内容".repeat(40)}`,
+        index * 2 + 2,
+        "completed",
+        index + 1,
+      ),
+    ],
+  );
+  const mux = new MuxMock({
+    sessionId: picked.session.id,
+    transcript: filler,
+    active: null,
+    latest: null,
+    ask: null,
+    list: { id: picked.session.id, message_count: filler.length },
+  });
+  await mux.install(page);
+  const liveTurn = (text: string) => ({
+    turn: 99,
+    turn_id: "",
+    status: "running",
+    started_at: Date.now(),
+    last_event_seq: 200,
+    step: 1,
+    text,
+    reasoning: "",
+  });
+  let streamUser: ReturnType<typeof userEntry> | null = null;
+  mockSubmit(page, async (body) => {
+    streamUser = userEntry(
+      body.clientMessageId ?? "u1",
+      body.text ?? "",
+      filler.length + 1,
+    );
+    mux.emitTranscript([...filler, streamUser], {
+      active: liveTurn("第一段答案。\n\n"),
+      list: { id: picked.session.id, message_count: filler.length + 1 },
+    });
+  });
+
+  await page.goto(picked.url);
+  const composer = page.getByRole("textbox", { name: "输入问题" });
+  await composer.fill("继续说说");
+  await composer.press("Enter");
+  await expect(page.getByText("第一段答案。")).toBeVisible();
+
+  const scroller = page.locator(".chat-scroll");
+  const distance = () =>
+    scroller.evaluate(
+      (el) => el.scrollHeight - el.scrollTop - el.clientHeight,
+    );
+  await expect.poll(distance).toBeLessThan(8);
+
+  await scroller.evaluate((el) => {
+    el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight - 600);
+  });
+  await page.waitForTimeout(150);
+  const pinned = await scroller.evaluate((el) => el.scrollTop);
+  expect(pinned).toBeGreaterThan(0);
+
+  mux.emitTranscript([...filler, streamUser!], {
+    active: liveTurn(`第一段答案。\n\n${"第二段还在写。".repeat(80)}`),
+    list: { id: picked.session.id, message_count: filler.length + 1 },
+  });
+  await page.waitForTimeout(400);
+  const held = await scroller.evaluate((el) => el.scrollTop);
+  expect(Math.abs(held - pinned)).toBeLessThan(4);
+
+  await scroller.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await page.waitForTimeout(150);
+  mux.emitTranscript([...filler, streamUser!], {
+    active: liveTurn(
+      `第一段答案。\n\n${"第二段还在写。".repeat(80)}\n\n${"第三段也来了。".repeat(60)}`,
+    ),
+    list: { id: picked.session.id, message_count: filler.length + 1 },
+  });
+  await expect.poll(distance).toBeLessThan(8);
+  expect(errors).toEqual([]);
+});
+
 test("reconnect after dropped stream reloads without duplicate bubbles", async ({
   page,
   request,
