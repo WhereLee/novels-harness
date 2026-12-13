@@ -56,3 +56,33 @@ P5/P6 已交付：quota-gateway 进程的 JWT 校验、`/api/auth/**` 与 `/comm
 
 补充（2026-12-13）：存量会话回填使用 `platform/scripts/backfill_session_owners.py`（前置：书已通过 C3 导入 core 并归属 `BTXT_ADMIN_USER_ID`）；网关生产 profile 下内部密钥缺失即启动失败。
 
+## V2-D07 容器资源上限修订（覆盖冻结架构 §12 资源列）
+
+日期：2026-12-14。状态：生效。
+
+**冲突**：冻结架构 `docs/ARCHITECTURE_foundation.md` §12（行 248-254）资源列（mysql 1.5G / redis 256M / kafka 1G / core 1G / gateway 512M / python-ai 1.5G / prometheus 512M，合计约 6.3G）与计划 v2.4 决策 6 的实配（6080MiB）不一致；G0-B 预算表与 compose 按后者落地，审计 A-B1 要求以 ADR 显式修订。
+
+**决定**：资源上限以 `docs/PLAN_5Y_UPGRADE_20261213.md` §5 决策 6 与 `docs/RESOURCE_BUDGET_20261213.md` §3 为唯一运行口径，覆盖架构 §12 资源列：
+
+| 服务 | 架构 §12 旧值 | 现行值（MiB） |
+|---|---|---|
+| mysql | 1.5G | 1280 |
+| redis | 256M | 192 |
+| kafka | 1G（堆 512M） | 1152（堆仍 `-Xmx512m`） |
+| commerce-core | 1G | 896 |
+| quota-gateway | 512M | 640 |
+| python-ai | 1.5G | 768（planned） |
+| prometheus | 512M | 320（planned） |
+| rabbitmq | 未列 | 256（planned） |
+| grafana | 未列 | 192（planned） |
+| jaeger | 未列 | 320（planned） |
+| node-exporter | 未列 | 64（planned） |
+
+合计 6080MiB≈5.94GiB；加 OS≤1G ≤7.0G < 宿主 7.35GiB；6144MiB 为含 OS 余度的上限口径。`MaxRAMPercentage=60`、`ExitOnOutOfMemoryError`、Kafka 堆 512M 不变。
+
+**理由**：固定 4C8G 下按 v2.4 实际组合统一预算，避免架构表、预算表、compose 三处漂移；E14 锚点即以 6080MiB 计量。任何数字变更须先改预算表并过 `scripts/resource_budget_check.py`，再改 compose。
+
+**SHA 处置**：本次不修改冻结架构正文，V2-D05 的 SHA 保持 `9ac7c0bc…`；本 ADR 是 §12 资源列的唯一修订记录。架构正文若随 H1 重冻结，再按 V2-D05 生成新 SHA 并保留旧值。
+
+**回链**：`docs/RESOURCE_BUDGET_20261213.md` §1/§3；`platform/docker-compose.yml`；`docs/ops/RUNBOOK_20261213.md` 资源/部署段。
+

@@ -1,5 +1,6 @@
 package com.btxt.foundation.core.config;
 
+import com.btxt.foundation.common.security.DevSecrets;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -29,14 +30,18 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 @Configuration
 public class SecurityConfig {
 
-    private static final String DEV_SECRET_PREFIX = "dev-only";
+    private static final String PROD_GUARD_MESSAGE =
+            "生产环境必须设置 BTXT_JWT_SECRET，禁止使用空白或开发占位值"
+                    + "（dev-secret/change-me/dev-only*）";
 
     private final String secret;
 
     public SecurityConfig(Environment environment,
                           @Value("${btxt.security.jwt-secret}") String secret) {
-        if (environment.matchesProfiles("prod") && secret.startsWith(DEV_SECRET_PREFIX)) {
-            throw new IllegalStateException("生产环境必须设置 BTXT_JWT_SECRET，禁止使用开发默认密钥");
+        // G0-M：prod 下与内部密钥守卫同口径，拒绝空白与公开 dev 占位值（trim 后判断）。
+        // G0-O：占位值判定收敛到 common DevSecrets（大小写不敏感）。
+        if (environment.matchesProfiles("prod") && DevSecrets.isPlaceholder(secret)) {
+            throw new IllegalStateException(PROD_GUARD_MESSAGE);
         }
         this.secret = secret;
     }

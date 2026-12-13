@@ -39,8 +39,11 @@ public class GatewayProxyController {
     private final String pythonBaseUrl;
     private final String commerceBaseUrl;
     private final String contextSecret;
+    /** 契约 §10：未配置内部密钥时仅 local profile 允许无签名 dev 直通，其余 profile 一律拒绝。 */
+    private final boolean pythonForwardBlocked;
 
     public GatewayProxyController(GatewayUpstream upstream, CoreInternalClient core, JsonMapper json,
+                                  org.springframework.core.env.Environment environment,
                                   @Value("${btxt.gateway.python-base-url:http://python-ai:8000}") String pythonBaseUrl,
                                   @Value("${btxt.gateway.commerce-base-url:http://commerce-core:8081}") String commerceBaseUrl,
                                   @Value("${btxt.gateway.context-secret:}") String contextSecret) {
@@ -50,6 +53,8 @@ public class GatewayProxyController {
         this.pythonBaseUrl = trimTrailingSlash(pythonBaseUrl);
         this.commerceBaseUrl = trimTrailingSlash(commerceBaseUrl);
         this.contextSecret = contextSecret;
+        this.pythonForwardBlocked = (contextSecret == null || contextSecret.isBlank())
+                && !environment.matchesProfiles("local");
     }
 
     @RequestMapping("/commerce/**")
@@ -77,6 +82,14 @@ public class GatewayProxyController {
         if (isWebSocketUpgrade(request)) {
             writeError(response, HttpServletResponse.SC_NOT_IMPLEMENTED, "UNAVAILABLE", "WS 代理未启用",
                     "mux 隧道仅支持 /api/remote.mux（ticket 鉴权）", GatewaySecurityConfig.requestId(request));
+            return;
+        }
+        if (pythonForwardBlocked) {
+            // 契约 §10：覆盖全部 Python 转发路径（普通/编码 HTTP、session create/delete、legacy 与 books 归属前置）。
+            writeError(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE, "UNAVAILABLE",
+                    "网关未配置内部密钥，禁止转发 Python",
+                    "dev 本地直通仅限 local profile；请设置 BOOKFRIEND_INTERNAL_AUTH_SECRET",
+                    GatewaySecurityConfig.requestId(request));
             return;
         }
         long userId = subjectOf(jwt, response, request);

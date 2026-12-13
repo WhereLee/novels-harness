@@ -1,0 +1,28 @@
+# btxt V2 gitleaks 配置（gitleaks v8.30.1，与 CI secret-scan 版本一致）
+#
+# 目的：在保留 gitleaks 默认规则集的前提下，仅放行两类已知的“非真实密钥”：
+#   1) docs/evidence/ 下的证据文档：只允许合成占位值（synthetic-*），用于表达命令与渲染验证；
+#   2) platform/**/src/test/ 下的 Java 测试夹具：只允许测试专用常量。
+#
+# 红线（不得放行，保持全量扫描）：
+#   - .env / .env.* 等本地环境文件（不入库，但 gitleaks 仍应对其内容生效）；
+#   - platform/**/src/main/** 与其余源码、配置（application*.yml 等）、脚本、compose 文件。
+# 因此本配置不设置任何 `.env*`、`src/main`、`application*.yml` 的 paths 放行；
+# 仅按以下两条路径放行证据与测试目录，其余路径一律全量扫描。
+# 注意：不使用全局 regexes —— gitleaks 的 allowlist regexes 会跨路径生效，
+# 可能让 src/main 中的同前缀值漏检；本配置只按路径放行。
+title = "btxt-v2"
+
+[extend]
+# 扩展默认规则集（v8.30.1 内置规则全部保留），而不是替换。
+useDefault = true
+
+[allowlist]
+description = "只放行证据文档与 Java 测试夹具路径；.env*、src/main、application*.yml、脚本等仍全量扫描"
+paths = [
+  # 证据文档：g0-j 等文档中的 docker compose 渲染命令使用 synthetic-* 合成值。
+  '''docs/evidence/.*''',
+  # Java 测试夹具：src/test 下的 wire/prod/dev-only/gateway 测试常量均为测试专用。
+  # 注意：platform/.*/src/main/.* 不在放行范围，生产代码仍全量扫描。
+  '''platform/.*/src/test/.*''',
+]

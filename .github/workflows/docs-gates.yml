@@ -1,0 +1,49 @@
+name: docs-gates
+
+on:
+  push:
+    branches: [main, feat/foundation]
+    paths:
+      - "docs/ARCHITECTURE_foundation.md"
+      - "docs/DECISIONS.md"
+      - "docs/CONFORMANCE_ANCHORS_20261213.md"
+      - "docs/RESOURCE_BUDGET_20261213.md"
+      - "platform/docker-compose.yml"
+      - "platform/docker-compose.prod.yml"
+      - "scripts/**"
+      - ".github/workflows/docs-gates.yml"
+  pull_request:
+    paths:
+      - "docs/ARCHITECTURE_foundation.md"
+      - "docs/DECISIONS.md"
+      - "docs/CONFORMANCE_ANCHORS_20261213.md"
+      - "docs/RESOURCE_BUDGET_20261213.md"
+      - "platform/docker-compose.yml"
+      - "platform/docker-compose.prod.yml"
+      - "scripts/**"
+      - ".github/workflows/docs-gates.yml"
+
+# G0-K2 / B-OB3：文档门禁独立 workflow，补齐 docs/** 与 scripts/** 触发路径。
+# anchors_gate 校验锚点清单完整性（57 个 ID、阶段列、DECISIONS V2-D05 冻结哈希），仅标准库；
+# resource_budget_check 校验预算文档与 compose 限额全集 / Kafka 堆，并拒绝 prod overlay 内任何资源声明
+# （G0-M）。G0-O：overlay 走 PyYAML 结构化递归扫描（含 << 合并键），CI 固定安装 pyyaml==6.0.3；
+# 本地缺失 PyYAML 时脚本回退行扫描并警告。两者均无网络依赖（pip 安装除外）。
+# 注意：CI 须 push 后真跑；本地通过不等于 CI 已通过。
+permissions:
+  contents: read
+
+jobs:
+  docs-gates:
+    name: docs-gates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: install PyYAML (overlay 结构化解算)
+        run: python -m pip install pyyaml==6.0.3
+      - name: anchors gate (ID 集合 + 阶段 + 冻结哈希)
+        run: python scripts/anchors_gate.py
+      - name: resource budget gate (compose 限额全集 + Kafka 堆 + overlay 结构扫描)
+        run: python scripts/resource_budget_check.py

@@ -1,5 +1,6 @@
 package com.btxt.foundation.core.internal;
 
+import com.btxt.foundation.common.security.DevSecrets;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ReadListener;
 import jakarta.servlet.ServletException;
@@ -32,15 +33,20 @@ public class InternalHmacFilter extends OncePerRequestFilter {
 
     private final String secret;
     private final boolean enforced;
+    private final boolean localDirectPass;
     private final Map<String, Long> nonces = new ConcurrentHashMap<>();
 
     public InternalHmacFilter(@Value("${btxt.internal.secret:}") String secret,
                               Environment environment) {
-        this.secret = secret;
-        this.enforced = !secret.isBlank();
-        if (!enforced && environment.matchesProfiles("prod")) {
-            throw new IllegalStateException("生产环境必须设置 BOOKFRIEND_INTERNAL_AUTH_SECRET");
+        this.secret = secret == null ? "" : secret;
+        this.enforced = !this.secret.isBlank();
+        if (environment.matchesProfiles("prod") && DevSecrets.isPlaceholder(this.secret)) {
+            throw new IllegalStateException(
+                    "生产环境必须设置 BOOKFRIEND_INTERNAL_AUTH_SECRET，禁止使用空白或开发占位值"
+                            + "（dev-secret/change-me/dev-only*）");
         }
+        // 契约 §10：dev 本地直通仅限 local profile；其余 profile 未配置密钥时 fail-closed。
+        this.localDirectPass = !enforced && environment.matchesProfiles("local");
     }
 
     @Override
@@ -52,8 +58,16 @@ public class InternalHmacFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                     FilterChain chain) throws ServletException, IOException {
+        if (!enforced) {
+            if (!localDirectPass) {
+                rejectUnconfigured(response, request);
+                return;
+            }
+            chain.doFilter(request, response);
+            return;
+        }
         byte[] body = request.getInputStream().readAllBytes();
-        if (enforced && !verified(request, body)) {
+        if (!verified(request, body)) {
             reject(response, request);
             return;
         }
@@ -97,6 +111,18 @@ public class InternalHmacFilter extends OncePerRequestFilter {
 
     private static void reject(HttpServletResponse response, HttpServletRequest request)
             throws IOException {
+        writeUnauthorized(response, request, "内部签名校验失败", "");
+    }
+
+    /** 非 local profile 且未配置内部密钥：禁止直通（契约 §10），一律 401。 */
+    private static void rejectUnconfigured(HttpServletResponse response, HttpServletRequest request)
+            throws IOException {
+        writeUnauthorized(response, request, "内部鉴权密钥未配置，非 local profile 禁止 /internal 直通",
+                "dev 本地直通仅限 local profile；请设置 BOOKFRIEND_INTERNAL_AUTH_SECRET");
+    }
+
+    private static void writeUnauthorized(HttpServletResponse response, HttpServletRequest request,
+                                          String message, String detail) throws IOException {
         String requestId = request.getHeader("X-Request-Id");
         if (requestId == null || requestId.isBlank()) {
             requestId = UUID.randomUUID().toString();
@@ -104,8 +130,8 @@ public class InternalHmacFilter extends OncePerRequestFilter {
         response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
         response.setContentType("application/json");
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-        response.getWriter().write("{\"code\":\"UNAUTHORIZED\",\"message\":\"内部签名校验失败\","
-                + "\"detail\":\"\",\"request_id\":\"" + requestId + "\"}");
+        response.getWriter().write("{\"code\":\"UNAUTHORIZED\",\"message\":\"" + message + "\","
+                + "\"detail\":\"" + detail + "\",\"request_id\":\"" + requestId + "\"}");
     }
 
     static final class CachedBodyRequest extends HttpServletRequestWrapper {

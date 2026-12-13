@@ -74,8 +74,8 @@ public class MuxProxyHandler extends AbstractWebSocketHandler {
                 ? pythonBaseUrl : pythonWsBaseUrl;
         this.upstreamBaseUrl = wsBase.replaceAll("/+$", "");
         this.secret = secret == null ? "" : secret;
-        if (environment.matchesProfiles("prod") && this.secret.isBlank()) {
-            throw new IllegalStateException("生产环境必须设置 BOOKFRIEND_INTERNAL_AUTH_SECRET");
+        if (environment.matchesProfiles("prod") && InternalSecrets.isDevPlaceholder(this.secret)) {
+            throw InternalSecrets.prodGuardFailure();
         }
         this.lifetimeMinutes = lifetimeMinutes;
         this.rejected = metrics.counter("gateway_mux_rejected_total");

@@ -4,7 +4,30 @@
 
 ## 当前阶段
 
-基座线完成并已合入 main（`590820c`，origin 与 ecs 双远端）；Python 工程化治理同批入库。仅剩垂直线的 Python C1–C3（归垂直线实现）与产品参数拍板。
+五年升级已完成开工前组织：作战手册 `docs/AGENT_PLAYBOOK_5Y_20261213.md`（含自我提示词、派单模板、压缩恢复协议、S1–S12 对策）落盘；基座线"完成"结论保持撤回，冻结契约机制缺口见 `docs/RESEARCH_5Y_GAP_20261213.md`。当前执行 G0 第一波：G0-A 锚点 gate（F/V/E 计数 + 冻结复算 + 负控制）、G0-B E14 资源/磁盘/流量预算表与校验（含 compose 限额对齐）。产品参数仍开放。
+
+### G0 任务板
+
+- G0-A 锚点 gate 脚本 + 冻结复算：已验收（2026-12-13；证据 `docs/evidence/2026-12-13-g0-a-anchors-gate.md`；主 agent 复跑 + 独立负控制通过）
+- G0-B E14 预算表 + 校验脚本 + compose 限额：已验收（2026-12-13；证据 `docs/evidence/2026-12-13-g0-b-resource-budget.md`；主 agent 复跑 + 独立负控制通过）
+- G0-C F20/F05a prod 护栏（profile/fail-fast/CORS/TZ）+ 优雅停机配置：代码与测试通过（2026-12-13；服务器 28 项测试 + 主 agent 独立复跑；证据 `docs/evidence/2026-12-13-g0-c-prod-guards.md`；prod 部署激活与 SIGTERM 在途未完成，转 G0-G，F20/F05a 暂不闭合）
+- G0-G compose prod 激活（overlay + 必需 env）+ SIGTERM 在途验证 + runbook 更新：已验收（2026-12-14；主 agent 独立复跑 config 正/负控制 + SIGTERM 证据核验；证据 `docs/evidence/2026-12-13-g0-g-prod-activation-sigterm.md`；core SIGTERM 与真实 prod 冒烟留 G0 闭合）
+- G0-C2 E02 readiness 依赖清单（MySQL/Redis，Kafka/Rabbit 不门控）：已验收（2026-12-14；主 agent 独立复跑 31 项测试 BUILD SUCCESS；证据 `docs/evidence/2026-12-14-g0-c2-readiness.md`；残余 MySQL 停机 30s 才 DOWN，留 H1/容量决策）
+- G0-H G0 闭合验收：prod 冒烟 + core SIGTERM + 全量 verify + runbook 收口：已验收（2026-12-14；证据 `docs/evidence/2026-12-14-g0-h-closure-verification.md`；注册 201/登录 200/401、双 SIGTERM、`mvn verify` 52 用例全绿；本单不含闭合结论）
+- G0-I-A/B/C 独立审计：三轮已收单，均 blocking（A-B1..B4、B-B1..B3+3 观察、C-B1..B6），记录 `docs/evidence/2026-12-14-g0-i-audit-rounds.md`；修复轮 G0-J（生命周期/local-only/prod 密钥/CORS）与 G0-K（statement/预算 gate/CI）进行中；zero_blocking 前禁止“G0 闭合”措辞
+- G0-J 修复：A-B2/A-B4/B-B3/B-OB1/B-OB2 + runbook 同步：已交付待独立复验（2026-12-14；证据 `docs/evidence/2026-12-14-g0-j-lifecycle-local-profile.md`；服务器全量 verify 绿）
+- G0-K 修复：B-B1 statement 完整性、B-B2 预算全集校验、B-OB3 docs-gates CI job：已交付待独立复验（2026-12-14；证据 `docs/evidence/2026-12-14-g0-k-gates-hardening.md`；K2 独立 workflow 覆盖 docs/scripts 触发）
+- G0-L 独立复验：PASS（2026-12-14；Round D 无 blocker；A-B3 push/CI/分支保护仍开放；观察项 5 条已登记于审计记录，建议 H1 处置）
+- G0-M 观察项硬化：已验收（2026-12-14；JWT prod 占位值、CORS 精确 host、预算 overlay；证据 `docs/evidence/2026-12-14-g0-m-observations-hardening.md`；Round E 聚焦复验 PASS）
+- G0-O 残余硬化：已验收（2026-12-14；DevSecrets 收敛、CORS InetAddress 回环判定、overlay PyYAML 结构扫描；证据 `docs/evidence/2026-12-14-g0-o-residual-hardening.md`；编排者独立复跑 overlay 五类负控制 + O 全量 verify 绿）
+- G0-P A-B3 预扫：secret-scan 已预跑（gitleaks 8.30.1；3 条本地 `.env` 真实 key 未跟踪/未入历史、不提交并建议轮换；6 条合成/测试值经 `.gitleaks.toml` 路径白名单；`src/main` 探针仍命中）。证据 `docs/evidence/2026-12-14-g0-p-gitleaks-prescan.md`
+- G0-Q A-B3 预扫：已完成（2026-12-14；trivy HIGH/CRITICAL=0、semgrep p/ci=0，负控制均有效；证据 `docs/evidence/2026-12-14-g0-q-ci-prescan.md`）
+- G0-R cross-language 预跑：已通过（2026-12-14；Python 13s 就绪、PythonLiveContractTest 1/0 skip、BUILD SUCCESS；证据 `docs/evidence/2026-12-14-g0-r-cross-language-prescan.md`）
+- A-B3 交付面：6 个 CI job 均已预验证（build-test/cross-language/secret-scan/sca-sbom/sast/docs-gates）；`git add -n` 清单 60 路径不含 `.env`；未执行 commit/push。工作区 `.env`/`.env.deepseek.bak` 为本地真实 key（gitignore、未跟踪、历史为空），**不得提交**，建议轮换或移出仓库
+- G0 闭合裁决：待 A-B3（commit/push → foundation + docs-gates 首跑 → 分支保护 → findings 处置）；此前禁止“G0 闭合”措辞。Round E 的 3 条观察已由 G0-O 关闭；仅 mux local 直通按契约接受
+- G0-D E12/E08 runbook 骨架 + CI 安全门禁：已交付待 CI 验证（2026-12-13；静态校验+主 agent 复核通过；证据 `docs/evidence/2026-12-13-g0-d-runbook-ci.md`；push 后首跑前不计 E2 闭合）
+- G0-E P6 完成声明生成 + 阶段列校验（G0-A 残余）：已验收（2026-12-13；默认 gate + 声明正/负控制 + 阶段负控制由主 agent 独立复跑；证据 `docs/evidence/2026-12-13-g0-e-completion-statement.md`；残余：闭合状态未绑定证据路径、里程碑映射人工，M1 前处置）
+- G0-F push 后 CI 首跑与存量 findings 处置 + 分支保护设置：待用户授权 push
 
 ## 已完成（2026-12-13）
 
@@ -32,9 +55,11 @@
 
 ## 下一步
 
-- 垂直线（用户主导）：C1 用量上报、C2 `X-Btxt-Context` 校验与列表过滤、C3 导入端点；基座侧已备 stub 契约与阻断规则（DECISIONS V2-D06）。
-- 产品参数拍板后落配置（定价/token 包、抢购、退款/超时、限流、`quota.reserve_estimate`、Kafka 保留期、合并后部署目标）。
-- 部署：如需把服务器 compose 栈更新到合并后 main，按 1044 §12 走 SSH 隧道与按需端口，不新开访问面。
+- G0-A/G0-B 收单验收（我读 diff + 复跑命令 + 负控制）→ 派发 G0-C/G0-D → G0 独立审计 zero_blocking → 进入 G1。
+- 每单按手册 §4 派单、§5 验收；里程碑闭合由锚点清单生成，不接受人工"完成"措辞。
+- 垂直线 C1–C3 纳入 H4，与基座计费闭环在 L1 一起验收。
+- 产品参数拍板后落配置（定价/token 包、抢购、退款/超时、限流阈值、`quota.reserve_estimate`、Kafka 分区/保留、部署目标）。
+- 访问控制不变；服务器通道按 1044 §12 使用 SSH 隧道与按需端口。
 
 ## 开放决策（产品参数）
 
@@ -42,6 +67,11 @@
 
 ## 证据
 
+- `docs/AGENT_PLAYBOOK_5Y_20261213.md`（执行手册与自我提示词）
+- `docs/PLAN_5Y_UPGRADE_20261213.md`
+- `docs/CONFORMANCE_ANCHORS_20261213.md`
+- `docs/RESEARCH_5Y_GAP_20261213.md`
+- `docs/agent编码架构时的傻逼行为的原因和预防.md`
 - `docs/evidence/2026-12-13-merge-gate-mux-ownership.md`
 - `docs/evidence/2026-12-13-env-scan.md`
 - `docs/RESEARCH_foundation_20261213.md`

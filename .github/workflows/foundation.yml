@@ -2,7 +2,7 @@ name: foundation
 
 on:
   push:
-    branches: [feat/foundation]
+    branches: [main, feat/foundation]
     paths:
       - "platform/**"
       - "src/**"
@@ -13,6 +13,11 @@ on:
       - "platform/**"
       - "src/**"
       - "pyproject.toml"
+      - ".github/workflows/foundation.yml"
+
+# 所有 job 只读仓库；安全扫描结果以日志/artifact 呈现，不写 PR、不上传 Code Scanning。
+permissions:
+  contents: read
 
 jobs:
   build-test:
@@ -71,3 +76,73 @@ jobs:
           mvn -B -ntp -pl foundation-contract -am test
           -Dtest=PythonLiveContractTest
           -Dsurefire.failIfNoSpecifiedTests=false
+
+  # E05/E08 安全门禁：gitleaks 密钥扫描（固定主版本 v3，CLI 版本另行固定）。
+  secret-scan:
+    name: secret-scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_VERSION: "8.30.1"
+          # gitleaks-action v3 支持 GITLEAKS_CONFIG 显式指定配置；仅放行证据/测试夹具中的合成值。
+          GITLEAKS_CONFIG: ".gitleaks.toml"
+          GITLEAKS_ENABLE_COMMENTS: "false"
+          GITLEAKS_ENABLE_SUMMARY: "true"
+
+  # E05/E08：Trivy 文件系统 SCA（HIGH/CRITICAL 阻断）+ CycloneDX SBOM 产物。
+  sca-sbom:
+    name: sca-sbom
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: sca (trivy fs, HIGH/CRITICAL 阻断)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          version: v0.70.0
+      - name: sbom (cyclonedx json)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
+          format: cyclonedx
+          list-all-pkgs: true
+          output: sbom-cyclonedx.json
+          version: v0.70.0
+      - name: upload sbom
+        uses: actions/upload-artifact@v7
+        with:
+          name: sbom-cyclonedx
+          path: sbom-cyclonedx.json
+          if-no-files-found: error
+
+  # E05：Semgrep OSS 静态扫描（pip 固定版本，不用 Semgrep App/Token）。
+  sast:
+    name: sast
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: install semgrep (pinned)
+        run: pip install "semgrep==1.189.0"
+      - name: semgrep scan (platform + src)
+        run: semgrep scan --config p/ci --error --metrics=off platform src

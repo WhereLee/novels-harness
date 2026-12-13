@@ -1,18 +1,45 @@
 spring:
   application:
     name: quota-gateway
+  jackson:
+    # 契约 §12：时区 Asia/Shanghai；NTP 由宿主 chrony 保证（HMAC 时间窗依赖）。
+    time-zone: Asia/Shanghai
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+  data:
+    # G0-C2 / E02：readiness 依赖清单含 Redis；compose 内默认服务名 redis:6379，可用 env 覆盖。
+    # 超时收紧（默认 60s）避免 Redis 故障时 readiness 巡检被长阻塞。
+    redis:
+      host: ${REDIS_HOST:redis}
+      port: ${REDIS_PORT:6379}
+      connect-timeout: 2s
+      timeout: 2s
   servlet:
     multipart:
       enabled: false
 
 server:
   port: 8080
+  shutdown: graceful
 
 management:
   endpoints:
     web:
       exposure:
         include: health,info,prometheus
+  endpoint:
+    health:
+      # G0-C2 / E02：启用 liveness/readiness 探针分组（/actuator/health/{liveness,readiness}）。
+      probes:
+        enabled: true
+      # show-details 保持默认 never，避免健康细节外泄。
+      group:
+        # liveness 仅进程存活状态；readiness 依赖 Redis（网关无 DB）。
+        # Kafka/Rabbit 不进入任何探针分组：降级不门控支付。
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,redis
 
 btxt:
   security:
@@ -23,3 +50,7 @@ btxt:
     commerce-base-url: ${COMMERCE_CORE_BASE_URL:http://commerce-core:8081}
     context-secret: ${BOOKFRIEND_INTERNAL_AUTH_SECRET:}
     mux-max-lifetime-minutes: ${BTXT_MUX_MAX_LIFETIME_MINUTES:30}
+    cors:
+      # 逗号分隔的 CORS 白名单。默认保留既有 dev origins（Vite 开发服务器）；
+      # prod profile 下不得为空且不得包含 localhost/127.0.0.1（GatewaySecurityConfig 启动守卫）。
+      allowed-origins: ${BTXT_GATEWAY_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}

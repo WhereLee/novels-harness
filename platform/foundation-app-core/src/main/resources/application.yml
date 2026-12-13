@@ -1,6 +1,19 @@
 spring:
   application:
     name: commerce-core
+  jackson:
+    # 契约 §12：时区 Asia/Shanghai；NTP 由宿主 chrony 保证（HMAC 时间窗依赖）。
+    time-zone: Asia/Shanghai
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+  data:
+    # G0-C2 / E02：readiness 依赖清单含 Redis；compose 内默认服务名 redis:6379，可用 env 覆盖。
+    # 超时收紧（默认 60s）避免 Redis 故障时 readiness 巡检被长阻塞。
+    redis:
+      host: ${REDIS_HOST:redis}
+      port: ${REDIS_PORT:6379}
+      connect-timeout: 2s
+      timeout: 2s
   servlet:
     multipart:
       max-file-size: 80MB
@@ -8,12 +21,26 @@ spring:
 
 server:
   port: 8081
+  shutdown: graceful
 
 management:
   endpoints:
     web:
       exposure:
         include: health,info,prometheus
+  endpoint:
+    health:
+      # G0-C2 / E02：启用 liveness/readiness 探针分组（/actuator/health/{liveness,readiness}）。
+      probes:
+        enabled: true
+      # show-details 保持默认 never，避免健康细节外泄。
+      group:
+        # liveness 仅进程存活状态；readiness 依赖 MySQL(db) + Redis。
+        # Kafka/Rabbit 不进入任何探针分组：降级不门控支付。
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,db,redis
 
 mybatis:
   configuration:

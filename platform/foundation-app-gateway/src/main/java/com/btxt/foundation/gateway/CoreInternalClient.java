@@ -39,8 +39,8 @@ public class CoreInternalClient {
         this.json = json;
         this.baseUrl = baseUrl.replaceAll("/+$", "");
         this.secret = secret == null ? "" : secret;
-        if (environment.matchesProfiles("prod") && this.secret.isBlank()) {
-            throw new IllegalStateException("生产环境必须设置 BOOKFRIEND_INTERNAL_AUTH_SECRET");
+        if (environment.matchesProfiles("prod") && InternalSecrets.isDevPlaceholder(this.secret)) {
+            throw InternalSecrets.prodGuardFailure();
         }
     }
 
