@@ -10,6 +10,7 @@ import {
   jobRowObservable,
   mergeJobRows,
   pendingAsk,
+  reasoningOfMessage,
   renderWindow,
   sessionSummary,
   textOfMessage,
@@ -208,6 +209,18 @@ describe("projection views", () => {
         ],
       }),
     ).toBe("answer body");
+  });
+
+  it("joins reasoning blocks only", () => {
+    expect(
+      reasoningOfMessage({
+        content: [
+          { type: "reasoning", text: "先想" },
+          { type: "text", text: "answer" },
+          { type: "reasoning", text: "再想" },
+        ],
+      }),
+    ).toBe("先想再想");
   });
 });
 

@@ -706,6 +706,32 @@
   margin-top: 6px;
 }
 
+.reasoning {
+  margin: 6px 0 10px;
+}
+.reasoning-label {
+  margin: 0 0 6px;
+  color: var(--faint);
+  font-family: var(--font-ui);
+  font-size: 11px;
+}
+.reasoning-text {
+  margin: 6px 0 0;
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid var(--line-soft);
+  color: var(--faint);
+  font-family: var(--font-reading);
+  font-size: 13px;
+  line-height: 1.85;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.reasoning-live .reasoning-text {
+  max-height: 220px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
 .citation-note {
   display: inline-block;
   margin-top: 10px;

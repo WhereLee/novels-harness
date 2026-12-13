@@ -90,6 +90,15 @@ def _fold_turn(
     next_state["last_event_seq"] = event.seq
     if event.type == "step/start":
         next_state["step"] = int(event.data.get("step", 0))
+        next_state["text"] = ""
+        next_state["reasoning"] = ""
+    elif event.type == "assistant/stream":
+        kind = str(event.data.get("kind") or "")
+        delta = str(event.data.get("delta") or "")
+        if kind == "text":
+            next_state["text"] = str(next_state.get("text") or "") + delta
+        elif kind == "reasoning":
+            next_state["reasoning"] = str(next_state.get("reasoning") or "") + delta
     elif event.type == "assistant/attempt":
         next_state["text"] = stream_text(event.data.get("stream") or [], "text")
         next_state["reasoning"] = stream_text(

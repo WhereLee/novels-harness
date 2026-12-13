@@ -43,6 +43,18 @@ export function textOfMessage(message: {
     .join("");
 }
 
+export function reasoningOfMessage(message: {
+  content?: Array<{ type?: string; text?: unknown }>;
+}): string {
+  if (!Array.isArray(message.content)) return "";
+  return message.content
+    .filter(
+      (block) => block?.type === "reasoning" && typeof block.text === "string",
+    )
+    .map((block) => block.text as string)
+    .join("");
+}
+
 export function transcriptEntries(state: ProjectionState): TranscriptEntry[] {
   const view = state.rows.transcript?.value as TranscriptView | undefined;
   return view && Array.isArray(view.messages) ? view.messages : [];

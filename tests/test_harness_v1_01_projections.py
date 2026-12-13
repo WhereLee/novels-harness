@@ -67,6 +67,33 @@ def test_active_latest_and_session_list() -> None:
     assert view["sessionList"]["status"] == "completed"
 
 
+def test_stream_progress_feeds_active_and_latest_turn() -> None:
+    session = make_session()
+    session.append("turn/start", {"turn": 0, "turn_id": "t1"})
+    session.append("step/start", {"turn": 0, "step": 1})
+    session.append(
+        "assistant/stream",
+        {"turn": 0, "step": 1, "kind": "reasoning", "delta": "先想"},
+    )
+    session.append(
+        "assistant/stream",
+        {"turn": 0, "step": 1, "kind": "text", "delta": "半"},
+    )
+    session.append(
+        "assistant/stream",
+        {"turn": 0, "step": 1, "kind": "text", "delta": "句"},
+    )
+    view = default_registry().snapshot(session)
+    assert view["activeTurn"]["reasoning"] == "先想"
+    assert view["activeTurn"]["text"] == "半句"
+    assert view["latestTurn"]["text"] == "半句"
+
+    session.append("step/start", {"turn": 0, "step": 2})
+    view = default_registry().snapshot(session)
+    assert view["activeTurn"]["text"] == ""
+    assert view["activeTurn"]["reasoning"] == ""
+
+
 def test_pending_ask_sets_and_clears() -> None:
     session = make_session()
     session.append("turn/start", {"turn": 0})

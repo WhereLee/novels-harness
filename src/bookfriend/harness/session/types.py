@@ -92,6 +92,8 @@ KNOWN_SESSION_EVENT_TYPES = frozenset(
         "system/message",
         "assistant/message",
         "assistant/attempt",
+        # Throttled live deltas for the active-turn projection (log-only).
+        "assistant/stream",
         "tool/call",
         "tool/result",
         "request/header",

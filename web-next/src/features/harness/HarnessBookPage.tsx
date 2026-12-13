@@ -8,6 +8,7 @@ import {
   activeTurn,
   assistantDraft,
   pendingAsk,
+  reasoningOfMessage,
   textOfMessage,
   transcriptEntries,
 } from "../../harness/views";
@@ -23,6 +24,7 @@ import { CitationDrawer } from "../citations/CitationDrawer";
 import { SessionSidebar } from "../sessions/SessionSidebar";
 import { Composer } from "../chat/Composer";
 import { MessageRow } from "../chat/MessageRow";
+import { ReasoningNote } from "../chat/ReasoningNote";
 import { stepsByTurn } from "../chat/progress";
 import { TurnProgress } from "../chat/TurnProgress";
 import { ModelPicker } from "../models/ModelPicker";
@@ -390,6 +392,9 @@ function HarnessBookShell({
                         startedAt={turn.started_at}
                         writing={Boolean(draftTurn?.text)}
                       />
+                      {!draftTurn?.text && turn.reasoning?.trim() ? (
+                        <ReasoningNote text={turn.reasoning} live />
+                      ) : null}
                       {draftTurn?.text && <p>{draftTurn.text}</p>}
                     </div>
                   </article>
@@ -485,6 +490,10 @@ function readerMessages(state: ReturnType<typeof useSessionRuntime>["state"]): C
     if (!message) continue;
     const role = message.role === "assistant" ? "assistant" : "user";
     const text = textOfMessage(message as never).trim();
+    const reasoning =
+      role === "assistant"
+        ? reasoningOfMessage(message as never).trim() || undefined
+        : undefined;
     const citations = (message as { citations?: Citation[] }).citations ?? [];
     const observed = (message as { observedSpans?: number }).observedSpans;
     const turnStatus = (entry as { turnStatus?: string }).turnStatus;
@@ -524,6 +533,7 @@ function readerMessages(state: ReturnType<typeof useSessionRuntime>["state"]): C
       citations,
       observedSpans: observed ?? citations.length,
       status,
+      reasoning,
     });
     if (role === "assistant" && typeof entryTurn === "number") {
       lastAssistantByTurn.set(entryTurn, out.length - 1);

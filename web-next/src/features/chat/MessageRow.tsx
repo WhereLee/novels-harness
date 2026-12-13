@@ -1,5 +1,6 @@
 import type { ChatMessage, Citation } from "../../types";
 import { QuoteIcon } from "../../ui/icons";
+import { ReasoningNote } from "./ReasoningNote";
 import { RichText } from "./RichText";
 import { ProgressSummary } from "./TurnProgress";
 
@@ -32,6 +33,9 @@ export function MessageRow({ message, onCitations }: Props) {
         书
       </div>
       <div className="assistant-content">
+        {message.reasoning?.trim() ? (
+          <ReasoningNote text={message.reasoning} />
+        ) : null}
         {message.content.trim() ? (
           <RichText text={message.content} />
         ) : null}

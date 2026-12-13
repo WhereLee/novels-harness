@@ -422,6 +422,15 @@ def validate_event_data(event_type: str, data: dict[str, Any]) -> None:
         _require_int(data.get("turn"), "turn")
         _require_int(data.get("step"), "step")
         _validate_stream(data.get("stream"))
+    elif event_type == "assistant/stream":
+        _require_int(data.get("turn"), "turn")
+        _require_int(data.get("step"), "step")
+        kind = _require_str(data.get("kind"), "kind")
+        if kind not in {"text", "reasoning"}:
+            raise SessionValidationError(
+                "assistant/stream kind must be text or reasoning"
+            )
+        _require_str(data.get("delta"), "delta")
     elif event_type == "tool/call":
         _require_int(data.get("turn"), "turn")
         _require_int(data.get("step"), "step")

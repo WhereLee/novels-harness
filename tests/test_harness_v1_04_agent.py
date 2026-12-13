@@ -129,6 +129,34 @@ def test_steer_is_consumed_at_the_next_step_boundary() -> None:
     assert session.events[-1].data["reason"] == {"kind": "completed"}
 
 
+def test_stream_progress_is_throttled_and_precedes_settlement() -> None:
+    import time as time_module
+
+    def slow(options):
+        yield TextDelta(index=0, text="一")
+        time_module.sleep(0.18)
+        yield TextDelta(index=0, text="二")
+        time_module.sleep(0.18)
+        yield TextDelta(index=0, text="三")
+
+    adapter = ScriptedAdapter([slow])
+    session = make_session()
+    agent = make_loop(adapter).create(session, AgentOptions("p", "m")).agent
+
+    agent.followup(user_text("hi"))
+    agent.when_idle()
+
+    streams = [
+        event for event in session.events if event.type == "assistant/stream"
+    ]
+    assert streams
+    assert "".join(event.data["delta"] for event in streams) == "一二三"
+    assert all(event.data["kind"] == "text" for event in streams)
+    types = _types(session)
+    assert types.index("assistant/stream") < types.index("assistant/message")
+    assert types[-1] == "turn/end"
+
+
 def test_cancel_mid_stream_settles_interrupted_prefix_and_aborted_turn() -> None:
     started = threading.Event()
 

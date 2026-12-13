@@ -35,6 +35,8 @@ from ..llm.types import (
     GenerateOptions,
     LlmCallConfig,
     ModelMessageSource,
+    ReasoningDelta,
+    TextDelta,
     ToolCallBlock,
     ToolSchema,
 )
@@ -81,6 +83,9 @@ from .types import (
 
 PreStepHook = Callable[[Sequence[dict], int, int, Session], PreStepDecision]
 TurnStoppingHook = Callable[[Session, int], None]
+
+# Live progress is durable but throttled; the settled message stays canonical.
+STREAM_PROGRESS_MIN_MS = 150
 
 
 @dataclass
@@ -185,6 +190,9 @@ class Agent:
         self._system_record = _last_system_message(session)
         self._assistant_revision = 0
         self._attempt_counter = 0
+        self._stream_text_buf: list[str] = []
+        self._stream_reasoning_buf: list[str] = []
+        self._stream_progress_at = 0
 
     @property
     def status(self) -> AgentStatus:
@@ -639,6 +647,7 @@ class Agent:
                 if attempt is None:
                     raise AgentError("attempt chunk before attempt start")
                 attempt.push(frame.chunk, frame.time)
+                self._buffer_stream_progress(turn, step, frame.chunk, frame.time)
                 self._check_budget(token)
             elif isinstance(frame, RetrySchedule | RetryStarted | FallbackSchedule):
                 continue
@@ -677,6 +686,44 @@ class Agent:
             raise LlmError.from_failure(last_failure)
         raise AgentError("LLM stream ended without an outcome")
 
+    def _buffer_stream_progress(
+        self,
+        turn: int,
+        step: int,
+        chunk: Any,
+        time_ms: int,
+    ) -> None:
+        if isinstance(chunk, TextDelta):
+            self._stream_text_buf.append(chunk.text)
+        elif isinstance(chunk, ReasoningDelta):
+            self._stream_reasoning_buf.append(chunk.text)
+        else:
+            return
+        if time_ms - self._stream_progress_at >= STREAM_PROGRESS_MIN_MS:
+            self._flush_stream_progress(turn, step, time_ms)
+
+    def _flush_stream_progress(
+        self,
+        turn: int,
+        step: int,
+        time_ms: int | None = None,
+    ) -> None:
+        for kind, buffer in (
+            ("reasoning", self._stream_reasoning_buf),
+            ("text", self._stream_text_buf),
+        ):
+            if not buffer:
+                continue
+            delta = "".join(buffer)
+            buffer.clear()
+            if delta:
+                self.session.append(
+                    "assistant/stream",
+                    {"turn": turn, "step": step, "kind": kind, "delta": delta},
+                )
+        if time_ms is not None:
+            self._stream_progress_at = time_ms
+
     def _settle_attempt(
         self,
         attempt: AssistantStreamAttempt | None,
@@ -685,6 +732,7 @@ class Agent:
         step: int,
         token: CancelToken,
     ) -> None:
+        self._flush_stream_progress(turn, step)
         if attempt is None:
             raise AgentError("attempt settled without a live attempt")
         if isinstance(outcome, SuccessOutcome):

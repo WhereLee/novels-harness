@@ -235,6 +235,102 @@ test("progress narration shows the current step and folds after completion", asy
   expect(errors).toEqual([]);
 });
 
+test("live turn streams draft text and shows model thinking", async ({
+  page,
+  request,
+}) => {
+  const errors = trackErrors(page);
+  const picked = await pickSession(request);
+  const mux = new MuxMock({
+    sessionId: picked.session.id,
+    transcript: [],
+    active: null,
+    latest: null,
+    ask: null,
+    list: { id: picked.session.id },
+  });
+  await mux.install(page);
+  const runningTurn = {
+    turn: 1,
+    turn_id: "",
+    status: "running",
+    started_at: Date.now(),
+    last_event_seq: 2,
+    step: 1,
+    text: "",
+    reasoning: "",
+  };
+  mockSubmit(page, async (body) => {
+    const user = userEntry(body.clientMessageId ?? "u1", body.text ?? "", 1);
+    mux.emitTranscript([user], {
+      active: { ...runningTurn, reasoning: "先找黄蓉，再看郭靖。" },
+      latest: { ...runningTurn, reasoning: "先找黄蓉，再看郭靖。" },
+      list: { id: picked.session.id, message_count: 1 },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    mux.emitTranscript([user], {
+      active: {
+        ...runningTurn,
+        reasoning: "先找黄蓉，再看郭靖。",
+        text: "黄蓉",
+      },
+      latest: {
+        ...runningTurn,
+        reasoning: "先找黄蓉，再看郭靖。",
+        text: "黄蓉",
+      },
+      list: { id: picked.session.id, message_count: 1 },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    mux.emitTranscript(
+      [
+        user,
+        {
+          seq: 2,
+          turn: 1,
+          type: "assistant/message",
+          message: {
+            role: "assistant",
+            content: [
+              { type: "reasoning", text: "先找黄蓉，再看郭靖。" },
+              { type: "text", text: "黄蓉会喜欢郭靖，因为她看重的是心性。" },
+            ],
+          },
+          turnStatus: "completed",
+        },
+      ],
+      {
+        active: null,
+        latest: mux.turn("completed", "黄蓉会喜欢郭靖，因为她看重的是心性。", 1),
+        list: { id: picked.session.id, message_count: 2 },
+      },
+    );
+  });
+
+  await page.goto(picked.url);
+  const composer = page.getByRole("textbox", { name: "输入问题" });
+  await composer.fill("黄蓉为什么会喜欢郭靖？");
+  await composer.press("Enter");
+
+  const live = page.getByTestId("reasoning-live");
+  await expect(live).toBeVisible();
+  await expect(live).toContainText("先找黄蓉");
+  await expect(page.getByTestId("progress-writing")).toBeVisible();
+  await expect(
+    page.locator(".message-assistant").getByText("黄蓉", { exact: true }),
+  ).toBeVisible();
+
+  await expect(
+    page.getByText("黄蓉会喜欢郭靖，因为她看重的是心性。"),
+  ).toBeVisible();
+  const note = page.getByTestId("reasoning-note");
+  await expect(note).toContainText("思考过程");
+  await expect(note).toContainText("10 字");
+  await note.getByRole("button").click();
+  await expect(note).toContainText("先找黄蓉");
+  expect(errors).toEqual([]);
+});
+
 test("reconnect after dropped stream reloads without duplicate bubbles", async ({
   page,
   request,
