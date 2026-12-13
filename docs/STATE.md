@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-P6/P7 基础项与 Java 侧合并 gate 完成；仅剩垂直侧 Python C1–C3 与用户授权。
+基座线完成并已合入 main（`590820c`，origin 与 ecs 双远端）；Python 工程化治理同批入库。仅剩垂直线的 Python C1–C3（归垂直线实现）与产品参数拍板。
 
 ## 已完成（2026-12-13）
 
@@ -27,11 +27,13 @@ P6/P7 基础项与 Java 侧合并 gate 完成；仅剩垂直侧 Python C1–C3 �
 - Python 治理：完成基线。证据 `docs/evidence/2026-12-13-python-governance.md`。组合根 + 配置对象 + 依赖图审计（冻结 4 个存量循环、禁止新增）；843 passed / 4 skipped、ruff 全绿；V1 gate checks 全 passed（工作树 dirty，干净树需重跑）。
 - 跨语言 C0：完成。证据 `docs/evidence/2026-12-13-p7-cross-language.md`。Java↔Python 向量一致；真实 Python 进程接受 Java 签名、拒绝篡改/过期；CI 增加 cross-language job。
 - 合并 gate（Java 侧）：完成。证据 `docs/evidence/2026-12-13-merge-gate-mux-ownership.md`。WS mux ticket/首帧校验/逐帧透传/30 分钟上限；会话归属登记-校验-删除联动；compose uploads 卷；含真实订单/支付/退款流水的备份→临时 MySQL 恢复演练；独立审查处置（旧 `/api/sessions` 越权、Idempotency-Key 透传、mux 上下文签名、请求体限流、关闭竞态）；聚焦复审补网关 HTTP 转发 C0 签名（含回填 GET 与 cleanup DELETE），第三轮复核处置签名路径规范化、IT stub 验签缺口与实测脚本加严，并经网关→真实 Python 进程实测（未签名 401；经网关 GET/编码路径 404、POST/DELETE 405 无鉴权失败、`/api/health` 200；`LIVE_C0_OK`）；全量 verify 复跑 core 9/9、gateway 5、contract 10（9+1 skip）；compose 重建后冒烟与经网关下单复跑通过（book id=7、`PENDING_PAYMENT`）。
+- 仓库合并收尾：`feat/foundation`（`46036e1`/`668d662`/`20a9d5a`，719+ 文件）与 `chore/v2-governance`（`1a74c78`/`779d91d`/`c5c6ffe`）按 1044 §4 顺序合入 main（`5a4723f`、`590820c`），origin 与 ecs 均已推送。CI 首跑发现非 root runner 下 `fileStorage` 默认 `/data` 不可写（服务器 root 构建掩盖），IT 已按既有模式覆盖 `btxt.uploads.dir` 后 `foundation`/`checks` 全绿（含 cross-language）。合并后：main `checks` 通过；本地 main 树 V1 gate 全绿；服务器从 bare 干净检出 main@`590820c` 后 `mvn verify` BUILD SUCCESS。
 
 ## 下一步
 
-- 合并 gate 仅剩 Python 垂直线：C1 用量上报、C2 `X-Btxt-Context` 校验与列表过滤、C3 导入端点；见 DECISIONS V2-D06。
-- 用户授权后进行 git commit/push、干净树重跑 V1 gate 与 GitHub Actions，然后合并；`foundation.yml` 的 Actions 版本已更正（setup-java@v5、upload-artifact@v7，见 DECISIONS D04 修订），`checks.yml` 为 V1 存量不动；compose 不含 python-ai/python-data（Python 部署属垂直线，备份脚本对缺失卷跳过）。
+- 垂直线（用户主导）：C1 用量上报、C2 `X-Btxt-Context` 校验与列表过滤、C3 导入端点；基座侧已备 stub 契约与阻断规则（DECISIONS V2-D06）。
+- 产品参数拍板后落配置（定价/token 包、抢购、退款/超时、限流、`quota.reserve_estimate`、Kafka 保留期、合并后部署目标）。
+- 部署：如需把服务器 compose 栈更新到合并后 main，按 1044 §12 走 SSH 隧道与按需端口，不新开访问面。
 
 ## 开放决策（产品参数）
 

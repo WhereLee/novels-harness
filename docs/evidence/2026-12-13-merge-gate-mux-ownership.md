@@ -76,4 +76,11 @@
 - 全量 `mvn -B -ntp verify`（服务器，Testcontainers，host 网络，签名路径规范化后复跑）：BUILD SUCCESS；core 9/9、gateway 5（`GatewayProxyIT` 3 + `WsTicketServiceTest` 2）、contract 10（9 通过 + `PythonLiveContractTest` 无环境变量跳过）。
 - compose 重建后冒烟复跑：注册 → `/commerce/catalog/books` 上传（book id=7）→ 列表 1；未认证 `/api/**` 401；无 Python 上游 502；经网关带 `Idempotency-Key` 下单 `PENDING_PAYMENT`。
 - 网关→真实 Python C0 实测通过（见“聚焦复审”实测：未签名 401；经网关 GET 404、编码路径 404、POST/DELETE 405 且无鉴权失败、`/api/health` 200；`LIVE_C0_OK`）。
+
+## 仓库合并收尾（2026-12-13）
+
+- 提交：`feat/foundation` → `46036e1`（719 文件，platform + CI）、`668d662`（IT 修复）、`20a9d5a`（pom 清理）；`chore/v2-governance` → `1a74c78`（Python 治理）、`779d91d`（文档/1044 修正/证据）、`c5c6ffe`（门禁 provenance）。
+- CI 首跑与修复：GitHub Actions `foundation` 首跑失败——`fileStorage` 初始化默认 `/data` 在非 root runner 上 `AccessDenied`（服务器 root 构建掩盖）；修复：`AccountFlowIT`/`MyBatisMySqlIT` 按其余 IT 既有模式把 `btxt.uploads.dir` 覆盖到临时目录。复跑 `foundation` 与 `checks` 全绿（含 cross-language job）。
+- 合并顺序（1044 §4）：`feat/foundation` → main（`5a4723f`），随后 `chore/v2-governance` → main（`590820c`）；origin（WhereLee/novels-harness）与 ecs（`/srv/git/btxt-v2.git`）均已推送。
+- 合并后验证：GitHub main `checks` 通过；本地 main 树 V1 gate 全绿（pytest/ruff/audit/conformance/recovery/e2e/perf/ledger，provenance 绑定合并后 main）；服务器从 bare 仓库干净检出（`/root/workspace/btxt-v2`，main@`590820c`）`mvn verify` BUILD SUCCESS（core ITs、gateway 5、contract 10=9+1 skip）。
 - 仍然阻断合并：Python 垂直线 C1 用量上报、C2 上下文校验/列表过滤、C3 导入端点（本线不改 Python 行为）。

@@ -1,8 +1,8 @@
 {
   "stage": "V1-11b",
-  "generatedAt": "2026-12-13T11:00:55Z",
+  "generatedAt": "2026-12-13T11:12:11Z",
   "provenance": {
-    "commit": "779d91d9cf69562d0e301b17f94291e4f04b2c14",
+    "commit": "590820c9b5a117983fc7061d9e2f22a4107356ae",
     "codeCommit": "1a74c7806c42428dbc13a5b42df62e891d92d58e",
     "dirty": false,
     "dirtyCode": false,
@@ -25,7 +25,7 @@
       "errors": 0,
       "xfailed": 0,
       "exitCode": 0,
-      "summary": "843 passed, 4 skipped in 29.91s"
+      "summary": "843 passed, 4 skipped in 28.69s"
     },
     "ruff": {
       "status": "passed",
@@ -87,5 +87,5 @@
       "openFindings": []
     }
   },
-  "elapsedMs": 43307
+  "elapsedMs": 36583
 }
