@@ -55,7 +55,6 @@ from .usage import Usage
 
 load_env()
 
-MODEL_ALIAS = os.environ.get("BOOKFRIEND_MODEL", "mimo-flash")
 CLAIM_CHECK = os.environ.get(
     "BOOKFRIEND_CLAIM_CHECK", "off"
 ).strip().lower() in ("1", "on", "true", "yes")
@@ -302,7 +301,7 @@ def _knowledge_reports(record: BookRecord) -> dict[str, Any]:
 
 
 def _make_probe_judge() -> ProbeJudge:
-    model = get_model(MODEL_ALIAS)
+    model = get_model(production_harness.model_alias)
     provider = get_provider_config(model.provider)
     if not provider.api_key:
         raise HTTPException(status_code=400, detail="未配置模型 API key")
@@ -415,12 +414,12 @@ def _make_probe_runner(
 
 @app.get("/api/health")
 def health() -> dict[str, Any]:
-    model = get_model(MODEL_ALIAS)
+    model = get_model(production_harness.model_alias)
     provider = get_provider_config(model.provider)
     protocol = _protocol_name()
     return {
         "ok": True,
-        "model": MODEL_ALIAS,
+        "model": production_harness.model_alias,
         "provider": model.provider,
         "protocol": protocol,
         "fallback": (
@@ -453,7 +452,7 @@ def openai_models() -> dict[str, Any]:
         "object": "list",
         "data": [
             {
-                "id": MODEL_ALIAS,
+                "id": production_harness.model_alias,
                 "object": "model",
                 "owned_by": "bookfriend",
             }
@@ -495,7 +494,7 @@ def _build_profile_async(record: BookRecord) -> None:
     if not _auto_profile_enabled():
         return
     try:
-        model = get_model(MODEL_ALIAS)
+        model = get_model(production_harness.model_alias)
         provider = get_provider_config(model.provider)
         if not provider.api_key:
             return
@@ -786,7 +785,7 @@ def _do_build_book_map(
     record: BookRecord,
     payload: BookMapRunIn,
 ) -> dict[str, Any]:
-    model = get_model(MODEL_ALIAS)
+    model = get_model(production_harness.model_alias)
     provider = get_provider_config(model.provider)
     if not provider.api_key:
         raise HTTPException(status_code=400, detail="未配置模型 API key")
@@ -816,7 +815,7 @@ def _do_build_book_map(
 
 
 def _do_consolidate(record: BookRecord, payload: KnowledgeRunIn) -> dict[str, Any]:
-    model = get_model(MODEL_ALIAS)
+    model = get_model(production_harness.model_alias)
     provider = get_provider_config(model.provider)
     if not provider.api_key:
         raise HTTPException(status_code=400, detail="未配置模型 API key")
@@ -826,7 +825,7 @@ def _do_consolidate(record: BookRecord, payload: KnowledgeRunIn) -> dict[str, An
         book,
         record,
         client,
-        model_alias=MODEL_ALIAS,
+        model_alias=production_harness.model_alias,
         max_entries=payload.max_entries,
     )
     result = runner.run(max_entries=payload.max_entries)

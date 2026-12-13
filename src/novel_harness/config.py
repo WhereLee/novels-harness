@@ -42,12 +42,22 @@ class ModelSpec:
     provider: str
     model: str
     supports_web_search: bool = True
+    display_name: str = ""
 
 
 MODELS: dict[str, ModelSpec] = {
-    "mimo-flash": ModelSpec("mimo-flash", "mimo", "mimo-v2.6-flash"),
-    "mimo-pro": ModelSpec("mimo-pro", "mimo", "mimo-v2.6-pro"),
-    "deepseek-flash": ModelSpec("deepseek-flash", "deepseek", "deepseek-flash"),
+    "mimo-flash": ModelSpec(
+        "mimo-flash", "mimo", "mimo-v2.6-flash", display_name="MiMo Flash"
+    ),
+    "mimo-pro": ModelSpec(
+        "mimo-pro", "mimo", "mimo-v2.6-pro", display_name="MiMo Pro"
+    ),
+    "deepseek-flash": ModelSpec(
+        "deepseek-flash", "deepseek", "deepseek-flash", display_name="DeepSeek Flash"
+    ),
+    "deepseek-pro": ModelSpec(
+        "deepseek-pro", "deepseek", "deepseek-v4-pro", display_name="DeepSeek Pro"
+    ),
 }
 
 

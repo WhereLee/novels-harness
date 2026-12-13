@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from novel_harness.book import Book
-from novel_harness.config import get_model, get_provider_config
+from novel_harness.config import MODELS, get_model, get_provider_config
 
 from bookfriend.app.citations import TurnCitationsPolicy
 from bookfriend.app.legacy import (
@@ -148,10 +148,11 @@ class ProductionHarness:
     ) -> None:
         self.library = library
         root = Path(data_root) if data_root is not None else library.root.parent
+        self._root = root
         self.backup_root = root / "backups" / f"legacy-sessions-{datetime.now().strftime('%Y%m%d')}"
         self.persistence = JsonlSessionPersistence(root / "harness" / "sessions")
         self.service = service or HarnessSessionService()
-        self.model_alias = os.environ.get("BOOKFRIEND_MODEL", "mimo-flash")
+        self.model_alias = self._resolve_alias()
         self.model = get_model(self.model_alias)
         self.provider = get_provider_config(self.model.provider)
         if not self.provider.api_key:
@@ -179,6 +180,49 @@ class ProductionHarness:
 
     # ------------------------------------------------------------- providers
 
+    def _settings_path(self) -> Path:
+        return self._root / "settings.json"
+
+    def _saved_model_alias(self) -> str:
+        try:
+            data = json.loads(self._settings_path().read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return ""
+        alias = data.get("modelAlias") if isinstance(data, dict) else ""
+        return alias.strip() if isinstance(alias, str) else ""
+
+    def _save_model_alias(self, alias: str) -> None:
+        path = self._settings_path()
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".json.tmp")
+            tmp.write_text(
+                json.dumps({"modelAlias": alias}, ensure_ascii=False, indent=2)
+                + "\n",
+                encoding="utf-8",
+            )
+            os.replace(tmp, path)
+        except OSError:
+            import logging
+
+            logging.getLogger("bookfriend.harness").warning(
+                "failed to persist model alias %s", alias, exc_info=True
+            )
+
+    def _resolve_alias(self) -> str:
+        env_alias = os.environ.get("BOOKFRIEND_MODEL", "").strip()
+        if env_alias:
+            return get_model(env_alias).alias
+        saved = self._saved_model_alias()
+        if saved:
+            try:
+                model = get_model(saved)
+            except ValueError:
+                return "mimo-flash"
+            if get_provider_config(model.provider).api_key:
+                return model.alias
+        return "mimo-flash"
+
     def _provider_config(self, provider: Any) -> LlmProviderConfig:
         return LlmProviderConfig(
             provider=provider.name,
@@ -191,38 +235,109 @@ class ProductionHarness:
             headers={"api-key": provider.api_key} if provider.name == "mimo" else {},
         )
 
+    def _protocol_order(self, provider: str) -> tuple[str, str]:
+        configured = (
+            os.environ.get(f"{provider.upper()}_PROTOCOL") or ""
+        ).strip().lower()
+        primary = configured or (
+            "chat_completions" if provider == "deepseek" else "responses"
+        )
+        if primary == "chat_completions":
+            return (f"{provider}-chat", provider)
+        return (provider, f"{provider}-chat")
+
     def _register_routes(self) -> RoutePlan:
-        routes: list[Route] = []
-        registered: set[str] = set()
-
-        def add(provider: Any, model_id: str) -> None:
+        self._providers: dict[str, Any] = {}
+        for provider_name in dict.fromkeys(
+            spec.provider for spec in MODELS.values()
+        ):
+            provider = get_provider_config(provider_name)
+            if not provider.api_key:
+                continue
+            self._providers[provider_name] = provider
             config = self._provider_config(provider)
-            if provider.name not in registered:
-                self.llm.register_adapter(
-                    [provider.name], OpenAIResponsesAdapter(config)
-                )
-                self.llm.register_adapter(
-                    [f"{provider.name}-chat"], OpenAIChatAdapter(config)
-                )
-                registered.add(provider.name)
-            routes.append(Route(provider=provider.name, model=model_id))
-            routes.append(Route(provider=f"{provider.name}-chat", model=model_id))
+            self.llm.register_adapter(
+                [provider.name], OpenAIResponsesAdapter(config)
+            )
+            self.llm.register_adapter(
+                [f"{provider.name}-chat"], OpenAIChatAdapter(config)
+            )
+        return self._build_route_plan()
 
-        if self.provider is not None:
-            add(self.provider, self.model.model)
+    def _build_route_plan(self) -> RoutePlan:
+        routes: list[Route] = []
+
+        def add(model: Any) -> None:
+            for provider_id in self._protocol_order(model.provider):
+                routes.append(Route(provider=provider_id, model=model.model))
+
+        if self.model.provider in self._providers:
+            add(self.model)
         fallback_alias = os.environ.get("BOOKFRIEND_FALLBACK_MODEL", "").strip()
         if fallback_alias:
             try:
                 fallback = get_model(fallback_alias)
             except ValueError:
                 fallback = None
-            if fallback is not None:
-                fallback_provider = get_provider_config(fallback.provider)
-                if fallback_provider.api_key:
-                    add(fallback_provider, fallback.model)
+            if (
+                fallback is not None
+                and fallback.alias != self.model.alias
+                and fallback.provider in self._providers
+            ):
+                add(fallback)
         if not routes:
             routes.append(Route(provider="missing", model="missing"))
         return RoutePlan(routes=tuple(dict.fromkeys(routes)))
+
+    def models_overview(self) -> dict[str, Any]:
+        return {
+            "current": self.model_alias,
+            "models": [
+                {
+                    "alias": spec.alias,
+                    "name": spec.display_name or spec.alias,
+                    "provider": spec.provider,
+                    "model": spec.model,
+                    "available": spec.provider in self._providers,
+                }
+                for spec in MODELS.values()
+            ],
+        }
+
+    def set_model(self, alias: str) -> dict[str, Any]:
+        with self._lock:
+            try:
+                model = get_model(alias)
+            except ValueError as exc:
+                raise ValueError(str(exc)) from None
+            provider = self._providers.get(model.provider)
+            if provider is None:
+                raise ValueError("这个模型还没有配置 API key")
+            if any(
+                getattr(runtime, "busy", False)
+                for runtime in self._runtimes.values()
+            ):
+                raise SessionBusy("有对话正在进行，结束后再切换模型")
+            self.model_alias = model.alias
+            self.model = model
+            self.provider = provider
+            self.route_plan = self._build_route_plan()
+            # Open runtimes bake the model into their agent, summarizer, and
+            # web searcher; close idle ones so the next turn reopens on the
+            # new model from the durable journal.
+            idle = [
+                (session_id, self._runtimes.pop(session_id))
+                for session_id in list(self._runtimes)
+            ]
+            for _session_id, runtime in idle:
+                runtime.close()
+            for session_id, _runtime in idle:
+                try:
+                    self._register_read(session_id)
+                except SessionNotFoundError:
+                    self.service.unregister(session_id)
+            self._save_model_alias(model.alias)
+            return self.models_overview()
 
     # -------------------------------------------------------------- sessions
 

@@ -25,6 +25,7 @@ import { Composer } from "../chat/Composer";
 import { MessageRow } from "../chat/MessageRow";
 import { stepsByTurn } from "../chat/progress";
 import { TurnProgress } from "../chat/TurnProgress";
+import { ModelPicker } from "../models/ModelPicker";
 import { Modal } from "../../ui/Modal";
 import { CloseIcon, MenuIcon, PlusIcon } from "../../ui/icons";
 
@@ -332,6 +333,7 @@ function HarnessBookShell({
             {row?.title || "新对话"} · {running ? "正在回答" : "就绪"}
           </span>
         </div>
+        <ModelPicker disabled={running} />
         <button className="ghost-button mobile-new" onClick={onNew}>
           <PlusIcon width={14} height={14} />
           新对话

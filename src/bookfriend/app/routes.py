@@ -89,6 +89,22 @@ def create_production_router(harness: ProductionHarness) -> APIRouter:
             raise HTTPException(status_code=404, detail="unknown session")
         return JSONResponse({"deleted": True, "sessionId": session_id})
 
+    @router.get("/api/models")
+    def list_models() -> JSONResponse:
+        return JSONResponse(harness.models_overview())
+
+    @router.post("/api/models/select")
+    def select_model(body: dict) -> JSONResponse:
+        alias = str(body.get("alias") or "").strip()
+        if not alias:
+            raise HTTPException(status_code=400, detail="alias must not be empty")
+        try:
+            return JSONResponse(harness.set_model(alias))
+        except SessionBusy as error:
+            raise HTTPException(status_code=409, detail=str(error)) from None
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from None
+
     return router
 
 
