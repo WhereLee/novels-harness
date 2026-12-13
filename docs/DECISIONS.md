@@ -86,3 +86,11 @@ P5/P6 已交付：quota-gateway 进程的 JWT 校验、`/api/auth/**` 与 `/comm
 
 **回链**：`docs/RESOURCE_BUDGET_20261213.md` §1/§3；`platform/docker-compose.yml`；`docs/ops/RUNBOOK_20261213.md` 资源/部署段。
 
+## V2-D08 G0 分支保护豁免（用户决定）
+
+日期：2026-12-14。状态：采纳（用户批准）。
+
+用户明确决定不添加 GitHub `main` 分支保护（原话“那就不加”；理由：单人项目，不愿为仓库设置停住 G0，接受无保护风险）。影响：E08 的“分支保护”子项不闭合，E08 记为“部分（用户批准残余）”；`main` 仍允许直接 push/merge、force push 与删除。其余 G0 门禁（CI 分阶段、SBOM/SAST/secret scan、docs-gates、首跑全绿）保持有效。
+
+该豁免仅限当前单人开发阶段；未来引入协作者、自动化推送或部署流水线时须重新评估。G0 闭合记录见 `docs/evidence/2026-12-14-g0-closure.md`。
+
