@@ -2,6 +2,9 @@ package com.btxt.foundation.core;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,6 +19,16 @@ import org.testcontainers.mysql.MySQLContainer;
 @Testcontainers
 class MyBatisMySqlIT {
 
+    static final Path UPLOAD_DIR;
+
+    static {
+        try {
+            UPLOAD_DIR = Files.createTempDirectory("btxt-uploads-");
+        } catch (IOException error) {
+            throw new ExceptionInInitializerError(error);
+        }
+    }
+
     @Container
     static final MySQLContainer MYSQL = new MySQLContainer("mysql:8.4.13");
 
@@ -24,6 +37,7 @@ class MyBatisMySqlIT {
         registry.add("spring.datasource.url", MYSQL::getJdbcUrl);
         registry.add("spring.datasource.username", MYSQL::getUsername);
         registry.add("spring.datasource.password", MYSQL::getPassword);
+        registry.add("btxt.uploads.dir", UPLOAD_DIR::toString);
     }
 
     @Autowired(required = false)

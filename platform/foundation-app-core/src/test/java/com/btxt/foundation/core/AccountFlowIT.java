@@ -5,7 +5,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -24,6 +27,16 @@ import org.testcontainers.mysql.MySQLContainer;
 @Testcontainers
 class AccountFlowIT {
 
+    static final Path UPLOAD_DIR;
+
+    static {
+        try {
+            UPLOAD_DIR = Files.createTempDirectory("btxt-uploads-");
+        } catch (IOException error) {
+            throw new ExceptionInInitializerError(error);
+        }
+    }
+
     @Container
     static final MySQLContainer MYSQL = new MySQLContainer("mysql:8.4.13");
 
@@ -32,6 +45,7 @@ class AccountFlowIT {
         registry.add("spring.datasource.url", MYSQL::getJdbcUrl);
         registry.add("spring.datasource.username", MYSQL::getUsername);
         registry.add("spring.datasource.password", MYSQL::getPassword);
+        registry.add("btxt.uploads.dir", UPLOAD_DIR::toString);
     }
 
     @Autowired
