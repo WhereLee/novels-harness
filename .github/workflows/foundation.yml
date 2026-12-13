@@ -3,17 +3,7 @@ name: foundation
 on:
   push:
     branches: [main, feat/foundation]
-    paths:
-      - "platform/**"
-      - "src/**"
-      - "pyproject.toml"
-      - ".github/workflows/foundation.yml"
   pull_request:
-    paths:
-      - "platform/**"
-      - "src/**"
-      - "pyproject.toml"
-      - ".github/workflows/foundation.yml"
 
 # 所有 job 只读仓库；安全扫描结果以日志/artifact 呈现，不写 PR、不上传 Code Scanning。
 permissions:

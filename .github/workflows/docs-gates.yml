@@ -3,25 +3,7 @@ name: docs-gates
 on:
   push:
     branches: [main, feat/foundation]
-    paths:
-      - "docs/ARCHITECTURE_foundation.md"
-      - "docs/DECISIONS.md"
-      - "docs/CONFORMANCE_ANCHORS_20261213.md"
-      - "docs/RESOURCE_BUDGET_20261213.md"
-      - "platform/docker-compose.yml"
-      - "platform/docker-compose.prod.yml"
-      - "scripts/**"
-      - ".github/workflows/docs-gates.yml"
   pull_request:
-    paths:
-      - "docs/ARCHITECTURE_foundation.md"
-      - "docs/DECISIONS.md"
-      - "docs/CONFORMANCE_ANCHORS_20261213.md"
-      - "docs/RESOURCE_BUDGET_20261213.md"
-      - "platform/docker-compose.yml"
-      - "platform/docker-compose.prod.yml"
-      - "scripts/**"
-      - ".github/workflows/docs-gates.yml"
 
 # G0-K2 / B-OB3：文档门禁独立 workflow，补齐 docs/** 与 scripts/** 触发路径。
 # anchors_gate 校验锚点清单完整性（57 个 ID、阶段列、DECISIONS V2-D05 冻结哈希），仅标准库；
