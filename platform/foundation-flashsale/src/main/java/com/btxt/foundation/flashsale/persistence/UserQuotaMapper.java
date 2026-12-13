@@ -1,0 +1,34 @@
+package com.btxt.foundation.flashsale.persistence;
+
+import java.time.LocalDateTime;
+import org.apache.ibatis.annotations.Insert;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Update;
+
+@Mapper
+public interface UserQuotaMapper {
+
+    @Insert("""
+            INSERT INTO fs_user_quotas (activity_id, user_id, used, updated_at)
+            VALUES (#{activityId}, #{userId}, 1, #{now})
+            """)
+    void insertInitial(@Param("activityId") long activityId, @Param("userId") long userId,
+                       @Param("now") LocalDateTime now);
+
+    @Update("""
+            UPDATE fs_user_quotas
+            SET used = used + 1, updated_at = #{now}
+            WHERE activity_id = #{activityId} AND user_id = #{userId} AND used < #{limit}
+            """)
+    int incrementIfBelow(@Param("activityId") long activityId, @Param("userId") long userId,
+                         @Param("limit") int limit, @Param("now") LocalDateTime now);
+
+    @Update("""
+            UPDATE fs_user_quotas
+            SET used = used - 1, updated_at = #{now}
+            WHERE activity_id = #{activityId} AND user_id = #{userId} AND used > 0
+            """)
+    int releaseUsed(@Param("activityId") long activityId, @Param("userId") long userId,
+                    @Param("now") LocalDateTime now);
+}

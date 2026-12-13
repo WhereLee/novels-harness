@@ -1,0 +1,73 @@
+name: foundation
+
+on:
+  push:
+    branches: [feat/foundation]
+    paths:
+      - "platform/**"
+      - "src/**"
+      - "pyproject.toml"
+      - ".github/workflows/foundation.yml"
+  pull_request:
+    paths:
+      - "platform/**"
+      - "src/**"
+      - "pyproject.toml"
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: platform
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - run: mvn -B -ntp verify
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: surefire-reports
+          path: platform/**/target/surefire-reports/**
+          if-no-files-found: ignore
+
+  cross-language:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install fastapi uvicorn python-multipart
+      - name: start python-ai
+        run: |
+          BOOKFRIEND_INTERNAL_AUTH_SECRET=ci-contract-secret-0123456789 \
+            PYTHONPATH=src nohup python -m uvicorn bookfriend.server:app \
+            --host 127.0.0.1 --port 8199 > /tmp/python-ai.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:8199/api/health > /dev/null; then
+              echo "python-ai ready"
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/python-ai.log
+          exit 1
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Java-signs-to-Python contract
+        working-directory: platform
+        env:
+          BTXT_PYTHON_BASE_URL: http://127.0.0.1:8199
+          BOOKFRIEND_INTERNAL_AUTH_SECRET: ci-contract-secret-0123456789
+        run: >-
+          mvn -B -ntp -pl foundation-contract -am test
+          -Dtest=PythonLiveContractTest
+          -Dsurefire.failIfNoSpecifiedTests=false
