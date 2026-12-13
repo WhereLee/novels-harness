@@ -1,0 +1,11 @@
+package com.btxt.foundation.wallet.domain;
+
+import java.time.LocalDateTime;
+
+public record CreditLot(long id, long userId, long sourceOrderId, long grantedCredits,
+                        long consumedCredits, String status, LocalDateTime createdAt) {
+
+    public long remaining() {
+        return grantedCredits - consumedCredits;
+    }
+}

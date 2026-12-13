@@ -1,0 +1,51 @@
+spring:
+  application:
+    name: commerce-core
+  servlet:
+    multipart:
+      max-file-size: 80MB
+      max-request-size: 81MB
+
+server:
+  port: 8081
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+
+mybatis:
+  configuration:
+    arg-name-based-constructor-auto-mapping: true
+
+btxt:
+  security:
+    jwt-secret: ${BTXT_JWT_SECRET:dev-only-jwt-secret-change-me-0123456789abcdef}
+    access-ttl-seconds: 900
+  internal:
+    secret: ${BOOKFRIEND_INTERNAL_AUTH_SECRET:}
+  python:
+    base-url: ${BTXT_PYTHON_BASE_URL:}
+  auth:
+    registration-enabled: ${BTXT_REGISTRATION_ENABLED:true}
+    bootstrap-admin:
+      username: ${BTXT_ADMIN_USERNAME:}
+      password: ${BTXT_ADMIN_PASSWORD:}
+  uploads:
+    dir: ${BTXT_UPLOADS_DIR:/data/uploads}
+  order:
+    timeout-minutes: ${BTXT_ORDER_TIMEOUT_MINUTES:15}
+    timeout-poll-ms: 60000
+  payment:
+    refund-window-hours: ${BTXT_REFUND_WINDOW_HOURS:168}
+  outbox:
+    poll-ms: 2000
+  quota:
+    reserve-estimate: ${BTXT_QUOTA_RESERVE_ESTIMATE:500}
+    reservation-ttl-minutes: ${BTXT_QUOTA_RESERVATION_TTL_MINUTES:30}
+    expiry-poll-ms: 60000
+  flashsale:
+    poll-ms: 30000
+  recon:
+    cron: "${BTXT_RECON_CRON:0 0 2 * * *}"

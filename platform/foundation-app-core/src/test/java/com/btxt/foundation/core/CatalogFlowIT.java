@@ -1,0 +1,134 @@
+package com.btxt.foundation.core;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.btxt.foundation.catalog.service.ProductService;
+import com.jayway.jsonpath.JsonPath;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.RequestBuilder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.mysql.MySQLContainer;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@Testcontainers
+class CatalogFlowIT {
+
+    static final Path UPLOAD_DIR;
+
+    static {
+        try {
+            UPLOAD_DIR = Files.createTempDirectory("btxt-uploads-");
+        } catch (IOException error) {
+            throw new ExceptionInInitializerError(error);
+        }
+    }
+
+    @Container
+    static final MySQLContainer MYSQL = new MySQLContainer("mysql:8.4.13");
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", MYSQL::getJdbcUrl);
+        registry.add("spring.datasource.username", MYSQL::getUsername);
+        registry.add("spring.datasource.password", MYSQL::getPassword);
+        registry.add("btxt.uploads.dir", UPLOAD_DIR::toString);
+    }
+
+    @Autowired
+    private MockMvc mvc;
+
+    @Autowired
+    private ProductService products;
+
+    @Test
+    void catalogLifecycle() throws Exception {
+        String alice = register("alice");
+        String bob = register("bob");
+
+        byte[] content = "第一章\n内容".getBytes(StandardCharsets.UTF_8);
+        String first = upload(alice, content);
+        long bookId = ((Number) JsonPath.read(first, "$.id")).longValue();
+
+        String second = upload(alice, content);
+        assertEquals(bookId, ((Number) JsonPath.read(second, "$.id")).longValue());
+
+        mvc.perform(get("/api/catalog/books").header("Authorization", "Bearer " + alice))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(bookId));
+
+        mvc.perform(get("/api/catalog/books").header("Authorization", "Bearer " + bob))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+
+        mvc.perform(get("/api/catalog/books/" + bookId).header("Authorization", "Bearer " + bob))
+                .andExpect(status().isNotFound());
+
+        mvc.perform(get("/api/catalog/books/" + bookId).header("Authorization", "Bearer " + alice))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("douluo"));
+
+        MockMultipartFile empty = new MockMultipartFile("file", "empty.txt", "text/plain", new byte[0]);
+        mvc.perform(multipart("/api/catalog/books").file(empty)
+                        .header("Authorization", "Bearer " + alice))
+                .andExpect(status().isBadRequest());
+
+        products.create("pack-1", "体验包", 1000, 100);
+        mvc.perform(get("/api/catalog/products").header("Authorization", "Bearer " + alice))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].sku").value("pack-1"));
+
+        mvc.perform(post("/api/admin/products")
+                        .header("Authorization", "Bearer " + alice)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"sku":"pack-2","name":"进阶包","tokenAmount":5000,"priceCents":500}
+                                """))
+                .andExpect(status().isForbidden());
+    }
+
+    private String register(String username) throws Exception {
+        String body = "{\"username\":\"" + username + "\",\"password\":\"Password123\","
+                + "\"displayName\":\"" + username + "\"}";
+        String response = mvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        return JsonPath.read(response, "$.accessToken");
+    }
+
+    private String upload(String token, byte[] content) throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "douluo.txt", "text/plain", content);
+        return perform(multipart("/api/catalog/books").file(file)
+                .header("Authorization", "Bearer " + token));
+    }
+
+    private String perform(RequestBuilder request) throws Exception {
+        return mvc.perform(request)
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
+    }
+}
