@@ -272,12 +272,12 @@ test("live turn streams draft text and shows model thinking", async ({
       active: {
         ...runningTurn,
         reasoning: "先找黄蓉，再看郭靖。",
-        text: "黄蓉",
+        text: "黄蓉\n\n她看重的是心性。",
       },
       latest: {
         ...runningTurn,
         reasoning: "先找黄蓉，再看郭靖。",
-        text: "黄蓉",
+        text: "黄蓉\n\n她看重的是心性。",
       },
       list: { id: picked.session.id, message_count: 1 },
     });
@@ -316,9 +316,10 @@ test("live turn streams draft text and shows model thinking", async ({
   await expect(live).toBeVisible();
   await expect(live).toContainText("先找黄蓉");
   await expect(page.getByTestId("progress-writing")).toBeVisible();
-  await expect(
-    page.locator(".message-assistant").getByText("黄蓉", { exact: true }),
-  ).toBeVisible();
+  const draft = page.locator(".message-assistant");
+  await expect(draft.getByText("黄蓉", { exact: true })).toBeVisible();
+  await expect(draft.getByText("她看重的是心性。", { exact: true })).toBeVisible();
+  await expect(draft.locator(".assistant-content > p")).toHaveCount(2);
 
   await expect(
     page.getByText("黄蓉会喜欢郭靖，因为她看重的是心性。"),

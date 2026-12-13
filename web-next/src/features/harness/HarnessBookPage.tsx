@@ -25,6 +25,7 @@ import { SessionSidebar } from "../sessions/SessionSidebar";
 import { Composer } from "../chat/Composer";
 import { MessageRow } from "../chat/MessageRow";
 import { ReasoningNote } from "../chat/ReasoningNote";
+import { RichText } from "../chat/RichText";
 import { stepsByTurn } from "../chat/progress";
 import { TurnProgress } from "../chat/TurnProgress";
 import { ModelPicker } from "../models/ModelPicker";
@@ -395,7 +396,9 @@ function HarnessBookShell({
                       {!draftTurn?.text && turn.reasoning?.trim() ? (
                         <ReasoningNote text={turn.reasoning} live />
                       ) : null}
-                      {draftTurn?.text && <p>{draftTurn.text}</p>}
+                      {draftTurn?.text ? (
+                        <RichText text={draftTurn.text} />
+                      ) : null}
                     </div>
                   </article>
                 )}
