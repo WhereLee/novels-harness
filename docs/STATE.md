@@ -26,7 +26,7 @@
 - A-B3 交付面：6 个 CI job 均已预验证（build-test/cross-language/secret-scan/sca-sbom/sast/docs-gates）；`git add -n` 清单 60 路径不含 `.env`；未执行 commit/push。工作区 `.env`/`.env.deepseek.bak` 为本地真实 key（gitignore、未跟踪、历史为空），**不得提交**，建议轮换或移出仓库
 - G0-F CI 首跑：完成（2026-12-14；push `4637db6`，foundation/docs-gates/checks 全绿、无 findings；edf8e28 修正 always-run 触发面）
 - G0 收口：F05a/F20 已迁移“已闭合”；E02/E08/E14 阶段残余（H1 重启/30s ready、部署回滚、Grafana 告警）见 `docs/evidence/2026-12-14-g0-closure.md`
-- G0 闭合：**已按用户批准残余闭合**（2026-12-14；用户决定不加分支保护，见 `docs/DECISIONS.md` V2-D08；E08 记部分；`main` 无强制检查/防 force push 为已知残余）；其余 G0 项全部完成并经独立审计与 CI 首跑验证
+- G0 闭合：**已按用户批准残余闭合**（2026-12-14；用户决定不加分支保护，见 `docs/DECISIONS.md` V2-D08；E08 记部分；`main` 无强制检查/防 force push 为已知残余）；其余 G0 项全部完成并经独立审计与 CI 验证；收尾提交 `cb3e260` 三 workflow 全绿（foundation 49180236683 / docs-gates 49180236662 / checks 49180236691）
 - 下一步：G1 开工需新目标/派单；分支保护残余在引入协作者/自动化/部署前重开评估
 - G0-D E12/E08 runbook 骨架 + CI 安全门禁：已交付待 CI 验证（2026-12-13；静态校验+主 agent 复核通过；证据 `docs/evidence/2026-12-13-g0-d-runbook-ci.md`；push 后首跑前不计 E2 闭合）
 - G0-E P6 完成声明生成 + 阶段列校验（G0-A 残余）：已验收（2026-12-13；默认 gate + 声明正/负控制 + 阶段负控制由主 agent 独立复跑；证据 `docs/evidence/2026-12-13-g0-e-completion-statement.md`；残余：闭合状态未绑定证据路径、里程碑映射人工，M1 前处置）
