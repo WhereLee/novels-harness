@@ -84,3 +84,9 @@
 - 合并顺序（1044 §4）：`feat/foundation` → main（`5a4723f`），随后 `chore/v2-governance` → main（`590820c`）；origin（WhereLee/novels-harness）与 ecs（`/srv/git/btxt-v2.git`）均已推送。
 - 合并后验证：GitHub main `checks` 通过；本地 main 树 V1 gate 全绿（pytest/ruff/audit/conformance/recovery/e2e/perf/ledger，provenance 绑定合并后 main）；服务器从 bare 仓库干净检出（`/root/workspace/btxt-v2`，main@`590820c`）`mvn verify` BUILD SUCCESS（core ITs、gateway 5、contract 10=9+1 skip）。
 - 仍然阻断（垂直线）：Python C1 用量上报、C2 上下文校验/列表过滤、C3 导入端点；基座线已合入 main，C1–C3 完成前阻断垂直线合入与生产发布（本线不改 Python 行为）。
+
+## 合并后自检（独立只读子代理，2026-12-13）
+
+结论：zero_blocking。8 项核验全过——Git 三端一致（本地/origin/ecs/服务器均 `ac941f0`，树 clean）；CI 成功（`checks` run 49102309750 @590820c、49102769783 @ac941f0；`foundation` 49102047270 @20a9d5a）；本地门禁复跑 8 项全 passed（pytest 843/4 skip、artifact 恢复后树 clean）；文档与历史一致（8 个 SHA 均为 commit、V2-D05 blob 一致、V2-D06 在、1044 §17 P5 为 mux）；代码存在性（12 reactor、解码路径签名 `GatewayProxyController:327`、ticket 即用即删、归属性校验、internal 三组映射、6 脚本、5 服务 + uploads 卷）；垂直线边界（Python 无 `/internal`、无上下文校验、无导入端点；参数配置化）；安全卫生（无真实凭据入库）。
+
+5 项 minor 处置：① 文件数口径改为"新增 158（树共 719）"（STATE 与本文）；② 阻断措辞改为垂直线合入/生产发布（本文、DECISIONS V2-D06、1044 §5，注明基座 P7 已完成）；③ 补记 `668d662` 推送的 V1 `checks`（run 49101801355）存量用例 `test_dispose_interrupts_child` 偶发失败，后续恢复全绿；④ 服务器工作副本 `origin/main` 跟踪滞后（`10ca37c`）已 fetch 修正，HEAD `c0e5543`；⑤ `compose-smoke.sh` 增加上游不可用 502 断言（默认 502、可 `EXPECT_UPSTREAM` 覆盖），服务器实测通过（book id=8、anonymous=401、upstream=502）。
