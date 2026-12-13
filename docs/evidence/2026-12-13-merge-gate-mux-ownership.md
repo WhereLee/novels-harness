@@ -67,7 +67,7 @@
 独立只读审计核对 STATE/DECISIONS 声明与仓库工件，处置：
 
 - 修正计数与口径：Python 治理为 843 passed / 4 skipped（原记 842）；对账为七项不变量（`ReconService` 7 个 Check）；并发反例为 200 请求（32 线程池）抢 5 名额；P3 为 12 reactor（聚合器 + 11 子模块）；P6 行不再写“WS 501”（mux 已在合并 gate 完成）。
-- `backup.sh` 卷前缀改为 `${BTXT_COMPOSE_PROJECT:-btxt-foundation}`，归档名与 `restore.sh` 对齐；服务器实跑验证：`foundation.sql.gz` 8.8K、`uploads.tar.gz` 430B、缺失的 `python-data` 卷显式跳过。
+- `backup.sh` 卷前缀改为 `${BTXT_COMPOSE_PROJECT:-btxt-foundation}`，归档名与 `restore.sh` 对齐；服务器实跑验证：`foundation.sql.gz`、`uploads.tar.gz` 归档成功（当次 6.8K / 261B，大小随业务数据变化），缺失的 `python-data` 卷显式跳过。
 - 残余登记：compose 无 python-ai 服务与 python-data 卷（Python 部署属垂直线）；CI Actions 版本标签需推送时核验。
 - 核对通过项：5 个 compose 服务 + uploads 卷；mux/归属 7 个类与 core 内部接口；ARCHITECTURE SHA 与 DECISIONS 一致；10 份证据文件齐全；14 张 drill 表齐备。
 
@@ -79,8 +79,8 @@
 
 ## 仓库合并收尾（2026-12-13）
 
-- 提交：`feat/foundation` → `46036e1`（719 文件，platform + CI）、`668d662`（IT 修复）、`20a9d5a`（pom 清理）；`chore/v2-governance` → `1a74c78`（Python 治理）、`779d91d`（文档/1044 修正/证据）、`c5c6ffe`（门禁 provenance）。
-- CI 首跑与修复：GitHub Actions `foundation` 首跑失败——`fileStorage` 初始化默认 `/data` 在非 root runner 上 `AccessDenied`（服务器 root 构建掩盖）；修复：`AccountFlowIT`/`MyBatisMySqlIT` 按其余 IT 既有模式把 `btxt.uploads.dir` 覆盖到临时目录。复跑 `foundation` 与 `checks` 全绿（含 cross-language job）。
+- 提交：`feat/foundation` → `46036e1`（新增 158 文件，platform + CI；树共 719）、`668d662`（IT 修复）、`20a9d5a`（pom 清理）；`chore/v2-governance` → `1a74c78`（Python 治理）、`779d91d`（文档/1044 修正/证据）、`c5c6ffe`（门禁 provenance）。
+- CI 首跑与修复：GitHub Actions `foundation` 首跑失败——`fileStorage` 初始化默认 `/data` 在非 root runner 上 `AccessDenied`（服务器 root 构建掩盖）；修复：`AccountFlowIT`/`MyBatisMySqlIT` 按其余 IT 既有模式把 `btxt.uploads.dir` 覆盖到临时目录。复跑 `foundation` 与 `checks` 全绿（含 cross-language job）。另：`668d662` 推送的 V1 `checks`（run 49101801355）曾因存量用例 `test_dispose_interrupts_child` 偶发失败，与本次改动无关，后续运行恢复全绿。
 - 合并顺序（1044 §4）：`feat/foundation` → main（`5a4723f`），随后 `chore/v2-governance` → main（`590820c`）；origin（WhereLee/novels-harness）与 ecs（`/srv/git/btxt-v2.git`）均已推送。
 - 合并后验证：GitHub main `checks` 通过；本地 main 树 V1 gate 全绿（pytest/ruff/audit/conformance/recovery/e2e/perf/ledger，provenance 绑定合并后 main）；服务器从 bare 仓库干净检出（`/root/workspace/btxt-v2`，main@`590820c`）`mvn verify` BUILD SUCCESS（core ITs、gateway 5、contract 10=9+1 skip）。
-- 仍然阻断合并：Python 垂直线 C1 用量上报、C2 上下文校验/列表过滤、C3 导入端点（本线不改 Python 行为）。
+- 仍然阻断（垂直线）：Python C1 用量上报、C2 上下文校验/列表过滤、C3 导入端点；基座线已合入 main，C1–C3 完成前阻断垂直线合入与生产发布（本线不改 Python 行为）。

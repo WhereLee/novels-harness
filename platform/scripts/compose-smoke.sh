@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# compose apps 冒烟：注册 → 上传（经网关 /commerce）→ 列表 → 未认证/上游不可用错误体。
+# compose apps 冒烟：注册 → 上传（经网关 /commerce）→ 列表 → 未认证 401 / 上游不可用 502。
 set -euo pipefail
 base="${1:-http://127.0.0.1:8080}"
 user="smoke$(date +%s)"
@@ -24,4 +24,5 @@ upstream=$(curl -s -o /dev/null -w '%{http_code}' \
   -H "Authorization: Bearer $token" "$base/api/harness/ping")
 echo "anonymous=$anonymous upstream-unavailable=$upstream"
 test "$anonymous" = "401"
+test "$upstream" = "${EXPECT_UPSTREAM:-502}"
 echo "compose smoke OK"

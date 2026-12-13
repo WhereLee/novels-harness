@@ -52,7 +52,7 @@ P5/P6 已交付：quota-gateway 进程的 JWT 校验、`/api/auth/**` 与 `/comm
 3. Python 垂直侧 C1 用量上报、C2 `X-Btxt-Context` 校验与列表过滤、C3 导入端点。
 4. ~~compose `apps` 真实冒烟与备份恢复演练。~~ 已完成（冒烟 + 临时 MySQL 恢复演练，同上）。
 
-门禁：第 3 项完成前不得宣称生产就绪或执行合并发布；foundation 侧单元/集成/契约门禁保持全绿。
+门禁：第 3 项完成前不得宣称生产就绪或执行生产发布；阻断对象为垂直线合入与上线（基座线 P7 已于 2026-12-13 合入 main），foundation 侧单元/集成/契约门禁保持全绿。
 
 补充（2026-12-13）：存量会话回填使用 `platform/scripts/backfill_session_owners.py`（前置：书已通过 C3 导入 core 并归属 `BTXT_ADMIN_USER_ID`）；网关生产 profile 下内部密钥缺失即启动失败。
 
