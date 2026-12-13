@@ -1,11 +1,11 @@
 {
   "stage": "V1-11b",
-  "generatedAt": "2026-12-12T13:45:32Z",
+  "generatedAt": "2026-12-13T06:00:12Z",
   "provenance": {
-    "commit": "2c7740042985e85248e5fa5e3748b576596d2f5f",
-    "codeCommit": "2c7740042985e85248e5fa5e3748b576596d2f5f",
-    "dirty": false,
-    "dirtyCode": false,
+    "commit": "10ca37c9bc256e1ce0175cd09d657f6821b4ffce",
+    "codeCommit": "10ca37c9bc256e1ce0175cd09d657f6821b4ffce",
+    "dirty": true,
+    "dirtyCode": true,
     "codePaths": [
       "src",
       "scripts",
@@ -19,13 +19,13 @@
   "checks": {
     "pytest": {
       "status": "passed",
-      "passed": 823,
+      "passed": 843,
       "failed": 0,
       "skipped": 4,
       "errors": 0,
       "xfailed": 0,
       "exitCode": 0,
-      "summary": "823 passed, 4 skipped in 19.88s"
+      "summary": "843 passed, 4 skipped in 23.29s"
     },
     "ruff": {
       "status": "passed",
@@ -87,5 +87,5 @@
       "openFindings": []
     }
   },
-  "elapsedMs": 30202
+  "elapsedMs": 30721
 }

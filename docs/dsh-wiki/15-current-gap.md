@@ -378,7 +378,7 @@ export interface PromptSection {
 
 **当前事实**：`build_system_prompt()` 返回一大段 f-string；旧 `agent.py` 已删除，其“立场连续性”等追加逻辑随 D-57 关闭不再存在；harness 用 prompt sections 组装系统提示。
 
-**Evidence** `src/bookfriend/prompts.py:136-148`
+**Evidence** `src/bookfriend/prompts.py:130-142`
 
 ```python
 def build_system_prompt(

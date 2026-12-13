@@ -24,12 +24,13 @@ from novel_harness.config import (
     get_provider_config,
     load_env,
 )
+from .app.compose import compose_app
 from .app.probe import HarnessProbeRunner
 from .app.routes import create_production_router
-from .app.runtime import ProductionHarness
+from .app.settings import load_settings
 from .harness.api.fastapi import create_router as create_harness_router
 from .harness.jobs import JobError
-from .harness.knowledge import KnowledgeJobError, KnowledgeJobs
+from .harness.knowledge import KnowledgeJobError
 from .harness.llm.compat import make_client
 from .book_map import build_book_map, write_book_map
 from .context import ContextBudget
@@ -39,14 +40,13 @@ from .internal_auth import InternalAuthMiddleware
 from .knowledge import KnowledgeStore
 from .knowledge_db import KnowledgeDB
 from .librarian import LibrarianRunner
-from .library import BookRecord, Library
+from .library import BookRecord
 from .logging_setup import (
     bind_request_id,
     configure_logging,
     new_request_id,
     reset_request_id,
 )
-from .metrics import MetricsStore
 from .prior_selection import PriorSelectionRunner
 from .probe_judge import ProbeJudge
 from .profile import build_profile, load_profile, save_profile
@@ -55,19 +55,11 @@ from .usage import Usage
 
 load_env()
 
-CLAIM_CHECK = os.environ.get(
-    "BOOKFRIEND_CLAIM_CHECK", "off"
-).strip().lower() in ("1", "on", "true", "yes")
-LIBRARY_ROOT = Path(
-    os.environ.get(
-        "BOOKFRIEND_LIBRARY_ROOT",
-        str(PROJECT_ROOT / "data" / "library"),
-    )
-).expanduser()
-MAX_UPLOAD_BYTES = 80 * 1024 * 1024
-INTERNAL_AUTH_SECRET = os.environ.get(
-    "BOOKFRIEND_INTERNAL_AUTH_SECRET", ""
-).strip()
+settings = load_settings()
+CLAIM_CHECK = settings.claim_check
+LIBRARY_ROOT = settings.library_root
+MAX_UPLOAD_BYTES = settings.max_upload_bytes
+INTERNAL_AUTH_SECRET = settings.internal_auth_secret
 
 log = configure_logging()
 
@@ -151,13 +143,13 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-library = Library(LIBRARY_ROOT)
-production_harness = ProductionHarness(library)
-production_harness.jobs.attach_controller()
-_knowledge_jobs = KnowledgeJobs(production_harness.jobs)
+_components = compose_app(LIBRARY_ROOT)
+library = _components.library
+production_harness = _components.harness
+_knowledge_jobs = _components.knowledge_jobs
 app.include_router(create_harness_router(production_harness.service))
 app.include_router(create_production_router(production_harness))
-_metrics = MetricsStore()
+_metrics = _components.metrics
 _active_knowledge: set[str] = set()
 _replacing_books: set[str] = set()
 # One lock for book-level work state transitions: chat start, knowledge start,
@@ -167,10 +159,7 @@ _active_lock = _work_lock
 _knowledge_lock = _work_lock
 _book_cache: OrderedDict[tuple[str, str], Any] = OrderedDict()
 _book_cache_lock = threading.Lock()
-_book_cache_size = max(
-    1,
-    int(os.environ.get("BOOKFRIEND_BOOK_CACHE_SIZE", "8")),
-)
+_book_cache_size = settings.book_cache_size
 
 
 def _book_for(record: BookRecord) -> Any:

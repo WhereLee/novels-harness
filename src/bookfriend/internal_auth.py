@@ -58,6 +58,15 @@ def sign(
     ).hexdigest()
 
 
+def sign_payload(secret: str, payload: bytes) -> str:
+    """裸 HMAC-SHA256（C2 上下文签名：HMAC(secret, base64payload)）。"""
+    return hmac.new(
+        secret.encode("utf-8"),
+        payload,
+        hashlib.sha256,
+    ).hexdigest()
+
+
 def _prune_nonces(now: float) -> None:
     expired = [nonce for nonce, expiry in _seen_nonces.items() if expiry <= now]
     for nonce in expired:
