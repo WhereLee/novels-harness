@@ -106,7 +106,11 @@
 - cross-language 预跑（G0-R，`2026-12-14-g0-r-cross-language-prescan.md`）：`python:3.12-slim` 起 `bookfriend.server:app`，`/api/health` 13s 就绪；`PythonLiveContractTest` **真跑 1/0 skip**，签名/篡改/过期断言通过，BUILD SUCCESS 11.98s；与 workflow 行 43-78 命令/env/端口一致。
 - 至此 6 个 CI job 均已预验证：build-test（全量 verify）、cross-language（G0-R）、secret-scan（G0-P）、sca-sbom（Trivy 0）、sast（Semgrep 0）、docs-gates（本地复跑）。
 - 交付清单 dry-run：`git add -n .gitleaks.toml .github/workflows docs scripts platform` 列出 60 路径，**不含** `.env`/`.env.*`；两个文档 gate 复跑 PASS。
-- CI 首跑与分支保护仍需 push/用户设置，未执行。
+- **CI 首跑（4637db6）**：foundation [49169257297](https://github.com/WhereLee/novels-harness/actions/runs/49169257297) success（5 job 全绿）、docs-gates [49169257421](https://github.com/WhereLee/novels-harness/actions/runs/49169257421) success、checks [49169257384](https://github.com/WhereLee/novels-harness/actions/runs/49169257384) success；无 findings。
+- **触发面对齐（edf8e28）**：移除 foundation/docs-gates 的 `paths` 过滤，避免 docs-only/platform-only 提交缺 required check；edf8e28 的 docs-gates 已 success，foundation/checks 结果见 `2026-12-14-g0-closure.md`。
+- **分支保护**：`gh api .../branches/main/protection` 返回 403（PAT 无 administration），编排者无法设置；待用户 GitHub 设置。E08 在保护完成前不写闭合。
+- **锚点迁移**：F05a/F20 → 已闭合（G0-C/G/J/M/O + Round D/E）；子集声明 `--ids F05a,F20` → CLOSED；E02/E08/E14 阶段残余见闭合记录。
+- 闭合记录：`2026-12-14-g0-closure.md`。
 
 ### 推送前待办（A-B3）
 

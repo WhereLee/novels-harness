@@ -24,7 +24,9 @@
 - G0-Q A-B3 预扫：已完成（2026-12-14；trivy HIGH/CRITICAL=0、semgrep p/ci=0，负控制均有效；证据 `docs/evidence/2026-12-14-g0-q-ci-prescan.md`）
 - G0-R cross-language 预跑：已通过（2026-12-14；Python 13s 就绪、PythonLiveContractTest 1/0 skip、BUILD SUCCESS；证据 `docs/evidence/2026-12-14-g0-r-cross-language-prescan.md`）
 - A-B3 交付面：6 个 CI job 均已预验证（build-test/cross-language/secret-scan/sca-sbom/sast/docs-gates）；`git add -n` 清单 60 路径不含 `.env`；未执行 commit/push。工作区 `.env`/`.env.deepseek.bak` 为本地真实 key（gitignore、未跟踪、历史为空），**不得提交**，建议轮换或移出仓库
-- G0 闭合裁决：待 A-B3（commit/push → foundation + docs-gates 首跑 → 分支保护 → findings 处置）；此前禁止“G0 闭合”措辞。Round E 的 3 条观察已由 G0-O 关闭；仅 mux local 直通按契约接受
+- G0-F CI 首跑：完成（2026-12-14；push `4637db6`，foundation/docs-gates/checks 全绿、无 findings；edf8e28 修正 always-run 触发面）
+- G0 收口：F05a/F20 已迁移“已闭合”；E02/E08/E14 阶段残余（H1 重启/30s ready、部署回滚、Grafana 告警）见 `docs/evidence/2026-12-14-g0-closure.md`
+- G0 闭合裁决：仅剩**分支保护**（`gh api` 403：PAT 无 administration，需用户在 GitHub Settings → Branches 设置 main 保护；required checks 见闭合记录）；此前禁止“G0 已闭合”措辞
 - G0-D E12/E08 runbook 骨架 + CI 安全门禁：已交付待 CI 验证（2026-12-13；静态校验+主 agent 复核通过；证据 `docs/evidence/2026-12-13-g0-d-runbook-ci.md`；push 后首跑前不计 E2 闭合）
 - G0-E P6 完成声明生成 + 阶段列校验（G0-A 残余）：已验收（2026-12-13；默认 gate + 声明正/负控制 + 阶段负控制由主 agent 独立复跑；证据 `docs/evidence/2026-12-13-g0-e-completion-statement.md`；残余：闭合状态未绑定证据路径、里程碑映射人工，M1 前处置）
 - G0-F push 后 CI 首跑与存量 findings 处置 + 分支保护设置：待用户授权 push

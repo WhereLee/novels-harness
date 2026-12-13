@@ -12,7 +12,7 @@
 | F02 | §5.1/§6.4 | ShedLock 守护 6 个定时任务（关单/抢购推进/对账/两个 outbox 轮询/预留过期） | 缺失 | E3 | G2-1 |
 | F03 | §6.4/§149 | `FOR UPDATE SKIP LOCKED`、退避、DEAD、重放、已发布 7 天清理、积压指标 | 部分 | E2 | G2-2 |
 | F04 | §230 | nonce Redis 去重 10 分钟（网关/core 共享） | 偏离 | E3 | G2-3 |
-| F05a | §230 | HMAC 常量时间、±300s、生产 fail-fast | 部分 | E2 | G0-2 |
+| F05a | §230 | HMAC 常量时间、±300s、生产 fail-fast | 已闭合 | E2 | G0-2 |
 | F05b | §230 | 时钟偏移告警（指标+规则） | 缺失 | E2 | G3-1 |
 | F06 | §233 | 四类限流（登录/注册/抢购/额度预留）滑窗 429 | 缺失 | E2 | G2-3 |
 | F07 | §156 | Redis 活动缓存（短 TTL，不参与扣减） | 缺失 | E2 | G2-3 |
@@ -29,7 +29,7 @@
 | F17 | §11 | 审计 AOP（登录/注册/管理员）、JSON 日志、trace_id、readiness、优雅停机、保留清理 | 偏离 | E2 | G3-2/3 |
 | F18 | §12/13 | compose 全拓扑、CI compose-smoke/contract job、Redis/Kafka Testcontainers | 偏离 | E2 | G2-4 |
 | F19 | §12 | 备份保留 7 天；restore 内置对账断言 | 部分 | E2 | G3-1 |
-| F20 | §10/§12 | prod profile、双进程密钥 fail-fast、CORS 配置化、时钟 TZ 口径 | 缺失 | E2 | G0-2 |
+| F20 | §10/§12 | prod profile、双进程密钥 fail-fast、CORS 配置化、时钟 TZ 口径 | 已闭合 | E2 | G0-2 |
 | F21a | 调研 minor | 上传路由与类型白名单 | 缺失 | E2 | G3-5 |
 | F21b | 调研 minor | 网关大包流式限制（85MB 全缓冲） | 缺失 | E2 | G3-5 |
 | F21c | 调研 minor | 418 错误映射 | 缺失 | E1 | G3-5 |
