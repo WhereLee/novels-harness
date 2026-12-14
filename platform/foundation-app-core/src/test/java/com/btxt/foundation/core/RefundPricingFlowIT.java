@@ -689,7 +689,7 @@ class RefundPricingFlowIT {
     void staleRefundSnapshotAfterConcurrentFulfillmentClawsCredits() {
         // N1 反例：退款事务先建立旧快照（订单 PAID、无 lot），期间履约提交，
         // 若退款不锁 payment 且不用锁定读重读 order/lot，会按未履约全额退款且不 claw。
-        long uid = uid("n1");
+        long uid = uid("n1u");
         Product pack = products.create("rp-n1", "履约退款竞态包", 100, 1000);
         Order order = orders.create(uid, pack.id(), 1, "ro-n1");
         payments.pay(uid, order.id(), "rp-n1");
