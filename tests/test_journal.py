@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -200,3 +201,22 @@ def test_concurrent_appends_are_not_interleaved(tmp_path: Path) -> None:
     assert len(entries) == 24
     assert {entry.turn for entry in entries} == set(range(1, 25))
     assert all(entry.question for entry in entries)
+
+
+def test_skipped_corrupt_lines_are_logged(tmp_path: Path, caplog) -> None:
+    path = tmp_path / "journal.jsonl"
+    valid = make_entry(1).to_dict()
+    path.write_text(
+        json.dumps(valid, ensure_ascii=False) + "\n{\"broken\":\n[1, 2]\n",
+        encoding="utf-8",
+    )
+    store = JournalStore(path)
+    with caplog.at_level(logging.WARNING):
+        entries = store.entries()
+    assert [entry.turn for entry in entries] == [1]
+    messages = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno >= logging.WARNING
+    ]
+    assert any("skipped 2 unreadable line(s)" in message for message in messages)

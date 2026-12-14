@@ -231,6 +231,28 @@ def test_exclusive_dispatch_failure_is_contained() -> None:
     assert batch.results[0].error.code == "INVALID_TOOL_OUTPUT"
 
 
+def test_parallel_dispatch_exception_is_contained_without_asserts() -> None:
+    pipeline = ToolPipeline(
+        registry(
+            make_tool("a", concurrency_safe=lambda _args: True),
+            make_tool("b", concurrency_safe=lambda _args: True),
+        )
+    )
+    original = pipeline.dispatch
+
+    def flaky(slot, cancel=None):
+        if slot.execution.call.name == "b":
+            raise RuntimeError("dispatch exploded")
+        return original(slot, cancel)
+
+    pipeline.dispatch = flaky  # type: ignore[method-assign]
+    batch = execute_tool_batch([call("a"), call("b")], pipeline, max_parallel=2)
+    assert [result.is_error for result in batch.results] == [False, True]
+    assert batch.results[1].error is not None
+    assert batch.results[1].error.code == "TOOL_ERROR"
+    assert batch.results[1].error.message == "dispatch exploded"
+
+
 def test_composition_errors_become_structured_results() -> None:
     left = ToolRegistry("left")
     right = ToolRegistry("right")

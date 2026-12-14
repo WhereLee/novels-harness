@@ -26,7 +26,7 @@ def chat_state(
         "turn": turn,
         "user_position": user_text,
         "ai_last_stance": last_answer,
-        "last_tools": last_tools,
+        "last_tools": list(last_tools),
         "goal": goal
         or (
             f"和用户聊《{book_title}》，形成有依据、有立场的判断，不强行说服。"

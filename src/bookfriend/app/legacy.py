@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import shutil
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -36,6 +37,8 @@ from bookfriend.library import BookRecord
 
 LEGACY_PROVIDER = "legacy"
 LEGACY_MODEL = "legacy"
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -71,15 +74,26 @@ def _read_records(path: Path) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
+    except OSError as error:
+        log.warning("legacy: cannot read session log %s: %s", path, error)
         return []
+    skipped = 0
     for line in text.splitlines():
+        if not line.strip():
+            continue
         try:
             record = json.loads(line)
         except json.JSONDecodeError:
+            skipped += 1
             continue
         if isinstance(record, dict):
             out.append(record)
+        else:
+            skipped += 1
+    if skipped:
+        log.warning(
+            "legacy: skipped %d unreadable line(s) in %s", skipped, path
+        )
     return out
 
 

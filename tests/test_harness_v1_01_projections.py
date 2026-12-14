@@ -153,3 +153,51 @@ def test_registry_rejects_duplicate_keys() -> None:
         assert "already registered" in str(exc)
     else:
         raise AssertionError("duplicate projection key was accepted")
+
+
+class _BrokenProjection:
+    key = "broken"
+    state_version = 1
+
+    def __init__(self, fail_on: str = "apply") -> None:
+        self.fail_on = fail_on
+
+    def init(self, header, inherited_event_count):
+        if self.fail_on == "init":
+            raise RuntimeError("init exploded")
+        return {"count": 0}
+
+    def apply(self, state, event):
+        if self.fail_on == "apply" and event.type == "user/message":
+            raise RuntimeError("apply exploded")
+        return {"count": state["count"] + 1}
+
+    def view(self, state):
+        if self.fail_on == "view":
+            raise RuntimeError("view exploded")
+        return dict(state)
+
+
+def test_one_broken_projection_does_not_break_the_snapshot(caplog) -> None:
+    import logging
+
+    session = make_session()
+    session.append("turn/start", {"turn": 0})
+    session.append("user/message", text_message("user", "q"))
+    registry = default_registry()
+    registry.register(_BrokenProjection("apply"))
+    with caplog.at_level(logging.WARNING):
+        views = registry.snapshot(session)
+    assert "transcript" in views and views["transcript"] is not None
+    assert views["sessionList"] is not None
+    assert views["broken"] == {"count": 1}
+    assert any(
+        "broken" in record.getMessage() and "failed to apply" in record.getMessage()
+        for record in caplog.records
+    )
+
+
+def test_projection_init_or_view_failure_is_isolated_as_null() -> None:
+    for fail_on in ("init", "view"):
+        registry = ProjectionRegistry([_BrokenProjection(fail_on)])
+        assert registry.snapshot(make_session()) == {"broken": None}

@@ -234,7 +234,10 @@ def test_knowledge_endpoints_read_wiki_priors_and_probes(
 def test_journal_route_maps_session_errors(
     tmp_path: Path,
     monkeypatch: Any,
+    caplog: Any,
 ) -> None:
+    import logging
+
     from bookfriend.harness.session.types import (
         CorruptSessionError,
         SessionNotFoundError,
@@ -249,10 +252,88 @@ def test_journal_route_maps_session_errors(
     assert client.get("/api/sessions/gone/journal").status_code == 404
 
     def corrupt(session_id: str) -> dict:
-        raise CorruptSessionError("bad log")
+        raise CorruptSessionError("bad log at C:/secret/book-1/session.jsonl")
 
     monkeypatch.setattr(server.production_harness, "journal_entries", corrupt)
-    assert client.get("/api/sessions/bad/journal").status_code == 500
+    with caplog.at_level(logging.WARNING):
+        response = client.get("/api/sessions/bad/journal")
+    assert response.status_code == 500
+    assert "C:/secret" not in response.text
+    assert "bad log" not in response.text
+    assert response.json()["detail"] == "session store is corrupted"
+    assert any(record.exc_info for record in caplog.records)
+
+
+def test_book_map_endpoint_reports_partial_summary_failure(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    client = make_client(tmp_path, monkeypatch)
+    book = upload_book(client)
+
+    class FakeModel:
+        provider = "fake"
+
+    class FakeProvider:
+        api_key = "test-key"
+
+    monkeypatch.setattr(server, "get_model", lambda _alias: FakeModel())
+    monkeypatch.setattr(
+        server, "get_provider_config", lambda _provider: FakeProvider()
+    )
+    monkeypatch.setattr(server, "make_client", lambda *a, **k: object())
+    monkeypatch.setattr(server, "write_book_map", lambda *a, **k: None)
+    monkeypatch.setattr(
+        server,
+        "build_book_map",
+        lambda *a, **k: {
+            "chapters": [{"seq": 1, "title": "第一章", "summary": "x"}],
+            "characters": [],
+            "scenes": [],
+            "sample_chars": 10,
+            "summary_batches": 1,
+            "summary_error": "RuntimeError: summary batch down",
+        },
+    )
+    response = client.post(
+        f"/api/books/{book['id']}/book-map/build", json={}
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "partial"
+    assert body["summary_batches"] == 1
+    assert "summary batch down" in body["summary_error"]
+    assert body["chapters"] == 1
+    assert "usage" in body
+
+    monkeypatch.setattr(
+        server,
+        "build_book_map",
+        lambda *a, **k: {
+            "chapters": [],
+            "characters": [],
+            "scenes": [],
+            "sample_chars": 0,
+            "summary_batches": 0,
+            "summary_error": "",
+        },
+    )
+    ok = client.post(
+        f"/api/books/{book['id']}/book-map/build", json={}
+    ).json()
+    assert ok["status"] == "ok"
+    assert ok["summary_error"] == ""
+    assert ok["summary_batches"] == 0
+    assert {
+        "status",
+        "chapters",
+        "characters",
+        "scenes",
+        "sample_chars",
+        "summary_batches",
+        "summary_error",
+        "usage",
+    } <= set(ok)
 
 
 def test_knowledge_async_job_returns_legacy_payload(

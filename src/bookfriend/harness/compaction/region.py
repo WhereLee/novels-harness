@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import logging
+import threading
 import uuid
+import weakref
 from dataclasses import dataclass
 from typing import Any, Callable
 
@@ -28,6 +31,31 @@ PREAMBLE = (
     "The following is a summary checkpoint of the earlier conversation. "
     "Use it for continuity; the raw log remains available for audits."
 )
+
+log = logging.getLogger(__name__)
+
+# In-process ownership of running compaction transactions. An unmatched
+# ``compaction/start`` is stale only when no live transaction owns it.
+_ACTIVE_COMPACTIONS: "weakref.WeakKeyDictionary[Session, str]" = (
+    weakref.WeakKeyDictionary()
+)
+_ACTIVE_LOCK = threading.Lock()
+
+
+def _mark_active_compaction(session: Session, compaction_id: str) -> None:
+    with _ACTIVE_LOCK:
+        _ACTIVE_COMPACTIONS[session] = compaction_id
+
+
+def _clear_active_compaction(session: Session, compaction_id: str) -> None:
+    with _ACTIVE_LOCK:
+        if _ACTIVE_COMPACTIONS.get(session) == compaction_id:
+            del _ACTIVE_COMPACTIONS[session]
+
+
+def _is_active_compaction(session: Session, compaction_id: str) -> bool:
+    with _ACTIVE_LOCK:
+        return _ACTIVE_COMPACTIONS.get(session) == compaction_id
 
 
 @dataclass(frozen=True)
@@ -205,7 +233,48 @@ def _close_once(
         )
         return True
     except Exception:
+        log.warning(
+            "compaction: failed to append compaction/end for %r; the span "
+            "stays open until recovery",
+            compaction_id,
+            exc_info=True,
+        )
         return False
+
+
+def recover_stale_compaction(
+    session: Session,
+    *,
+    owner: int | None = None,
+    error: str = "recovered: compaction did not close",
+) -> str | None:
+    """Close an unmatched ``compaction/start`` left by a failed transaction.
+
+    A failed close leaves the region reporting ``busy`` for every later
+    compaction. Callers that know no compaction is in flight can use this to
+    append the missing ``compaction/end``; returns the recovered id or None.
+    """
+
+    with session.lock:
+        busy = unmatched_compaction_start(session)
+        if busy is None:
+            return None
+        if _is_active_compaction(session, busy):
+            # A live transaction owns this span; never steal its lock.
+            return None
+        if not _close_once(
+            session,
+            busy,
+            owner=owner,
+            error=error,
+        ):
+            return None
+    log.warning(
+        "compaction: closed stale compaction %r left open by an earlier "
+        "failure",
+        busy,
+    )
+    return busy
 
 
 def _stability_check(
@@ -269,13 +338,16 @@ def compact_region(
     with session.lock:
         busy = unmatched_compaction_start(session)
         if busy is not None:
-            raise ManualCompactionError(
-                f"compaction {busy!r} is still running", code="busy"
-            )
+            if recover_stale_compaction(session, owner=owner) is None:
+                # A live transaction owns the span; never steal its lock.
+                raise ManualCompactionError(
+                    f"compaction {busy!r} is still running", code="busy"
+                )
         session.append(
             "compaction/start",
             {"compactionId": compaction_id, "turn": owner},
         )
+        _mark_active_compaction(session, compaction_id)
 
     closed = False
     try:
@@ -391,6 +463,8 @@ def compact_region(
         if code not in ManualCompactionError.CODES:
             code = "commit"
         raise ManualCompactionError(str(error), code=code) from error
+    finally:
+        _clear_active_compaction(session, compaction_id)
 
 
 def _latest_header(session: Session) -> dict | None:
@@ -409,6 +483,7 @@ __all__ = [
     "compact_region",
     "frame_summary",
     "inspect_open_turn",
+    "recover_stale_compaction",
     "select_range",
     "unmatched_compaction_start",
     "validate_region",

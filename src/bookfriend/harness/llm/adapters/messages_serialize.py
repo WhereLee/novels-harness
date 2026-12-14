@@ -5,7 +5,11 @@ from __future__ import annotations
 import json
 from typing import Any, Mapping, Sequence
 
-from ..errors import INVALID_REQUEST, UNSUPPORTED_REASONING_EFFORT, LlmError
+from ..errors import (
+    INVALID_REQUEST,
+    UNSUPPORTED_REASONING_EFFORT,
+    LlmError,
+)
 from ..types import (
     AssistantMessage,
     ContentBlock,
@@ -175,9 +179,19 @@ def _assistant_content(
 def _tool_input(block: ToolCallBlock) -> dict[str, Any]:
     try:
         value = json.loads(block.arguments)
-    except json.JSONDecodeError:
-        return {}
-    return dict(value) if isinstance(value, Mapping) else {}
+    except (json.JSONDecodeError, TypeError) as error:
+        # History arguments are fixed request data, so this failure is
+        # deterministic and must not be retried as a transient error.
+        raise LlmError.create(
+            "Messages history tool call arguments are not valid JSON",
+            INVALID_REQUEST,
+        ) from error
+    if not isinstance(value, Mapping):
+        raise LlmError.create(
+            "Messages history tool call arguments must be a JSON object",
+            INVALID_REQUEST,
+        )
+    return dict(value)
 
 
 def _append_user(

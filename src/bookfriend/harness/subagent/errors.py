@@ -4,6 +4,7 @@ from __future__ import annotations
 
 _ERROR_CODES = frozenset(
     {
+        "SUBAGENT_ERROR",
         "INVALID_AGENT_NAME",
         "DUPLICATE_AGENT_NAME",
         "DUPLICATE_CHILD",

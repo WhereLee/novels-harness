@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeoutError
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Mapping
 
 from ..llm.cancel import CancelReason, CancelToken
@@ -68,6 +68,11 @@ _RESULT_VIEWS = (
     ReadResultView,
     WebResultView,
 )
+
+# Upper bound for draining a timed-out tool body after it is told to stop.
+# Cooperative tools finish immediately; a body that ignores cancellation must
+# not block the turn forever.
+_BODY_DRAIN_GRACE_S = 0.5
 
 
 class _BodyTimeout(Exception):
@@ -147,6 +152,11 @@ class _AbortTracker:
 class PreparedToolCall:
     execution: ToolExecution
     call_view: Any | None = None
+    # First settled result for this dispatch; a timeout/success race may ask
+    # the pipeline to finish twice, but hooks run and settle only once.
+    _settled: Any | None = field(
+        default=None, init=False, repr=False, compare=False
+    )
 
 
 class ToolPipeline:
@@ -476,9 +486,11 @@ class ToolPipeline:
             )
             finished = self._finish(prepared, result)
             if tracker.timeout_won:
-                return self._finish(prepared, _timeout_result(prepared, timeout_s))
+                return self._late_outcome(
+                    prepared, _timeout_result(prepared, timeout_s)
+                )
             if tracker.caller_won:
-                return self._finish(prepared, _aborted_result(prepared))
+                return self._late_outcome(prepared, _aborted_result(prepared))
             return finished
         finally:
             tracker.close()
@@ -634,11 +646,29 @@ class ToolPipeline:
             ),
         )
 
+    def _late_outcome(
+        self,
+        prepared: PreparedToolCall,
+        result: ToolResult,
+    ) -> ToolResult:
+        """Report a timeout/abort that won after the dispatch already settled.
+
+        ``_finish`` already ran the post-execute and presenter hooks for this
+        dispatch; running them again for the late outcome would double-count
+        their effects, so only the stable call view is attached.
+        """
+
+        return replace(result, call_view=prepared.call_view)
+
     def _finish(
         self,
         prepared: PreparedToolCall,
         result: ToolResult,
     ) -> ToolResult:
+        settled = prepared._settled
+        if settled is not None:
+            # One dispatch settles once; ignore a duplicate finish request.
+            return settled
         definition = prepared.execution.definition
         contexts: tuple[dict[str, Any], ...] = ()
         concludes = False
@@ -651,32 +681,35 @@ class ToolPipeline:
                 contexts = tuple(decision.additional_contexts)
                 concludes = decision.concludes_turn and not result.is_error
         if definition.present_result is None:
-            return replace(
+            final = replace(
                 result,
                 call_view=prepared.call_view,
                 additional_contexts=contexts,
                 concludes_turn=concludes,
             )
-        try:
-            view = definition.present_result(
-                prepared.execution.arguments,
+        else:
+            try:
+                view = definition.present_result(
+                    prepared.execution.arguments,
+                    result,
+                )
+            except Exception:
+                view = None
+            try:
+                valid_view = view is not None and isinstance(view, _RESULT_VIEWS)
+            except Exception:
+                valid_view = False
+            if not valid_view:
+                view = None
+            final = replace(
                 result,
+                call_view=prepared.call_view,
+                result_view=view,
+                additional_contexts=contexts,
+                concludes_turn=concludes,
             )
-        except Exception:
-            view = None
-        try:
-            valid_view = view is not None and isinstance(view, _RESULT_VIEWS)
-        except Exception:
-            valid_view = False
-        if not valid_view:
-            view = None
-        return replace(
-            result,
-            call_view=prepared.call_view,
-            result_view=view,
-            additional_contexts=contexts,
-            concludes_turn=concludes,
-        )
+        object.__setattr__(prepared, "_settled", final)
+        return final
 
     @staticmethod
     def _present_call(definition: ToolDefinition, arguments: Mapping[str, Any]):
@@ -714,30 +747,43 @@ def _run_with_timeout(
         raise _BodyTimeout
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="harness-tool")
     future = executor.submit(definition.execute, arguments, context)
+    drained = False
     try:
-        return future.result(timeout=timeout_s)
-    except (FutureTimeoutError, TimeoutError) as exc:
-        if future.done():
-            # The body completed in the race after the wait expired. Return its
-            # value or re-raise its own exception instead of the waiter's.
-            return future.result()
-        # Cooperative timeout: signal the deadline, then wait for the body to
-        # reach quiescence before the timeout result is committed.
-        if tracker.deadline is not None:
-            tracker.deadline.cancel(CancelReason.DEADLINE)
-        context.cancel.cancel(CancelReason.DEADLINE)
-        body_error: BaseException | None = None
         try:
-            future.result()
-        except Exception as error:
-            body_error = error
-        if tracker.caller_won:
-            if body_error is not None:
-                raise body_error from exc
-            raise _BodyAborted(True) from exc
-        raise _BodyTimeout from exc
+            value = future.result(timeout=timeout_s)
+        except (FutureTimeoutError, TimeoutError) as exc:
+            if future.done():
+                # The body completed in the race after the wait expired. Return
+                # its value or re-raise its own exception instead of the
+                # waiter's.
+                drained = True
+                return future.result()
+            # Cooperative timeout: signal the deadline, then wait for the body
+            # to reach quiescence before the timeout result is committed. The
+            # drain wait is bounded so an uncooperative body cannot hang the
+            # dispatch forever.
+            if tracker.deadline is not None:
+                tracker.deadline.cancel(CancelReason.DEADLINE)
+            context.cancel.cancel(CancelReason.DEADLINE)
+            body_error: BaseException | None = None
+            try:
+                future.result(timeout=_BODY_DRAIN_GRACE_S)
+                drained = True
+            except (FutureTimeoutError, TimeoutError):
+                drained = False
+            except Exception as error:
+                drained = True
+                body_error = error
+            if tracker.caller_won:
+                if body_error is not None:
+                    raise body_error from exc
+                raise _BodyAborted(True) from exc
+            raise _BodyTimeout from exc
+        else:
+            drained = True
+            return value
     finally:
-        executor.shutdown(wait=True)
+        executor.shutdown(wait=drained, cancel_futures=not drained)
 
 
 def _failure(

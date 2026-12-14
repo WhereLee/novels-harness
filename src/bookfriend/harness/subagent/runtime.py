@@ -12,6 +12,7 @@ from typing import Any, Callable, Mapping, Sequence
 
 from ..agent.loop import Agent, AgentLoop
 from ..agent.types import AgentCancelCause, AgentOptions
+from ..callbacks import note_failure, run_callback
 from ..llm.types import TextBlock
 from ..session.types import SessionAlreadyOwnedError
 from ..session import (
@@ -1011,18 +1012,26 @@ class SubagentRuntime:
         try:
             if self.root_of(parent) is not act.root:
                 return
-        except Exception:
+        except Exception as error:
+            note_failure(
+                "subagent parent lineage check", error, logger=_log
+            )
             return
         message = _settlement_message(act, terminal)
-        try:
+
+        def deliver() -> None:
             if closing:
                 parent.inject(message)
             elif parent.status == "idle":
                 parent.followup(message)
             else:
                 parent.steer(message)
-        except Exception:
-            pass
+
+        run_callback(
+            deliver,
+            label="subagent settlement notification",
+            logger=_log,
+        )
 
     def _await(self, act: _Activation, timeout: float | None) -> SubagentResult:
         if not act.event.wait(timeout):

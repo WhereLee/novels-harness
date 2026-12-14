@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import logging
 import os
 import sys
 import uuid
@@ -30,6 +31,8 @@ from .knowledge import (
 )
 from .library import BookRecord, Library
 from .usage import Usage
+
+log = logging.getLogger(__name__)
 
 
 def _read_legacy_turns(path: Path) -> list[dict[str, Any]]:
@@ -152,6 +155,9 @@ class LibrarianResult:
     notes: str = ""
     error: str = ""
     prompt: str = ""
+    # Journal entries processed without a corpus fingerprint (unverifiable
+    # provenance); non-zero means the run proceeded in degraded mode.
+    unverified_entries: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -175,6 +181,35 @@ def _stable_id(prefix: str, *parts: str) -> str:
     return f"{prefix}_{digest}"
 
 
+def _balanced_json_end(raw: str, start: int) -> int | None:
+    """Return the index just past the balanced JSON value starting at start."""
+
+    pairs = {"{": "}", "[": "]"}
+    stack: list[str] = []
+    in_string = False
+    escaped = False
+    for index in range(start, len(raw)):
+        char = raw[index]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+        elif char in pairs:
+            stack.append(pairs[char])
+        elif char in "}]":
+            if not stack or stack.pop() != char:
+                return None
+            if not stack:
+                return index + 1
+    return None
+
+
 def _parse_json(text: str) -> dict[str, Any]:
     raw = str(text or "").strip()
     if raw.startswith("```"):
@@ -184,14 +219,44 @@ def _parse_json(text: str) -> dict[str, Any]:
         if lines and lines[-1].strip().startswith("```"):
             lines = lines[:-1]
         raw = "\n".join(lines).strip()
-    start = raw.find("{")
-    end = raw.rfind("}")
-    if start < 0 or end <= start:
-        raise ValueError("模型没有输出 JSON 对象")
-    data = json.loads(raw[start : end + 1])
-    if not isinstance(data, dict):
+    # Prefer a strict parse of the whole payload; only fall back to extracting
+    # one complete, balanced JSON value when surrounding prose makes that
+    # impossible.
+    try:
+        direct = json.loads(raw)
+    except json.JSONDecodeError:
+        pass
+    else:
+        if isinstance(direct, dict):
+            return direct
         raise ValueError("模型输出不是 JSON 对象")
-    return data
+    position = 0
+    last_error: Exception | None = None
+    while True:
+        openings = [
+            found
+            for found in (raw.find("{", position), raw.find("[", position))
+            if found >= 0
+        ]
+        if not openings:
+            break
+        start = min(openings)
+        end = _balanced_json_end(raw, start)
+        if end is None:
+            # An opening bracket without its closing counterpart is a
+            # truncated payload: never descend into it for an inner fragment
+            # that happens to parse on its own.
+            raise ValueError("模型输出不是完整配平的 JSON") from last_error
+        try:
+            value = json.loads(raw[start:end])
+        except json.JSONDecodeError as error:
+            last_error = error
+            position = end
+            continue
+        if isinstance(value, dict):
+            return value
+        raise ValueError("模型输出不是 JSON 对象")
+    raise ValueError("模型没有输出 JSON 对象") from last_error
 
 
 def _confidence(value: Any) -> str:
@@ -812,10 +877,16 @@ class LibrarianRunner:
                     if not entry.corpus_fingerprint
                 }
                 if unknown_ids:
-                    _append_warning(
-                        result.warnings,
+                    result.unverified_entries = len(unknown_ids)
+                    warning = (
                         f"{len(unknown_ids)} 条 Journal 没有语料指纹，"
-                        "按旧数据继续；如语料已替换请先重建",
+                        "按旧数据继续（来源不可校验）；如语料已替换请先重建"
+                    )
+                    result.warnings.append(_clip(warning, 300))
+                    log.warning(
+                        "librarian: %d journal entr(ies) lack a corpus "
+                        "fingerprint; continuing in degraded mode",
+                        len(unknown_ids),
                     )
                 stale_ids = {
                     entry.id

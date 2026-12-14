@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+import threading
+
 import pytest
 
 from bookfriend.harness.compaction import (
+    BasicCompactionEngine,
+    CompactSpec,
     CompactionError,
     ManualCompactionError,
     SummaryOutput,
     compact_region,
     frame_summary,
+    recover_stale_compaction,
     select_range,
     unmatched_compaction_start,
 )
@@ -128,3 +133,111 @@ def test_summary_smaller_counterexample_blocks_shrink_regression() -> None:
     assert summaries == []
     assert session.derive_messages()[0]["content"][0]["text"].startswith("a")
     assert len(session.derive_messages()) == 2
+
+
+class _FailFirstEndSink:
+    def __init__(self, failures: int = 2) -> None:
+        self.failures_left = failures
+
+    def append(self, events) -> None:
+        for event in events:
+            if event.type == "compaction/end" and self.failures_left > 0:
+                self.failures_left -= 1
+                raise RuntimeError("close down once")
+
+    def flush(self) -> None:
+        pass
+
+    def close(self) -> None:
+        pass
+
+
+def test_failed_close_is_auto_recovered_by_the_next_compaction(
+    caplog,
+) -> None:
+    import logging
+
+    session = _session("close-recover", sink=_FailFirstEndSink())
+    spec = CompactSpec(context_window=300, threshold_ratio=0.5, retain_tokens=0)
+    engine = BasicCompactionEngine(
+        ask_model=lambda _input: _summary(),
+        meter=TokenMeter(),
+        spec=spec,
+    )
+    with caplog.at_level(logging.WARNING):
+        with pytest.raises(ManualCompactionError):
+            engine.compact_if_needed(
+                session, trigger="pre-step", owner=1
+            )
+    stale = unmatched_compaction_start(session)
+    assert stale is not None
+    assert any(
+        "failed to append compaction/end" in record.getMessage()
+        for record in caplog.records
+    )
+    session.append(
+        "user/message",
+        {"role": "user", "content": [{"type": "text", "text": "c" * 400}]},
+    )
+
+    # The production auto path closes the stale span and compacts again
+    # without any manual recover_stale_compaction call.
+    with caplog.at_level(logging.WARNING):
+        result = engine.compact_if_needed(
+            session, trigger="pre-step", owner=1
+        )
+    assert result is not None
+    assert result.compaction_id
+    assert unmatched_compaction_start(session) is None
+    assert any(
+        "closed stale compaction" in record.getMessage()
+        for record in caplog.records
+    )
+
+
+def test_auto_compaction_does_not_recover_a_live_compaction() -> None:
+    session = _session("live-recover")
+    entered = threading.Event()
+    release = threading.Event()
+
+    def summarize(_input):
+        entered.set()
+        assert release.wait(2.0)
+        return _summary()
+
+    spec = CompactSpec(context_window=300, threshold_ratio=0.5, retain_tokens=0)
+    engine = BasicCompactionEngine(
+        ask_model=summarize,
+        meter=TokenMeter(),
+        spec=spec,
+    )
+    outcome: list[object] = []
+
+    def first() -> None:
+        try:
+            outcome.append(
+                engine.compact_if_needed(
+                    session, trigger="pre-step", owner=1
+                )
+            )
+        except Exception as error:  # pragma: no cover - assertion helper
+            outcome.append(error)
+
+    thread = threading.Thread(target=first, daemon=True)
+    thread.start()
+    assert entered.wait(2.0)
+    live = unmatched_compaction_start(session)
+    assert live is not None
+
+    # A concurrent auto call must treat the active span as busy, not stale.
+    assert (
+        engine.compact_if_needed(session, trigger="pre-step", owner=1)
+        is None
+    )
+    assert recover_stale_compaction(session, owner=1) is None
+    assert unmatched_compaction_start(session) == live
+    release.set()
+    thread.join(2.0)
+    assert not isinstance(outcome[0], Exception)
+    assert outcome[0] is not None
+    assert unmatched_compaction_start(session) is None

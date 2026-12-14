@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from typing import Any, Callable, Iterable, Protocol, Sequence
 
+from ..callbacks import run_callback
 from .events import derive_event_message, json_value, validate_event
 from .surface import SessionSurface
 from .types import (
@@ -18,6 +20,8 @@ from .types import (
     SessionValidationError,
     SurfaceOp,
 )
+
+log = logging.getLogger(__name__)
 
 
 class SessionSink(Protocol):
@@ -63,6 +67,7 @@ class Session:
         self._sink = sink
         self._read_only = read_only
         self._closed = False
+        self._close_error: BaseException | None = None
         self._listeners: list[Callable[[list[SessionEvent]], None]] = []
         known_seqs: set[int] = set()
         for event in events:
@@ -144,6 +149,10 @@ class Session:
     @property
     def closed(self) -> bool:
         return self._closed
+
+    @property
+    def close_error(self) -> BaseException | None:
+        return self._close_error
 
     def _assert_open(self) -> None:
         if self._closed:
@@ -321,10 +330,12 @@ class Session:
         with self._lock:
             listeners = tuple(self._listeners)
         for listener in listeners:
-            try:
-                listener(list(events))
-            except Exception:
-                continue
+            run_callback(
+                listener,
+                list(events),
+                label=f"session {self.id} listener",
+                logger=log,
+            )
 
     def compact(
         self,
@@ -373,12 +384,22 @@ class Session:
         with self._lock:
             if self._closed:
                 return
-            try:
-                if self._sink is not None:
+            if self._sink is not None:
+                try:
                     self._sink.flush()
                     self._sink.close()
-            finally:
-                self._closed = True
+                except Exception as error:
+                    # Do not mark a session closed when its sink failed to
+                    # flush: keep the failure reachable (and the state honest).
+                    self._close_error = error
+                    log.warning(
+                        "session %s close failed; session stays open",
+                        self.id,
+                        exc_info=True,
+                    )
+                    raise
+            self._closed = True
+            self._close_error = None
 
     def __repr__(self) -> str:
         return f"Session(id={self.id!r}, seq={self.seq})"

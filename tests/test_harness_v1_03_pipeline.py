@@ -414,6 +414,46 @@ def test_incomplete_tool_runtime_error_is_contained() -> None:
     assert result.error.name == "Incomplete"
 
 
+def test_timeout_after_body_race_settles_once() -> None:
+    post_calls: list[str] = []
+
+    def present(_args, _result):
+        # The deadline fires while the presenter is still running.
+        time.sleep(0.15)
+        return GenericResultView(title="late")
+
+    def post(_execution, _result):
+        post_calls.append("post")
+        return None
+
+    tool = make_tool(present_result=present, timeout_s=0.05)
+    pipeline = ToolPipeline(registry_with(tool), post_execute=post)
+    result = run(pipeline, ToolCallBlock("call-1", "echo", '{"text":"x"}'))
+    assert result.error is not None
+    assert result.error.code == TOOL_TIMEOUT
+    assert post_calls == ["post"]
+
+
+def test_uncooperative_body_is_not_waited_on_forever() -> None:
+    release = threading.Event()
+
+    def execute(_args, _ctx):
+        release.wait(5.0)
+        return {"text": "late"}
+
+    tool = make_tool(execute=execute, timeout_s=0.02)
+    pipeline = ToolPipeline(registry_with(tool))
+    started = time.monotonic()
+    try:
+        result = run(pipeline, ToolCallBlock("call-1", "echo", '{"text":"x"}'))
+    finally:
+        release.set()
+    elapsed = time.monotonic() - started
+    assert result.error is not None
+    assert result.error.code == TOOL_TIMEOUT
+    assert elapsed < 1.0
+
+
 def test_timeout_drains_cooperative_body_before_returning() -> None:
     finished = threading.Event()
 

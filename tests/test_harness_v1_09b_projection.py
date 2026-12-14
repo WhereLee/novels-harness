@@ -149,3 +149,28 @@ def test_jobs_registry_includes_catalog_and_contract_entry():
     assert entry["stateVersion"] == 1
     assert entry["viewSchema"] == "jobCatalog.v1"
     assert entry["value"]["jobs"][0]["status"] == "running"
+
+
+def test_settlement_before_registration_is_applied_when_row_lands():
+    view = fold([settled(detail="early"), registered()])
+    assert len(view["jobs"]) == 1
+    row = view["jobs"][0]
+    assert row["jobId"] == "job-1"
+    assert row["status"] == "completed"
+    assert row["finishedAt"] == 20
+    assert row["cause"] == "producer"
+    assert row["detail"] == "early"
+    assert row["label"] == "count chapter 3"
+
+
+def test_first_settlement_wins_even_when_it_precedes_registration():
+    view = fold(
+        [
+            settled(status="failed", cause="kill", detail="first"),
+            settled(status="completed", cause="producer", detail="second"),
+            registered(),
+        ]
+    )
+    row = view["jobs"][0]
+    assert row["status"] == "failed"
+    assert row["detail"] == "first"

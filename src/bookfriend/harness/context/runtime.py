@@ -18,6 +18,18 @@ def escape_context_text(text: str) -> str:
     return text.replace("</system-reminder>", "&lt;/system-reminder&gt;")
 
 
+def escape_section_name(name: str) -> str:
+    """Escape a section name before it is placed inside tag brackets."""
+
+    return (
+        name.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+        .replace("'", "&#x27;")
+    )
+
+
 def render_context_sections(
     contexts: tuple[tuple[str, str], ...],
 ) -> tuple[tuple[str, str], ...]:
@@ -30,7 +42,8 @@ def render_context_sections(
 
 def context_message(state: tuple[tuple[str, str], ...]) -> dict:
     body = "\n".join(
-        f"<{name}>\n{escape_context_text(text)}\n</{name}>" for name, text in state
+        f"<{escape_section_name(name)}>\n{escape_context_text(text)}\n</{escape_section_name(name)}>"
+        for name, text in state
     )
     if body:
         text = f"<system-reminder>\n{body}\n</system-reminder>"

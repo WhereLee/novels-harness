@@ -6,12 +6,14 @@ source of truth. One agent owns at most one live driver thread.
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 import uuid
 from dataclasses import asdict, dataclass
 from typing import Any, Callable, Sequence
 
+from ..callbacks import note_failure, run_callback
 from ..llm.attempts import (
     AbortedOutcome,
     AttemptChunk,
@@ -86,6 +88,8 @@ TurnStoppingHook = Callable[[Session, int], None]
 
 # Live progress is durable but throttled; the settled message stays canonical.
 STREAM_PROGRESS_MIN_MS = 150
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -287,10 +291,12 @@ class Agent:
         self._phase = phase
         status = phase_status(phase)
         if status != previous and self.loop.status_listener is not None:
-            try:
-                self.loop.status_listener(status)
-            except Exception:
-                pass
+            run_callback(
+                self.loop.status_listener,
+                status,
+                label="agent status listener",
+                logger=log,
+            )
 
     def _wake_driver(self, wake_after_abort: bool = False) -> None:
         if self._disposed:
@@ -324,10 +330,12 @@ class Agent:
             pass
         except Exception as error:  # contain live driver failures
             if self.loop.error_listener is not None:
-                try:
-                    self.loop.error_listener(error)
-                except Exception:
-                    pass
+                run_callback(
+                    self.loop.error_listener,
+                    error,
+                    label="agent error listener",
+                    logger=log,
+                )
         finally:
             wake = False
             with self._lock:
@@ -495,10 +503,12 @@ class Agent:
     def _report_warning(self, error: BaseException | None = None) -> None:
         if self.loop.error_listener is None:
             return
-        try:
-            self.loop.error_listener(error or RuntimeError("compaction failed"))
-        except Exception:
-            pass
+        run_callback(
+            self.loop.error_listener,
+            error or RuntimeError("compaction failed"),
+            label="agent error listener",
+            logger=log,
+        )
 
     def _step(
         self,
@@ -543,7 +553,10 @@ class Agent:
                                 error, self.session, turn, step
                             )
                         )
-                    except Exception:
+                    except Exception as hook_error:
+                        note_failure(
+                            "request error hook", hook_error, logger=log
+                        )
                         hooked = False
                 if not hooked:
                     try:
@@ -847,7 +860,12 @@ class Agent:
             self.inbox.return_claims()
         except Exception as error:
             if self.loop.error_listener is not None:
-                self.loop.error_listener(error)
+                run_callback(
+                    self.loop.error_listener,
+                    error,
+                    label="agent error listener",
+                    logger=log,
+                )
 
     def _checkpoint(self) -> None:
         self.session.flush()

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import threading
+import uuid
 from pathlib import Path
 from typing import Sequence
 
@@ -30,6 +32,8 @@ from .types import (
 
 HEADER_TYPE = "session/header"
 _SESSION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
+
+log = logging.getLogger(__name__)
 
 
 def _validate_session_id(session_id: str) -> str:
@@ -178,13 +182,14 @@ class JsonlSessionHandle:
     def close(self) -> None:
         if self._closed:
             return
+        # Keep the write lease until the session actually closes: a failed
+        # close leaves the handle and session open, so releasing ownership
+        # early would allow a second writer to append to the same log.
+        self._session.close()
         self._closed = True
-        try:
-            self._session.close()
-        finally:
-            if self._lease is not None:
-                self._lease.release()
-                self._lease = None
+        if self._lease is not None:
+            self._lease.release()
+            self._lease = None
 
 
 class JsonlSessionPersistence(SessionPersistence):
@@ -221,11 +226,18 @@ class JsonlSessionPersistence(SessionPersistence):
             )
         lease = self._leases.acquire(header.id)
         tmp = path.with_name(f"{path.name}.tmp")
+        replaced = False
         try:
             self._write_header(tmp, header, inherited)
             if seed:
                 _JsonlSink(tmp).append(seed)
+            if path.exists():
+                # A concurrent creator won the race: never overwrite it.
+                raise SessionAlreadyExistsError(
+                    f"session {header.id!r} already exists"
+                )
             os.replace(tmp, path)
+            replaced = True
             session = Session(
                 header,
                 seed,
@@ -236,8 +248,31 @@ class JsonlSessionPersistence(SessionPersistence):
         except Exception:
             lease.release()
             tmp.unlink(missing_ok=True)
-            path.unlink(missing_ok=True)
+            if replaced:
+                # Never silently destroy bytes already written: quarantine
+                # the failed log for inspection and report the failure.
+                self._quarantine_failed_create(path)
             raise
+
+    def _quarantine_failed_create(self, path: Path) -> None:
+        quarantine = path.with_name(
+            f"{path.name}.rejected-{uuid.uuid4().hex[:8]}"
+        )
+        try:
+            os.replace(path, quarantine)
+        except OSError:
+            log.error(
+                "session create failed after writing %s and the log could "
+                "not be quarantined; left in place",
+                path,
+                exc_info=True,
+            )
+            return
+        log.error(
+            "session create failed after writing %s; preserved as %s",
+            path,
+            quarantine,
+        )
 
     def open(
         self,

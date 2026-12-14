@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from enum import Enum
 from typing import Callable
 
+from ..callbacks import run_callback
 from .errors import ABORTED, LlmError
+
+log = logging.getLogger(__name__)
 
 Callback = Callable[[], None]
 
@@ -46,11 +50,12 @@ class CancelToken:
             callbacks = tuple(self._callbacks)
             self._callbacks.clear()
         for callback in callbacks:
-            try:
-                callback()
-            except Exception:
-                # Cancellation must never be defeated by one broken watcher.
-                pass
+            # Cancellation must never be defeated by one broken watcher.
+            run_callback(
+                callback,
+                label="cancel token callback",
+                logger=log,
+            )
 
     def add_callback(self, callback: Callback) -> Callback:
         """Register one callback; returns a function that removes it."""
@@ -62,10 +67,11 @@ class CancelToken:
                 run_now = False
                 self._callbacks.append(callback)
         if run_now:
-            try:
-                callback()
-            except Exception:
-                pass
+            run_callback(
+                callback,
+                label="cancel token callback",
+                logger=log,
+            )
         return lambda: self._remove_callback(callback)
 
     def _remove_callback(self, callback: Callback) -> None:

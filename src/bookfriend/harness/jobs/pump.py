@@ -3,18 +3,28 @@
 from __future__ import annotations
 
 import logging
+import math
 import threading
+import time
 from dataclasses import dataclass
 from typing import Callable, Sequence
 
 from .types import JobOutputSource
+
+# A zero or negative poll interval would spin the pump thread at full speed.
+_MIN_POLL_MS = 5.0
+# Transient source failures are retried with a bounded exponential backoff.
+_RETRY_BASE_S = 0.05
+_RETRY_MAX_S = 1.0
+_RETRY_MAX_EXPONENT = 10
 
 
 @dataclass
 class _SourceState:
     source: JobOutputSource
     cursor: int = 0
-    failed: bool = False
+    failures: int = 0
+    retry_at: float = 0.0
 
 
 class Pump:
@@ -22,8 +32,8 @@ class Pump:
 
     ``is_closed`` reports that the job settled; the pump then drains once more
     and exits, so the ring holds every copied byte before retention trims it.
-    A source that raises is contained: it reads as exhausted from then on, so
-    the job settles instead of freezing on a pump failure.
+    A source that raises is logged and retried with backoff, so a transient
+    read failure neither freezes the job nor silently drops later output.
     """
 
     def __init__(
@@ -37,7 +47,13 @@ class Pump:
         logger: logging.Logger | None = None,
     ) -> None:
         self._states = [_SourceState(source=source) for source in sources]
-        self._poll_s = poll_ms / 1000.0
+        try:
+            poll = float(poll_ms)
+        except (TypeError, ValueError):
+            poll = _MIN_POLL_MS
+        if not math.isfinite(poll):
+            poll = _MIN_POLL_MS
+        self._poll_s = max(poll, _MIN_POLL_MS) / 1000.0
         self._is_closed = is_closed
         self._append = append
         self._spill = spill
@@ -58,17 +74,30 @@ class Pump:
             self._thread.join()
 
     def _drain(self) -> None:
+        now = time.monotonic()
         for index, state in enumerate(self._states):
-            if state.failed:
+            if state.retry_at > now:
                 continue
             try:
                 read = state.source.read(state.cursor)
             except Exception as error:
-                state.failed = True
+                state.failures += 1
+                delay = min(
+                    _RETRY_MAX_S,
+                    _RETRY_BASE_S
+                    * (2 ** min(state.failures - 1, _RETRY_MAX_EXPONENT)),
+                )
+                state.retry_at = now + delay
                 self._logger.warning(
-                    "jobs: output source stopped after failure: %s", error
+                    "jobs: output source read failed (attempt %d); retrying "
+                    "in %.3fs: %s",
+                    state.failures,
+                    delay,
+                    error,
                 )
                 continue
+            state.failures = 0
+            state.retry_at = 0.0
             state.cursor = read.next_offset
             self._spill(index, read.spill_path)
             if read.text == "":

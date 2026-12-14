@@ -9,6 +9,16 @@ from ..projection.registry import ProjectionRegistry, default_registry
 from ..session.types import SessionEvent, SessionHeader
 
 
+def _text(value: Any) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+def _int(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
+
+
 @dataclass(frozen=True)
 class SubagentCatalogProjection:
     """Direct children of one parent session, from its own catalog events."""
@@ -24,14 +34,23 @@ class SubagentCatalogProjection:
             return state
         if event.type != "subagent/catalog":
             return state
+        child_id = _text(event.data.get("childId"))
+        name = _text(event.data.get("name"))
+        mode = _text(event.data.get("mode"))
+        if child_id is None or name is None or mode is None:
+            # Never materialize "None" strings from malformed catalog rows.
+            return state
+        label_raw = event.data.get("label")
+        label = label_raw if isinstance(label_raw, str) else ""
+        created_at = _int(event.data.get("childCreatedAt")) or 0
         children = list(state["children"])
         children.append(
             {
-                "childId": str(event.data.get("childId")),
-                "name": str(event.data.get("name")),
-                "label": str(event.data.get("label") or ""),
-                "mode": str(event.data.get("mode")),
-                "createdAt": int(event.data.get("childCreatedAt") or 0),
+                "childId": child_id,
+                "name": name,
+                "label": label,
+                "mode": mode,
+                "createdAt": created_at,
             }
         )
         return {"inherited": state["inherited"], "children": children}
@@ -73,12 +92,15 @@ class SubagentRunProjection:
         if event.seq < state["inherited"]:
             return state
         if event.type == "subagent/start":
+            run_id = _text(event.data.get("runId"))
+            if run_id is None:
+                return state
             return {
                 **state,
-                "runId": str(event.data.get("runId")),
+                "runId": run_id,
                 "status": "running",
-                "provider": str(event.data.get("provider")),
-                "parentSessionId": str(event.data.get("parentSessionId")),
+                "provider": _text(event.data.get("provider")),
+                "parentSessionId": _text(event.data.get("parentSessionId")),
                 "startedAt": event.time,
                 "endedAt": None,
                 "stopReason": None,
@@ -87,13 +109,30 @@ class SubagentRunProjection:
                 "interrupted": False,
             }
         if event.type == "subagent/end":
-            if state.get("runId") != event.data.get("runId"):
+            run_id = _text(event.data.get("runId"))
+            stop_reason = _text(event.data.get("stopReason"))
+            if run_id is None or stop_reason is None:
                 return state
+            if state.get("runId") != run_id:
+                if state.get("status") != "running":
+                    return state
+                # The active epoch got settled by a different run id: surface
+                # the inconsistency instead of staying "running" forever.
+                return {
+                    **state,
+                    "status": "unknown",
+                    "endedAt": event.time,
+                    "diagnostic": (
+                        "run id mismatch: settlement for "
+                        f"{run_id!r} does not match active run "
+                        f"{state.get('runId')!r}"
+                    ),
+                }
             message = event.data.get("lastAssistantMessage")
             return {
                 **state,
-                "status": str(event.data.get("stopReason")),
-                "stopReason": str(event.data.get("stopReason")),
+                "status": stop_reason,
+                "stopReason": stop_reason,
                 "endedAt": event.time,
                 "lastAssistantMessage": (
                     list(message) if isinstance(message, list) else None

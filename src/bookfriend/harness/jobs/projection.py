@@ -24,49 +24,81 @@ def _row(event: SessionEvent) -> dict[str, Any]:
     }
 
 
+def _settlement(event: SessionEvent) -> dict[str, Any]:
+    return {
+        "status": str(event.data.get("status")),
+        "finishedAt": int(event.data.get("finishedAt") or event.time),
+        "cause": event.data.get("cause"),
+        "detail": event.data.get("detail"),
+        "producerReported": event.data.get("producerReported"),
+    }
+
+
 @dataclass(frozen=True)
 class JobCatalogProjection:
-    """Jobs registered in one session log, first settlement wins."""
+    """Jobs registered in one session log, first settlement wins.
+
+    Settlements that appear before their registration event are kept as
+    pending and applied when the row materializes, so a reordered log does
+    not strand a job in ``running``.
+    """
 
     key: str = "jobCatalog"
     state_version: int = 1
 
     def init(self, header: SessionHeader, inherited_event_count: int) -> dict[str, Any]:
-        return {"inherited": inherited_event_count, "jobs": []}
+        return {"inherited": inherited_event_count, "jobs": [], "pending": {}}
 
     def apply(self, state: dict[str, Any], event: SessionEvent) -> dict[str, Any]:
         if event.seq < state["inherited"]:
             return state
+        pending = state.get("pending") or {}
         if event.type == "job/registered":
             job_id = event.data.get("jobId")
             if any(row["jobId"] == job_id for row in state["jobs"]):
                 return state
-            jobs = [*state["jobs"], _row(event)]
-            return {"inherited": state["inherited"], "jobs": jobs}
+            row = _row(event)
+            settlement = pending.get(job_id)
+            if settlement is not None:
+                row = {**row, **settlement}
+                pending = {
+                    key: value
+                    for key, value in pending.items()
+                    if key != job_id
+                }
+            jobs = [*state["jobs"], row]
+            return {
+                "inherited": state["inherited"],
+                "jobs": jobs,
+                "pending": pending,
+            }
         if event.type == "job/settled":
             job_id = event.data.get("jobId")
+            settlement = _settlement(event)
             jobs = []
             changed = False
             for row in state["jobs"]:
                 if row["jobId"] != job_id or row["status"] != "running":
                     jobs.append(row)
                     continue
-                jobs.append(
-                    {
-                        **row,
-                        "status": str(event.data.get("status")),
-                        "finishedAt": int(
-                            event.data.get("finishedAt") or event.time
-                        ),
-                        "cause": event.data.get("cause"),
-                        "detail": event.data.get("detail"),
-                        "producerReported": event.data.get("producerReported"),
-                    }
-                )
+                jobs.append({**row, **settlement})
                 changed = True
-            if not changed:
+            if changed:
+                return {
+                    "inherited": state["inherited"],
+                    "jobs": jobs,
+                    "pending": pending,
+                }
+            if any(row["jobId"] == job_id for row in state["jobs"]):
+                # Already settled: the first settlement wins.
                 return state
-            return {"inherited": state["inherited"], "jobs": jobs}
+            if job_id in pending:
+                return state
+            return {
+                "inherited": state["inherited"],
+                "jobs": state["jobs"],
+                "pending": {**pending, job_id: settlement},
+            }
         return state
 
     def view(self, state: dict[str, Any]) -> dict[str, Any]:

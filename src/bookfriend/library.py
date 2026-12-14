@@ -191,10 +191,11 @@ class Library:
             except (OSError, json.JSONDecodeError):
                 sections = None
             if isinstance(sections, list) and sections:
+                # Fill the fingerprint for this read only: a lookup must not
+                # write book.json (or bump updated_at) as a side effect.
                 record.corpus_fingerprint = corpus_fingerprint(
                     root / "raw", sections
                 )
-                record.save()
         return record
 
     def list(self) -> list[BookRecord]:

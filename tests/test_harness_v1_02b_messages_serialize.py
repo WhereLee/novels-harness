@@ -267,24 +267,48 @@ def test_developer_message_is_folded_into_system() -> None:
     assert body["system"] == "developer"
 
 
-def test_invalid_history_tool_arguments_become_empty_object() -> None:
+def test_invalid_history_tool_arguments_fail_instead_of_running_empty() -> None:
     assistant = AssistantMessage(
         content=(ToolCallBlock("call-1", "search", "not-json"),),
         source=ModelMessageSource("deepseek-messages", "deepseek-flash"),
     )
-    body = serialize_request(
-        options(
-            [
-                UserMessage((TextBlock("hi"),)),
-                assistant,
-                ToolResultMessage("call-1", (TextBlock("result"),)),
-            ]
-        ),
-        provider="deepseek-messages",
-        max_tokens=10,
-        supports_output_effort=True,
+    with pytest.raises(LlmError) as info:
+        serialize_request(
+            options(
+                [
+                    UserMessage((TextBlock("hi"),)),
+                    assistant,
+                    ToolResultMessage("call-1", (TextBlock("result"),)),
+                ]
+            ),
+            provider="deepseek-messages",
+            max_tokens=10,
+            supports_output_effort=True,
+        )
+    assert info.value.failure.code == "INVALID_REQUEST"
+    assert "not valid JSON" in info.value.failure.message
+
+
+def test_non_object_history_tool_arguments_are_rejected() -> None:
+    assistant = AssistantMessage(
+        content=(ToolCallBlock("call-1", "search", '["q"]'),),
+        source=ModelMessageSource("deepseek-messages", "deepseek-flash"),
     )
-    assert body["messages"][1]["content"][0]["input"] == {}
+    with pytest.raises(LlmError) as info:
+        serialize_request(
+            options(
+                [
+                    UserMessage((TextBlock("hi"),)),
+                    assistant,
+                    ToolResultMessage("call-1", (TextBlock("result"),)),
+                ]
+            ),
+            provider="deepseek-messages",
+            max_tokens=10,
+            supports_output_effort=True,
+        )
+    assert info.value.failure.code == "INVALID_REQUEST"
+    assert "must be a JSON object" in info.value.failure.message
 
 
 def test_unspecified_effort_omits_temperature_and_thinking() -> None:

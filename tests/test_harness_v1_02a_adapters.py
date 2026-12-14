@@ -13,6 +13,7 @@ from bookfriend.harness.llm import (
     ReasoningDelta,
     TextBlock,
     TextDelta,
+    ToolCallBlock,
     ToolCallDelta,
     UserMessage,
     UsageChunk,
@@ -328,6 +329,30 @@ def test_chat_adapter_emits_text_tool_and_usage() -> None:
     assert any(isinstance(chunk, ToolCallDelta) for chunk in chunks)
     assert isinstance(chunks[-2], UsageChunk)
     assert chunks[-1].reason.kind == "tool-calls"
+
+
+def test_chat_adapter_merges_interleaved_tool_calls_by_call_id() -> None:
+    def fragment(index: int, call_id: str | None, **function: str) -> dict:
+        payload: dict = {"index": index}
+        if call_id is not None:
+            payload["id"] = call_id
+        payload["function"] = function
+        return {"choices": [{"delta": {"tool_calls": [payload]}}]}
+
+    body = sse(
+        fragment(0, "call-1", name="search", arguments='{"q":'),
+        fragment(0, "call-2", name="read", arguments='{"c":'),
+        fragment(0, "call-1", arguments='"x"}'),
+        fragment(0, "call-2", arguments="1}"),
+        {"choices": [{"delta": {}, "finish_reason": "tool_calls"}]},
+    )
+    chunks = list(OpenAIChatAdapter(config(), FakeTransport(body)).stream(options()))
+    ends = [chunk.block for chunk in chunks if isinstance(chunk, BlockEnd)]
+    calls = [block for block in ends if isinstance(block, ToolCallBlock)]
+    assert [(call.id, call.name, call.arguments) for call in calls] == [
+        ("call-1", "search", '{"q":"x"}'),
+        ("call-2", "read", '{"c":1}'),
+    ]
 
 
 def test_chat_adapter_empty_response() -> None:

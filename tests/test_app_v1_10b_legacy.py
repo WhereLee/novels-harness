@@ -1419,3 +1419,21 @@ def test_export_preserves_legacy_answered_count_baseline(
         ).read_text(encoding="utf-8")
     )
     assert meta["answered_count"] == 1
+
+
+def test_unreadable_legacy_lines_are_logged(tmp_path: Path, caplog) -> None:
+    import logging
+
+    from bookfriend.app.legacy import _read_records
+
+    log = tmp_path / "s1.jsonl"
+    log.write_text(
+        '{"turn": 1}\n{broken\n[1, 2]\n{"turn": 2}\n', encoding="utf-8"
+    )
+    with caplog.at_level(logging.WARNING):
+        records = _read_records(log)
+    assert [record["turn"] for record in records] == [1, 2]
+    assert any(
+        "skipped 2 unreadable line(s)" in record.getMessage()
+        for record in caplog.records
+    )

@@ -72,3 +72,12 @@ def test_todos_are_copied_per_call() -> None:
     first["todos"].append("改坏了")
 
     assert build()["todos"] == CHAT_TODOS
+
+
+def test_last_tools_is_copied_so_external_mutation_does_not_leak() -> None:
+    tools = ["search_text", "read_chapter"]
+    state = build(last_tools=tools)
+    tools.append("write_something")
+    assert state["last_tools"] == ["search_text", "read_chapter"]
+    state["last_tools"].append("mutated")
+    assert tools == ["search_text", "read_chapter", "write_something"]

@@ -9,6 +9,7 @@ from bookfriend.harness import (
     JsonlSessionPersistence,
     SessionAlreadyOwnedError,
     SessionClosedError,
+    SessionEvent,
     SessionHeader,
     SessionReadOnlyError,
     SessionValidationError,
@@ -238,3 +239,103 @@ def test_surface_replace_roundtrips_through_jsonl(tmp_path: Path) -> None:
         for event in transcript
     )
     reopened.close()
+
+
+def test_create_failure_after_write_quarantines_the_log(
+    tmp_path: Path, caplog
+) -> None:
+    import logging
+
+    persistence = JsonlSessionPersistence(tmp_path)
+    # A non-contiguous seed makes Session construction fail after the header
+    # and events were already written to the durable path.
+    bad_seed = [
+        SessionEvent(type="turn/start", seq=5, time=1, data={"turn": 0}),
+    ]
+    with caplog.at_level(logging.ERROR):
+        with pytest.raises(SessionValidationError):
+            persistence.create(make_header("keep-me"), seed_events=bad_seed)
+    path = tmp_path / "keep-me.jsonl"
+    assert not path.exists()
+    quarantined = list(tmp_path.glob("keep-me.jsonl.rejected-*"))
+    assert len(quarantined) == 1
+    assert quarantined[0].read_text(encoding="utf-8").strip()
+    assert persistence.list() == []
+    assert any(
+        "preserved as" in record.getMessage() for record in caplog.records
+    )
+    # A retry with a valid seed is not blocked by the failed attempt.
+    handle = persistence.create(make_header("keep-me"))
+    handle.close()
+    assert path.is_file()
+
+
+def test_close_failure_is_reachable_and_session_stays_open(tmp_path: Path) -> None:
+    class FailFlushSink:
+        def __init__(self):
+            self.fail = True
+
+        def append(self, events) -> None:
+            return None
+
+        def flush(self) -> None:
+            if self.fail:
+                raise OSError("disk gone")
+
+        def close(self) -> None:
+            return None
+
+    from bookfriend.harness.session.session import Session
+
+    sink = FailFlushSink()
+    session = Session(make_header("close-fail"), sink=sink)
+    with pytest.raises(OSError):
+        session.close()
+    assert session.closed is False
+    assert isinstance(session.close_error, OSError)
+    sink.fail = False
+    session.close()
+    assert session.closed is True
+    assert session.close_error is None
+
+
+def test_close_failure_keeps_write_lease_until_retry_succeeds(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from bookfriend.harness.session import jsonl
+
+    persistence = JsonlSessionPersistence(tmp_path)
+    handle = persistence.create(make_header("s1"))
+    name = "s1"
+    original_flush = jsonl._JsonlSink.flush
+    state = {"fail": True}
+
+    def flaky_flush(self) -> None:
+        if state["fail"]:
+            raise OSError("disk gone")
+        original_flush(self)
+
+    monkeypatch.setattr(jsonl._JsonlSink, "flush", flaky_flush)
+    with pytest.raises(OSError):
+        handle.close()
+    assert handle.session.closed is False
+    assert handle._closed is False
+    assert handle._lease is not None
+
+    # The old writer still owns the lease: no second writer may open the log.
+    with pytest.raises(SessionAlreadyOwnedError):
+        persistence.open(name, access="write")
+    # Read opens never take the write lease and remain available.
+    reader = persistence.open(name, access="read")
+    reader.close()
+
+    state["fail"] = False
+    handle.close()
+    assert handle.session.closed is True
+    assert handle.session.close_error is None
+    assert handle._closed is True
+    assert handle._lease is None
+
+    writer = persistence.open(name, access="write")
+    writer.session.append("turn/start", {"turn": 0})
+    writer.close()

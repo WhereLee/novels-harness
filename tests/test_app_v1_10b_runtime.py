@@ -1136,3 +1136,22 @@ def test_journal_refuses_import_while_session_deleting(
     assert not harness.persistence.path(sid).is_file()
     assert harness.persistence.path(sid).with_suffix(".deleted").is_file()
     assert not errors or isinstance(errors[0], KeyError)
+
+
+def test_routes_hide_corrupt_session_details_in_500_body(caplog) -> None:
+    import logging
+
+    error = CorruptSessionError("bad log at C:/secret/book-1/session.jsonl")
+    corrupt = _route_client(_RaisingHarness(error))
+    with caplog.at_level(logging.WARNING):
+        submitted = corrupt.post(
+            "/api/harness/sessions/bad/messages", json={"text": "hi"}
+        )
+        listed = corrupt.get("/api/harness/books/book-1/sessions")
+    assert submitted.status_code == 500
+    assert listed.status_code == 500
+    for response in (submitted, listed):
+        assert "C:/secret" not in response.text
+        assert "bad log" not in response.text
+        assert "corrupted" in response.text
+    assert any(record.exc_info for record in caplog.records)

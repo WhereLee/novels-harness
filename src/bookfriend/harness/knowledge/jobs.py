@@ -157,7 +157,15 @@ class KnowledgeJobs:
                 except JobError:
                     self._order.pop(job_id, None)
                 except ValueError:
-                    continue
+                    # The job settled between snapshot and removal (or is
+                    # still running): drop it from the retention order so the
+                    # same entry is not counted against the bound forever.
+                    self._order.pop(job_id, None)
+                    log.warning(
+                        "knowledge jobs: cannot prune %s yet; dequeued from "
+                        "retention accounting",
+                        job_id,
+                    )
                 else:
                     self._order.pop(job_id, None)
 

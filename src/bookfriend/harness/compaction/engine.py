@@ -15,6 +15,7 @@ from .region import (
     SelectedRange,
     compact_region,
     inspect_open_turn,
+    recover_stale_compaction,
     select_range,
     unmatched_compaction_start,
     validate_region,
@@ -163,6 +164,12 @@ class BasicCompactionEngine:
     ) -> CompactionResult | None:
         if signal is not None:
             signal.raise_if_cancelled()
+        if trigger not in {"pre-step", "context-overflow"}:
+            raise ValueError(f"unsupported compaction trigger: {trigger!r}")
+        # A failed close can leave an unmatched start that blocks every later
+        # automatic compaction. Recovery only closes spans no live
+        # transaction owns, so a concurrent compaction still reports busy.
+        recover_stale_compaction(session, owner=owner)
         if trigger == "pre-step":
             measurement = self.meter.measure(
                 session, header=header, tools=tools
@@ -171,8 +178,6 @@ class BasicCompactionEngine:
                 return None
         elif trigger == "context-overflow":
             prune_session(session, self.prune_config)
-        else:
-            raise ValueError(f"unsupported compaction trigger: {trigger!r}")
         result: CompactionResult | None = None
         for _attempt in range(max(1, self.spec.compaction_retries)):
             try:
@@ -218,6 +223,7 @@ class BasicCompactionEngine:
             raise ManualCompactionError(
                 "manual compaction requires an idle agent", code="busy"
             )
+        recover_stale_compaction(session)
         if unmatched_compaction_start(session) is not None:
             raise ManualCompactionError("another compaction is running", code="busy")
         try:

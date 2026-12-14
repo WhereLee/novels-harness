@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Protocol
 
 from ..session.session import Session
 from ..session.types import SessionEvent, SessionHeader
+
+log = logging.getLogger(__name__)
 
 
 class ProjectionDefinition(Protocol):
@@ -41,14 +44,41 @@ class ProjectionRegistry:
     def snapshot(self, session: Session) -> dict[str, Any]:
         values: dict[str, Any] = {}
         for projection in self._projections:
+            values[projection.key] = self._snapshot_one(projection, session)
+        return values
+
+    def _snapshot_one(
+        self,
+        projection: ProjectionDefinition,
+        session: Session,
+    ) -> Any:
+        """Fold one projection; a broken projection never breaks the snapshot."""
+
+        try:
             state = projection.init(
                 session.header,
                 session.inherited_event_count,
             )
             for event in session.events:
-                state = projection.apply(state, event)
-            values[projection.key] = projection.view(state)
-        return values
+                try:
+                    state = projection.apply(state, event)
+                except Exception:
+                    log.warning(
+                        "projection %r failed to apply event seq %s; "
+                        "view falls back to the last good state",
+                        projection.key,
+                        event.seq,
+                        exc_info=True,
+                    )
+                    break
+            return projection.view(state)
+        except Exception:
+            log.warning(
+                "projection %r failed to produce a view; emitting null",
+                projection.key,
+                exc_info=True,
+            )
+            return None
 
     def session_view(self, session: Session) -> dict[str, Any]:
         return {

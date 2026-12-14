@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Callable
 
 from fastapi import (
@@ -14,11 +15,14 @@ from fastapi import (
 )
 from fastapi.responses import JSONResponse
 
+from ..callbacks import note_failure, run_callback
 from .controller import HarnessSessionService, ServiceError
 from .mux import MuxConnection
 from .protocol import PROJECTION_KEYS, item_frame
 from .jobs import JobControlService, register_job_routes
 from .subagent import SubagentControlService, register_subagent_routes
+
+log = logging.getLogger(__name__)
 
 PrincipalResolver = Callable[[WebSocket], str]
 TraceHook = Callable[[str, dict], None]
@@ -45,10 +49,13 @@ def create_router(
     def record(direction: str, frame: dict) -> None:
         if trace is None:
             return
-        try:
-            trace(direction, frame)
-        except Exception:
-            pass
+        run_callback(
+            trace,
+            direction,
+            frame,
+            label="mux trace hook",
+            logger=log,
+        )
 
     def require_read(session_id: str) -> None:
         if not service.authorize(http_principal, session_id, "read"):
@@ -131,11 +138,14 @@ def create_router(
                         return
                     record("out", item)
                     await websocket.send_json(item)
-            except Exception:
+            except Exception as error:
+                note_failure("mux sender", error, logger=log)
                 try:
                     await websocket.close()
-                except Exception:
-                    pass
+                except Exception as close_error:
+                    note_failure(
+                        "mux websocket close", close_error, logger=log
+                    )
                 raise
 
         sender_task = asyncio.create_task(sender())
@@ -145,7 +155,8 @@ def create_router(
                     frame = await websocket.receive_json()
                 except WebSocketDisconnect:
                     break
-                except Exception:
+                except Exception as error:
+                    note_failure("mux receive loop", error, logger=log)
                     for item in connection.handle({"type": "__invalid__"}):
                         outbox.put_nowait(item)
                     break
@@ -164,10 +175,14 @@ def create_router(
                 sender_task.cancel()
                 try:
                     await sender_task
-                except (asyncio.CancelledError, Exception):
+                except asyncio.CancelledError:
                     pass
-            except Exception:
-                pass
+                except Exception as error:
+                    note_failure(
+                        "mux sender shutdown", error, logger=log
+                    )
+            except Exception as error:
+                note_failure("mux sender shutdown", error, logger=log)
 
     return router
 

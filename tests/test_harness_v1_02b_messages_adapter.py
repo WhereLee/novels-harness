@@ -5,12 +5,22 @@ import json
 import pytest
 
 from bookfriend.harness.llm import (
+    AssistantMessage,
+    AttemptEnd,
+    AttemptRun,
+    AttemptStart,
     FinishChunk,
     GenerateOptions,
     LlmError,
     LlmRuntime,
+    ModelMessageSource,
+    RetryExecutor,
+    RetryPolicy,
+    RetryState,
     Stop,
     TextBlock,
+    ToolCallBlock,
+    ToolResultMessage,
     UserMessage,
 )
 from bookfriend.harness.llm.adapters import (
@@ -291,3 +301,48 @@ def test_runtime_streams_through_messages_adapter() -> None:
     request = transport.requests[0]
     assert request.url == "https://api.deepseek.com/anthropic/v1/messages"
     assert json.loads(request.body)["model"] == "deepseek-flash"
+
+
+def test_invalid_history_tool_arguments_are_not_retried() -> None:
+    bad_assistant = AssistantMessage(
+        content=(ToolCallBlock("call-1", "search", "not-json"),),
+        source=ModelMessageSource("deepseek-messages", "deepseek-flash"),
+    )
+    bad_options = GenerateOptions(
+        provider="deepseek-messages",
+        model="deepseek-flash",
+        messages=(
+            UserMessage((TextBlock("hi"),)),
+            bad_assistant,
+            ToolResultMessage("call-1", (TextBlock("result"),)),
+        ),
+        reasoning_effort="off",
+    )
+    transport = FakeTransport(text_stream())
+    adapter = AnthropicMessagesAdapter(config(), transport)
+    frames = list(
+        RetryExecutor().stream(
+            lambda _state: AttemptRun(
+                "deepseek-messages",
+                "deepseek-flash",
+                adapter.stream(bad_options),
+            ),
+            RetryPolicy(
+                max_retries=3,
+                initial_delay_ms=1,
+                max_delay_ms=2,
+                jitter_ratio=0.0,
+            ),
+            RetryState(),
+            CancelToken(),
+            provider="deepseek-messages",
+            model="deepseek-flash",
+        )
+    )
+    assert transport.requests == []
+    assert sum(isinstance(frame, AttemptStart) for frame in frames) == 1
+    endings = [frame for frame in frames if isinstance(frame, AttemptEnd)]
+    assert len(endings) == 1
+    outcome = endings[0].outcome
+    assert outcome.failure.code == "INVALID_REQUEST"
+    assert "not valid JSON" in outcome.failure.message

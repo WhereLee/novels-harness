@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 import threading
 from pathlib import Path
@@ -10,6 +11,21 @@ from novel_harness.book import Book
 
 from .profile import _sample_text
 from .usage import Usage
+
+log = logging.getLogger(__name__)
+
+_LIKE_ESCAPE = "\\"
+
+
+def _like_pattern(query: str) -> str:
+    """Escape SQL LIKE wildcards so ``%``/``_`` match literally."""
+
+    escaped = (
+        query.replace(_LIKE_ESCAPE, _LIKE_ESCAPE * 2)
+        .replace("%", _LIKE_ESCAPE + "%")
+        .replace("_", _LIKE_ESCAPE + "_")
+    )
+    return f"%{escaped}%"
 
 _CHARACTER_LIMIT = 40
 _SCENE_LIMIT = 80
@@ -359,10 +375,10 @@ class BookMap:
         limit: int,
     ) -> list[dict[str, Any]]:
         if query:
-            like = f"%{query}%"
+            like = _like_pattern(query)
             rows = conn.execute(
                 "SELECT seq, title, summary FROM chapters "
-                "WHERE title LIKE ? OR summary LIKE ? "
+                "WHERE title LIKE ? ESCAPE '\\' OR summary LIKE ? ESCAPE '\\' "
                 "ORDER BY seq LIMIT ?",
                 (like, like, limit),
             ).fetchall()
@@ -380,10 +396,12 @@ class BookMap:
         limit: int,
     ) -> list[dict[str, Any]]:
         if query:
-            like = f"%{query}%"
+            like = _like_pattern(query)
             rows = conn.execute(
                 "SELECT * FROM entities "
-                "WHERE name LIKE ? OR aliases_json LIKE ? OR description LIKE ? "
+                "WHERE name LIKE ? ESCAPE '\\' "
+                "OR aliases_json LIKE ? ESCAPE '\\' "
+                "OR description LIKE ? ESCAPE '\\' "
                 "OR instr(?, name) > 0 "
                 "ORDER BY CASE WHEN first_chapter = 0 THEN 1 ELSE 0 END, "
                 "first_chapter, name LIMIT ?",
@@ -416,10 +434,12 @@ class BookMap:
         limit: int,
     ) -> list[dict[str, Any]]:
         if query:
-            like = f"%{query}%"
+            like = _like_pattern(query)
             rows = conn.execute(
                 "SELECT * FROM scenes "
-                "WHERE title LIKE ? OR summary LIKE ? OR keywords_json LIKE ? "
+                "WHERE title LIKE ? ESCAPE '\\' "
+                "OR summary LIKE ? ESCAPE '\\' "
+                "OR keywords_json LIKE ? ESCAPE '\\' "
                 "OR instr(?, title) > 0 "
                 "ORDER BY title LIMIT ?",
                 (like, like, like, query, limit),
@@ -493,6 +513,14 @@ _CHAPTER_SUMMARY_PROMPT = """你是《{title}》的阅读地图整理员。
 """
 
 
+class _SummaryBatchFailure(Exception):
+    """Carry already-completed batch count out of a failed summary pass."""
+
+    def __init__(self, batches: int, cause: BaseException) -> None:
+        super().__init__(str(cause))
+        self.batches = batches
+
+
 def _complete_chapter_summaries(
     client: Any,
     book: Book,
@@ -503,8 +531,13 @@ def _complete_chapter_summaries(
     batch_size: int = 6,
     lines_per_chapter: int = 40,
     max_chapters: int = 64,
-) -> int:
-    """Best-effort second pass for chapters the main map call skipped."""
+) -> tuple[int, str]:
+    """Best-effort second pass for chapters the main map call skipped.
+
+    Returns ``(completed_batches, error)``; ``error`` is empty on success and
+    carries the failure reason when a batch raised while earlier batches were
+    already merged into ``chapter_map``.
+    """
 
     section_by_seq = {int(section.seq): section for section in sections}
     title_to_seq = {
@@ -546,20 +579,23 @@ def _complete_chapter_summaries(
             chars += len(chunk)
         if not parts:
             continue
+        try:
+            response = client.chat(
+                [
+                    {
+                        "role": "system",
+                        "content": _CHAPTER_SUMMARY_PROMPT.replace(
+                            "{title}", book.title
+                        ),
+                    },
+                    {"role": "user", "content": "章节样本：\n" + "".join(parts)},
+                ],
+                temperature=0.2,
+                max_tokens=2_500,
+            )
+        except Exception as error:
+            raise _SummaryBatchFailure(batches, error) from error
         batches += 1
-        response = client.chat(
-            [
-                {
-                    "role": "system",
-                    "content": _CHAPTER_SUMMARY_PROMPT.replace(
-                        "{title}", book.title
-                    ),
-                },
-                {"role": "user", "content": "章节样本：\n" + "".join(parts)},
-            ],
-            temperature=0.2,
-            max_tokens=2_500,
-        )
         if usage is not None:
             usage.add(response)
         try:
@@ -584,7 +620,7 @@ def _complete_chapter_summaries(
                 "title": section_by_seq[seq].title,
                 "summary": summary,
             }
-    return batches
+    return batches, ""
 
 
 def build_book_map(
@@ -678,17 +714,32 @@ def build_book_map(
             }
 
     summary_batches = 0
+    summary_error = ""
     if complete_chapters:
         try:
-            summary_batches = _complete_chapter_summaries(
+            summary_batches, summary_error = _complete_chapter_summaries(
                 client,
                 book,
                 chapter_map,
                 sections,
                 usage,
             )
-        except Exception:
-            summary_batches = 0
+        except _SummaryBatchFailure as error:
+            summary_batches = error.batches
+            cause = error.__cause__ or error
+            summary_error = f"{type(cause).__name__}: {cause}"[:300]
+            log.warning(
+                "book map: completing missing chapter summaries failed; "
+                "keeping the partial map",
+                exc_info=True,
+            )
+        except Exception as error:
+            summary_error = f"{type(error).__name__}: {error}"[:300]
+            log.warning(
+                "book map: completing missing chapter summaries failed; "
+                "keeping the partial map",
+                exc_info=True,
+            )
 
     # Keep every chapter navigable; fall back to the ingest-time opening line.
     chapter_rows: list[dict[str, Any]] = []
@@ -772,6 +823,7 @@ def build_book_map(
         "sample_chars": len(sample),
         "max_chapters": max_chapters,
         "summary_batches": summary_batches,
+        "summary_error": summary_error,
     }
 
 

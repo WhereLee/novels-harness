@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 
 import pytest
@@ -270,5 +271,40 @@ def test_prune_keeps_running_jobs_and_counts_them() -> None:
         assert wait_settled(jobs, "book-1", running)["status"] == "succeeded"
     finally:
         gate.set()
+        detach()
+        registry.dispose_all()
+
+
+def test_prune_dequeues_job_that_refuses_removal(monkeypatch, caplog) -> None:
+    registry, _jobs, detach = make_jobs()
+    jobs = KnowledgeJobs(registry, retain=1)
+    original_remove = registry.remove
+
+    def guarded_remove(job_id: str, caller: str | None = None) -> None:
+        if job_id == first:
+            raise ValueError(f"job {job_id} is still running")
+        original_remove(job_id, caller)
+
+    try:
+        first = jobs.submit(
+            kind="evaluation",
+            book_id="book-1",
+            label="first",
+            work=lambda: {"ok": True},
+        )
+        wait_settled(jobs, "book-1", first)
+        monkeypatch.setattr(registry, "remove", guarded_remove)
+        with caplog.at_level(logging.WARNING):
+            second = jobs.submit(
+                kind="evaluation",
+                book_id="book-1",
+                label="second",
+                work=lambda: {"ok": True},
+            )
+        wait_settled(jobs, "book-1", second)
+        assert first not in jobs._order
+        assert list(jobs._order) == [second]
+        assert any("cannot prune" in record.message for record in caplog.records)
+    finally:
         detach()
         registry.dispose_all()

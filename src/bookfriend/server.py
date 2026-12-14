@@ -792,13 +792,15 @@ def _do_build_book_map(
     )
     write_book_map(record.root, data)
     record.save()
+    summary_error = str(data.get("summary_error") or "")
     return {
-        "status": "ok",
+        "status": "partial" if summary_error else "ok",
         "chapters": len(data.get("chapters", [])),
         "characters": len(data.get("characters", [])),
         "scenes": len(data.get("scenes", [])),
         "sample_chars": data.get("sample_chars", 0),
         "summary_batches": data.get("summary_batches", 0),
+        "summary_error": summary_error,
         "usage": usage.as_dict(),
     }
 
@@ -981,7 +983,15 @@ def get_session_journal(session_id: str) -> dict[str, Any]:
     except (KeyError, SessionNotFoundError, SessionValidationError):
         raise HTTPException(status_code=404, detail="找不到这个会话") from None
     except CorruptSessionError as error:
-        raise HTTPException(status_code=500, detail=str(error)) from None
+        log.warning(
+            "session journal: corrupt session store for %r: %s",
+            session_id,
+            type(error).__name__,
+            exc_info=(type(error), error, error.__traceback__),
+        )
+        raise HTTPException(
+            status_code=500, detail="session store is corrupted"
+        ) from None
 
 
 _WEB_DIST = Path(

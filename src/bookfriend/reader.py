@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import logging
+import os
 import re
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -10,6 +12,8 @@ from typing import Any
 from .atomic import write_json_atomic
 
 DEFAULT_READER_ID = "local"
+
+log = logging.getLogger(__name__)
 
 
 def _now() -> str:
@@ -123,6 +127,26 @@ class ReaderProfile:
         return cls(**{key: value for key, value in data.items() if key in allowed})
 
 
+def _preserve_corrupt_reader(path: Path) -> None:
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S%f")
+    backup = path.with_name(f"{path.name}.corrupt-{stamp}")
+    try:
+        os.replace(path, backup)
+    except OSError:
+        log.warning(
+            "reader: corrupt profile %s cannot be moved aside; it will be "
+            "overwritten by the rebuilt profile",
+            path,
+            exc_info=True,
+        )
+        return
+    log.warning(
+        "reader: corrupt profile %s preserved as %s before rebuilding",
+        path,
+        backup,
+    )
+
+
 def load_reader(
     book_root: Path,
     book_id: str,
@@ -131,16 +155,22 @@ def load_reader(
     legacy_profile_path: Path | None = None,
 ) -> ReaderProfile:
     path = reader_path(book_root, reader_id)
+    corrupt = False
     if path.is_file():
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             data = None
+            corrupt = True
         if isinstance(data, dict):
             try:
                 return ReaderProfile.from_dict(data)
             except (TypeError, ValueError):
-                pass
+                corrupt = True
+        elif data is not None:
+            corrupt = True
+        else:
+            corrupt = True
 
     reader = ReaderProfile(reader_id=reader_id, book_id=book_id)
     if legacy_profile_path is not None and legacy_profile_path.is_file():
@@ -162,6 +192,8 @@ def load_reader(
                 legacy.get("boundaries", [])
             )
             reader.angles = ReaderProfile._list(legacy.get("angles", []))
+    if corrupt:
+        _preserve_corrupt_reader(path)
     save_reader(book_root, reader)
     return reader
 

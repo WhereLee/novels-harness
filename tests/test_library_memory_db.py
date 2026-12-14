@@ -358,3 +358,29 @@ def test_overview_counts_are_scoped_to_the_book(tmp_path: Path) -> None:
     assert overview["wiki"] == {"active": 1, "candidate": 1}
     assert overview["probes"]["active"] == 2
     assert overview["journal"] == 0
+
+
+def test_get_computes_fingerprint_without_writing_book_json(
+    tmp_path: Path,
+) -> None:
+    library = Library(tmp_path / "library")
+    record = library.create_record(title="测试书")
+    raw = record.root / "raw"
+    raw.mkdir(parents=True, exist_ok=True)
+    (raw / "001_第一章.txt").write_text(
+        "第一章 开端\n正文。\n", encoding="utf-8"
+    )
+    (raw / "manifest.json").write_text(
+        json.dumps(
+            {"sections": [{"seq": 1, "file": "001_第一章.txt"}]},
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    before = record.book_json_path.read_text(encoding="utf-8")
+
+    loaded = library.get(record.id)
+
+    assert loaded is not None
+    assert loaded.corpus_fingerprint
+    assert record.book_json_path.read_text(encoding="utf-8") == before

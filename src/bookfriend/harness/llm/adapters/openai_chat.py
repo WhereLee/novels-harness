@@ -302,6 +302,12 @@ class OpenAIChatAdapter(LlmAdapter):
         text: _Block | None = None
         reasoning: _Block | None = None
         tools: dict[int, _Block] = {}
+        # Providers multiplex tool-call fragments by wire index, but a reused
+        # or missing index must not merge distinct calls: key blocks by call id
+        # and keep the last block seen at each wire index only for id-less
+        # continuation fragments.
+        tools_by_id: dict[str, _Block] = {}
+        tools_by_wire_index: dict[int, _Block] = {}
         finish_reason: str | None = None
         usage = None
 
@@ -369,16 +375,33 @@ class OpenAIChatAdapter(LlmAdapter):
                                 "Chat tool call index must be an integer",
                                 MALFORMED_RESPONSE,
                             )
-                        slot_index = 2 + index
-                        block = tools.get(slot_index)
-                        created = block is None
+                        raw_id = item.get("id")
+                        call_id = str(raw_id) if raw_id not in (None, "") else ""
                         function = item.get("function")
                         function = ensure_object(function) if function is not None else {}
+                        block = tools_by_id.get(call_id) if call_id else None
+                        if block is None and call_id:
+                            # A first fragment without an id is later named by
+                            # the same wire slot; adopt it only when it has no
+                            # id yet, never merge a different call into it.
+                            candidate = tools_by_wire_index.get(index)
+                            if candidate is not None and (
+                                not candidate.tool_id
+                                or candidate.tool_id == call_id
+                            ):
+                                block = candidate
+                        if block is None and not call_id:
+                            block = tools_by_wire_index.get(index)
+                        created = block is None
                         if block is None:
+                            slot_index = 2 + len(tools)
                             block = _Block(index=slot_index, kind="tool-call")
-                            block.tool_id = str(item.get("id") or "")
+                            block.tool_id = call_id
                             block.tool_name = str(function.get("name") or "")
                             tools[slot_index] = block
+                            if call_id:
+                                tools_by_id[call_id] = block
+                            tools_by_wire_index[index] = block
                             yield BlockStart(
                                 index=slot_index,
                                 block_type="tool-call",
@@ -389,8 +412,12 @@ class OpenAIChatAdapter(LlmAdapter):
                                 name=block.tool_name or None,
                                 arguments_delta="",
                             )
-                        elif item.get("id"):
-                            block.tool_id = str(item["id"])
+                        else:
+                            if call_id and not block.tool_id:
+                                block.tool_id = call_id
+                                tools_by_id[call_id] = block
+                            tools_by_wire_index[index] = block
+                        slot_index = block.index
                         name_fragment = function.get("name")
                         if (
                             not created

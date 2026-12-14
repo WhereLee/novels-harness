@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 
@@ -12,6 +14,27 @@ from bookfriend.harness.session.types import (
     SessionNotFoundError,
     SessionValidationError,
 )
+
+log = logging.getLogger(__name__)
+
+_CORRUPT_SESSION_DETAIL = "session store is corrupted"
+
+
+def _corrupt_error(
+    what: str,
+    target: str,
+    error: BaseException,
+) -> HTTPException:
+    """Log the internal corruption detail; expose only a generic body."""
+
+    log.warning(
+        "harness route %s: corrupt session store for %r: %s",
+        what,
+        target,
+        type(error).__name__,
+        exc_info=(type(error), error, error.__traceback__),
+    )
+    return HTTPException(status_code=500, detail=_CORRUPT_SESSION_DETAIL)
 
 
 def create_production_router(harness: ProductionHarness) -> APIRouter:
@@ -42,7 +65,7 @@ def create_production_router(harness: ProductionHarness) -> APIRouter:
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from None
         except CorruptSessionError as error:
-            raise HTTPException(status_code=500, detail=str(error)) from None
+            raise _corrupt_error("submit_message", session_id, error) from None
         except SessionError as error:
             # Lease/ownership conflicts (e.g. a closing writer) are transient.
             raise HTTPException(status_code=409, detail=str(error)) from None
@@ -65,7 +88,7 @@ def create_production_router(harness: ProductionHarness) -> APIRouter:
         except KeyError:
             raise HTTPException(status_code=404, detail="unknown book") from None
         except CorruptSessionError as error:
-            raise HTTPException(status_code=500, detail=str(error)) from None
+            raise _corrupt_error("list_sessions", book_id, error) from None
 
     @router.post("/api/harness/books/{book_id}/sessions")
     def create_session(book_id: str, body: dict | None = None) -> JSONResponse:

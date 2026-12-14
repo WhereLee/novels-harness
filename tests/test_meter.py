@@ -119,3 +119,42 @@ def test_compaction_shadow_price_lowers_surface_tokens() -> None:
     assert result is not None
     after = fold_surface(session.events).surface_tokens
     assert after < before
+
+
+def test_estimate_block_serializes_dict_text_payloads_conservatively() -> None:
+    import json
+
+    payload = {"text": '"' * 60}
+    block = {"type": "text", "text": payload}
+    message = {"role": "user", "content": [block]}
+    encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    assert estimate_message(message) >= 4 + 4 + estimate_text(encoded)
+
+
+def test_unknown_block_type_is_priced_by_its_whole_payload() -> None:
+    block = {
+        "type": "tool-result",
+        "toolCallId": "call-1",
+        "content": [{"type": "text", "text": "z" * 400}],
+    }
+    message = {"role": "tool", "content": [block]}
+    assert estimate_message(message) >= 4 + 4 + 100
+
+
+def test_non_list_content_is_estimated_by_its_payload() -> None:
+    assert estimate_message({"role": "user", "content": "x" * 400}) >= 104
+    assert estimate_message({"role": "user", "content": {"text": "y" * 400}}) >= 100
+    assert estimate_message({"role": "user", "content": ""}) == 4
+
+
+def test_unserializable_payload_falls_back_without_raising() -> None:
+    class Weird:
+        def __str__(self) -> str:
+            return "w" * 200
+
+    message = {
+        "role": "user",
+        "content": [{"type": "tool-result", "text": Weird()}],
+    }
+    assert estimate_message(message) >= 50
+    assert estimate_tools([Weird()]) >= 50

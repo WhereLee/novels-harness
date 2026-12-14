@@ -4,7 +4,35 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+def _resolve_project_root(module_file: Path) -> Path:
+    """Locate the project root from this file's location, not a fixed depth.
+
+    A source checkout keeps ``pyproject.toml`` at the repository root; an
+    installed wheel lives in site-packages, where no marker exists and the
+    enclosing directory is returned instead of a bogus grandparents path.
+    """
+
+    resolved = module_file.resolve()
+    for parent in resolved.parents:
+        if (parent / "pyproject.toml").is_file():
+            return parent
+    parents = resolved.parents
+    return parents[1] if len(parents) > 1 else resolved.parent
+
+
+PROJECT_ROOT = _resolve_project_root(Path(__file__))
+
+
+def _dotenv_value(raw: str) -> str:
+    value = raw.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in {'"', "'"}:
+        quote = value[0]
+        inner = value[1:-1]
+        if quote == '"':
+            inner = inner.replace('\\"', '"').replace("\\\\", "\\")
+        return inner
+    return value
 
 
 def _load_dotenv(path: Path) -> None:
@@ -15,7 +43,27 @@ def _load_dotenv(path: Path) -> None:
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, value = line.split("=", 1)
-        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+        os.environ.setdefault(key.strip(), _dotenv_value(value))
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return float(raw.strip())
+    except ValueError as exc:
+        raise ValueError(f"{name} must be a number, got {raw!r}") from exc
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return int(raw.strip())
+    except ValueError as exc:
+        raise ValueError(f"{name} must be an integer, got {raw!r}") from exc
 
 
 def load_env() -> None:
@@ -62,21 +110,16 @@ MODELS: dict[str, ModelSpec] = {
 
 
 def _stream_timeout(env_name: str, timeout: float) -> float:
-    raw = os.environ.get(env_name, "").strip()
-    if raw:
-        try:
-            value = float(raw)
-        except ValueError:
-            value = 0.0
-        if value > 0:
-            return value
+    value = _env_float(env_name, 0.0)
+    if value > 0:
+        return value
     return timeout * 3.0
 
 
 def get_provider_config(provider: str) -> ProviderConfig:
     load_env()
     if provider == "mimo":
-        timeout = float(os.environ.get("MIMO_TIMEOUT", "120"))
+        timeout = _env_float("MIMO_TIMEOUT", 120.0)
         return ProviderConfig(
             name="mimo",
             api_key=os.environ.get("MIMO_API_KEY", ""),
@@ -84,14 +127,12 @@ def get_provider_config(provider: str) -> ProviderConfig:
                 "MIMO_BASE_URL", "https://api.xiaomimimo.com/v1"
             ).rstrip("/"),
             timeout=timeout,
-            max_retries=int(os.environ.get("MIMO_MAX_RETRIES", "10")),
-            max_output_tokens=int(
-                os.environ.get("MIMO_MAX_OUTPUT_TOKENS", "65536")
-            ),
+            max_retries=_env_int("MIMO_MAX_RETRIES", 10),
+            max_output_tokens=_env_int("MIMO_MAX_OUTPUT_TOKENS", 65536),
             stream_timeout=_stream_timeout("MIMO_STREAM_TIMEOUT", timeout),
         )
     if provider == "deepseek":
-        timeout = float(os.environ.get("DEEPSEEK_TIMEOUT", "120"))
+        timeout = _env_float("DEEPSEEK_TIMEOUT", 120.0)
         return ProviderConfig(
             name="deepseek",
             api_key=os.environ.get("DEEPSEEK_API_KEY", ""),
@@ -99,10 +140,8 @@ def get_provider_config(provider: str) -> ProviderConfig:
                 "DEEPSEEK_BASE_URL", "https://api.deepseek.com"
             ).rstrip("/"),
             timeout=timeout,
-            max_retries=int(os.environ.get("DEEPSEEK_MAX_RETRIES", "10")),
-            max_output_tokens=int(
-                os.environ.get("DEEPSEEK_MAX_OUTPUT_TOKENS", "65536")
-            ),
+            max_retries=_env_int("DEEPSEEK_MAX_RETRIES", 10),
+            max_output_tokens=_env_int("DEEPSEEK_MAX_OUTPUT_TOKENS", 65536),
             stream_timeout=_stream_timeout("DEEPSEEK_STREAM_TIMEOUT", timeout),
         )
     raise ValueError(f"未知 provider：{provider}")

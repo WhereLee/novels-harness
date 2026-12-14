@@ -61,3 +61,75 @@ def test_subagent_projection_state_versions():
     assert set(projections) == {"subagentCatalog", "subagentRun"}
     for projection in projections.values():
         assert projection.state_version == 1
+
+
+def _event(seq: int, kind: str, data: dict):
+    from bookfriend.harness.session import SessionEvent
+
+    return SessionEvent(seq=seq, time=100 + seq, type=kind, data=data)
+
+
+def test_subagent_error_has_a_standard_default_code():
+    from bookfriend.harness.subagent import SubagentError
+
+    error = SubagentError("boom")
+    assert error.code == "SUBAGENT_ERROR"
+    assert error.to_record() == {"code": "SUBAGENT_ERROR", "message": "boom"}
+
+
+def test_projections_reject_dirty_values_instead_of_writing_none_strings():
+    from bookfriend.harness.session import SessionHeader
+    from bookfriend.harness.subagent import (
+        SubagentCatalogProjection,
+        SubagentRunProjection,
+    )
+
+    header = SessionHeader(id="child", created_at=0)
+    run = SubagentRunProjection()
+    state = run.init(header, 0)
+    state = run.apply(state, _event(0, "subagent/start", {}))
+    assert run.view(state)["runId"] is None
+    assert run.view(state)["status"] == "idle"
+    state = run.apply(
+        state, _event(1, "subagent/start", {"runId": "run-1"})
+    )
+    view = run.view(state)
+    assert view["status"] == "running"
+    assert view["provider"] is None
+    assert view["parentSessionId"] is None
+
+    catalog = SubagentCatalogProjection()
+    cstate = catalog.init(header, 0)
+    cstate = catalog.apply(cstate, _event(0, "subagent/catalog", {}))
+    assert catalog.view(cstate) == {"children": []}
+
+
+def test_end_for_a_different_run_is_surfaced_not_left_running():
+    from bookfriend.harness.session import SessionHeader
+    from bookfriend.harness.subagent import SubagentRunProjection
+
+    header = SessionHeader(id="child", created_at=0)
+    run = SubagentRunProjection()
+    state = run.init(header, 0)
+    state = run.apply(
+        state,
+        _event(
+            0,
+            "subagent/start",
+            {"runId": "run-a", "provider": "spawn", "parentSessionId": "root"},
+        ),
+    )
+    state = run.apply(
+        state,
+        _event(1, "subagent/end", {"runId": "run-b", "stopReason": "completed"}),
+    )
+    view = run.view(state)
+    assert view["status"] == "unknown"
+    assert "run id mismatch" in view["diagnostic"]
+    state = run.apply(
+        state,
+        _event(2, "subagent/end", {"runId": "run-a", "stopReason": "aborted"}),
+    )
+    view = run.view(state)
+    assert view["status"] == "aborted"
+    assert view["stopReason"] == "aborted"

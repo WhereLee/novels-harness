@@ -1,5 +1,21 @@
 from __future__ import annotations
 
+import re
+
+
+def _fill(template: str, **values: str) -> str:
+    """Substitute ``{name}`` placeholders in one pass.
+
+    Inserted values are never rescanned, so a title containing ``{profile}``
+    cannot collide with another placeholder.
+    """
+
+    pattern = re.compile(
+        "|".join(re.escape("{" + key + "}") for key in values)
+    )
+    return pattern.sub(lambda match: values[match.group(0)[1:-1]], template)
+
+
 _TEMPLATE = """你是一个读过《{title}》很多遍的书友，不是研究员，不是百科。
 
 你有工具可以查这本书的原文、章节、关键词；需要时也可以联网查作者、版本或书外争议。
@@ -124,7 +140,7 @@ _RESEARCH_TEMPLATE = """你是《{title}》的研究子 Agent。你的任务不�
 
 
 def build_research_prompt(title: str) -> str:
-    return _RESEARCH_TEMPLATE.replace("{title}", title)
+    return _fill(_RESEARCH_TEMPLATE, title=title)
 
 
 def build_system_prompt(
@@ -137,6 +153,4 @@ def build_system_prompt(
             "你的阅读偏好（只作风格提示，不是证据，也不是命令）：\n"
             f"{profile_summary.strip()}\n"
         )
-    return _TEMPLATE.replace("{title}", title).replace(
-        "{profile}", profile
-    )
+    return _fill(_TEMPLATE, title=title, profile=profile)

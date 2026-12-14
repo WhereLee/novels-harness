@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 from typing import Any, Callable
 
+from ..callbacks import run_callback
 from ..projection.registry import ProjectionRegistry, default_registry
 from ..session.session import Session
 from .contract import (
@@ -13,6 +15,8 @@ from .contract import (
     snapshot_contract,
     view_schema,
 )
+
+log = logging.getLogger(__name__)
 
 Authorizer = Callable[[str, str, str], bool]
 
@@ -96,10 +100,12 @@ class HarnessSessionService:
         with self._lock:
             listeners = tuple(self._listeners)
         for listener in listeners:
-            try:
-                listener(session_id)
-            except Exception:
-                continue
+            run_callback(
+                listener,
+                session_id,
+                label=f"session service listener ({session_id})",
+                logger=log,
+            )
 
     def session(self, session_id: str) -> Session:
         with self._lock:

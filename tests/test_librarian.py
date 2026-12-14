@@ -546,3 +546,99 @@ def test_librarian_processes_batches_and_keeps_remaining(tmp_path: Path) -> None
     assert first.remaining_entries == 2
     assert second.processed_entries == 2
     assert second.remaining_entries == 0
+
+
+def test_parse_json_survives_trailing_prose_with_braces() -> None:
+    from bookfriend.librarian import _parse_json
+
+    payload = {
+        "wiki": [{"page": "一灯", "claim": "x", "source_ids": ["S1"]}],
+        "priors": [],
+    }
+    text = (
+        "整理结果如下：\n"
+        + json.dumps(payload, ensure_ascii=False)
+        + "\n注意：示例里的 {占位符} 不要照抄}"
+    )
+    assert _parse_json(text) == payload
+
+
+def test_parse_json_rejects_non_object_structures() -> None:
+    import pytest
+    from bookfriend.librarian import _parse_json
+
+    with pytest.raises(ValueError):
+        _parse_json('[{"page": "一灯"}]')
+    with pytest.raises(ValueError):
+        _parse_json("没有任何 JSON 对象")
+
+
+def test_parse_json_rejects_truncated_nested_json() -> None:
+    import pytest
+    from bookfriend.librarian import _parse_json
+
+    with pytest.raises(ValueError):
+        _parse_json('{"wiki": [{"page": "x", "claim": "y"}')
+    with pytest.raises(ValueError):
+        _parse_json('[{"page": "x", "claim": "y"}')
+
+
+def test_parse_json_extracts_complete_json_with_prose_prefix_and_suffix() -> None:
+    from bookfriend.librarian import _parse_json
+
+    payload = {"wiki": [{"page": "x", "claim": "y"}], "priors": []}
+    text = (
+        "整理结果如下：\n"
+        + json.dumps(payload, ensure_ascii=False)
+        + "\n以上是结果，示例里的 {占位符} 不要照抄。"
+    )
+    assert _parse_json(text) == payload
+
+
+def test_parse_json_handles_nested_objects_with_strings() -> None:
+    from bookfriend.librarian import _parse_json
+
+    payload = {
+        "wiki": [
+            {
+                "page": "x",
+                "claim": "带 } 和 {\" 引号的字符串",
+                "meta": {"tags": ["a", "b"], "nested": {"ok": True}},
+            }
+        ],
+        "priors": [],
+    }
+    text = "前缀说明\n" + json.dumps(payload, ensure_ascii=False) + "\n后缀说明"
+    assert _parse_json(text) == payload
+
+
+def test_parse_json_rejects_top_level_array_with_prose() -> None:
+    import pytest
+    from bookfriend.librarian import _parse_json
+
+    with pytest.raises(ValueError):
+        _parse_json('前缀 [{"page": "x"}] 后缀')
+
+
+def test_missing_corpus_fingerprint_is_explicit_and_run_still_continues(
+    tmp_path: Path, caplog
+) -> None:
+    import logging
+
+    runner, record = make_runner(
+        tmp_path,
+        FakeClient([valid_payload(), valid_verification()]),
+    )
+    record.corpus_fingerprint = "fp-current"
+    make_journal(record)
+
+    with caplog.at_level(logging.WARNING):
+        result = runner.run()
+
+    assert result.status == "ok"
+    assert result.wiki_created == 1
+    assert result.unverified_entries == 1
+    assert any("没有语料指纹" in warning for warning in result.warnings)
+    assert any(
+        "degraded mode" in record_.getMessage() for record_ in caplog.records
+    )

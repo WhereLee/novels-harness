@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import logging
 import math
 import threading
 import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable, Literal, Sequence
 
+from ..callbacks import run_callback
 from ..session.session import Session
 from ..session.types import SessionEvent
+
+log = logging.getLogger(__name__)
 
 InboxTarget = Literal["next-turn", "next-step"]
 _TARGETS = ("next-turn", "next-step")
@@ -259,10 +263,12 @@ class AgentInbox:
                 )
             listener = self._claim_listener
         if listener is not None:
-            try:
-                listener(tuple(claimed))
-            except Exception:
-                pass
+            run_callback(
+                listener,
+                tuple(claimed),
+                label="inbox claim listener",
+                logger=log,
+            )
         return claimed
 
     def remove(self, message_id: str) -> bool:

@@ -155,7 +155,10 @@ def execute_tool_batch(
                         settled[position] = future.result()
                     except Exception as error:
                         slot = slots[position]
-                        assert isinstance(slot, PreparedToolCall)
+                        if not isinstance(slot, PreparedToolCall):
+                            raise TypeError(
+                                "dispatched tool batch slot is not prepared"
+                            ) from error
                         settled[position] = pipeline.internal_failure(
                             slot.execution.call,
                             error,
@@ -163,9 +166,13 @@ def execute_tool_batch(
         for position, slot in enumerate(slots):
             if isinstance(slot, ToolResult):
                 settle(slot)
-            else:
-                assert isinstance(slot, PreparedToolCall)
+            elif isinstance(slot, PreparedToolCall):
                 settle(settled[position])
+            else:
+                raise TypeError(
+                    f"tool batch slot {position} has unexpected type "
+                    f"{type(slot).__name__}"
+                )
         index = next_index
 
     aborted = aborted or (cancel is not None and cancel.cancelled)

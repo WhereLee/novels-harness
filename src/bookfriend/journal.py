@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import tempfile
 import threading
@@ -8,6 +9,8 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+log = logging.getLogger(__name__)
 
 MAX_QUESTION_CHARS = 2_000
 MAX_ANSWER_CHARS = 500
@@ -211,21 +214,32 @@ class JournalStore:
                 encoding="utf-8",
                 errors="replace",
             ).splitlines()
-        except OSError:
+        except OSError as error:
+            log.warning("journal: cannot read %s: %s", self.path, error)
             return []
+        skipped = 0
         for line in lines:
             if not line.strip():
                 continue
             try:
                 data = json.loads(line)
             except (json.JSONDecodeError, UnicodeDecodeError):
+                skipped += 1
                 continue
             if not isinstance(data, dict):
+                skipped += 1
                 continue
             try:
                 out.append(JournalEntry.from_dict(data))
             except (TypeError, ValueError):
+                skipped += 1
                 continue
+        if skipped:
+            log.warning(
+                "journal: skipped %d unreadable line(s) in %s",
+                skipped,
+                self.path,
+            )
         return out
 
     def _cached_unlocked(self) -> list[JournalEntry]:
