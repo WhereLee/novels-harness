@@ -27,6 +27,8 @@
 - 新问题扫描：锁序无环（全库仅退款持 pay_payments 行锁）；audit/markPublished 同事务无重复；无手工构造受影响类；旧 API 无残留调用。
 - **登记残余 N1（进 G1）**：履约先提交 × 退款事务陈旧快照 → 无 claw 全额退款（窗口 2s 轮询级，上限单笔订单全额）。历史窗口（旧代码同窗亦漏）；修法：履约同样 lockById(payment) + 退款在锁后对订单行做锁定读再定 wasFulfilled/lot。
 
-## CI 实跑
+## CI 实跑（提交 be286ba，2026-12-14）
 
-见 push 后 foundation workflow：`mvn verify` 含 Testcontainers MySQL IT（RefundPricingFlowIT 12 用例 + 既有 IT），结果以 workflow run 为准。
+- foundation 49311650719 / checks / docs-gates 三 workflow **全绿**。
+- `mvn verify`（Testcontainers 真实 MySQL）：`RefundPricingFlowIT` **12/0/0/0**（含 Round B 三个反例：非整除价格部分退款、不同 Key 并发退款、部分退款后迟到 paid 事件）、`InternalContractIT` 旧契约 1/0/0/0（HMAC/重放/过期拒绝不变）、`QuotaFlashSaleFlowIT` 2/0/0/0、全模块单测 49+19+60+10=138/0。
+- 过程中修复两个提交级问题：①rf7 测试未隔离 payments.pay 自动入队的 paid 事件（计数 +2，a9a57b9 修）；②Jackson 3 对 record 缺省 primitive 传 null 默认拒映射 → `/internal/quota/reservations` 可选字段改包装类型（be286ba 修，InternalContractIT 回归通过即验证）。
