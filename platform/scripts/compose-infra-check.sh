@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 docker compose up -d mysql redis kafka
 for attempt in $(seq 1 60); do
   healthy=$(docker compose ps --format '{{.Service}}={{.Health}}' | sort)
-  if [[ $(grep -c 'healthy' <<<"$healthy") -eq 3 ]]; then
+  if [[ $(grep -c '=healthy$' <<<"$healthy") -eq 3 ]]; then
     echo "infra healthy"
     exit 0
   fi

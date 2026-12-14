@@ -25,4 +25,4 @@
 
 - `findItem` 假设一单一明细（LIMIT 1，L70），多明细订单会丢失其余行。
 - `close` 接受 CREATED 状态（L96），但本仓库创建流程只写 PENDING_PAYMENT，CREATED 分支为兼容性预留。
-- 幂等唯一性与查询性能依赖 `(user_id, idempotency_key)` 索引，本文件未见 DDL 证据。
+- 幂等唯一性与查询性能依赖 `(user_id, idempotency_key)` 索引；DDL 见 `V4__order.sql`（`UNIQUE KEY uk_ord_orders_idem`，已核对）。

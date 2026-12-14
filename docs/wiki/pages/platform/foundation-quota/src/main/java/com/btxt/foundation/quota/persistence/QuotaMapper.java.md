@@ -27,6 +27,6 @@
 
 ## 风险与边界
 
-- 幂等语义依赖 `idempotency_key` 上的唯一约束，本文件未见索引/约束声明。
+- 幂等语义依赖 `idempotency_key` 上的唯一约束；DDL 见 `V7__quota.sql`（`uk_qt_reservations_idem` / `uk_qt_usages_idem`，已核对）。
 - 所有条件更新均以影响行数表达 CAS，调用方必须检查返回值；误用会静默丢失更新。
 - `findExpired` 未加锁（无 FOR UPDATE），并发轮询实例可能取到同一批单据，靠 `markReleased` 条件更新兜底去重。

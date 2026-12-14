@@ -29,6 +29,7 @@ G0 里程碑已闭合（含用户批准的残余闭合），其中 2026-12-14 G0
 - G0 闭合：**已按用户批准残余闭合**（2026-12-14；用户决定不加分支保护，见 `docs/DECISIONS.md` V2-D08；E08 记部分；`main` 无强制检查/防 force push 为已知残余）；其余 G0 项全部完成并经独立审计与 CI 验证；收尾提交 `cb3e260` 三 workflow 全绿（foundation 49180236683 / docs-gates 49180236662 / checks 49180236691）
 - G0-S 代码优先独立审查与修复：zero_blocking（2026-12-14；Round A/B/C 独立审查确证 B1 core `/internal/**` HMAC 编码路径绕过、B2 网关归属鉴权编码路径绕过，修复提交 `8554a7c` 经 Round D 独立复验与 CI 三 workflow 全绿；证据 `docs/evidence/2026-12-14-g0-s-encoded-path-fix.md`；B3 prod overlay MySQL 口令与 B4 备份保留口径按用户指示移出范围，留档待决）
 - 仓库代码 wiki + 文档整顿：wiki 以 `git ls-files` 全量清单独立生成（`docs/wiki/`，547/547 页校验通过，提交 `05f5e75`）；两遍文档清理 `fc0293d`（删除 51 篇过期过程文档）与 `c95d1ed`（按源码事实修订 README/ARCHITECTURE/SCOPE/CODING_PREFERENCES/web-next README/开发1044，归档 开发404 与 PLAN_PYTHON_JAVA，删除 MODEL_RESEARCH 与 HARNESS_CONTRACT，DSH 引用改指 dsh-wiki）；CI 三 workflow 全绿（foundation 49196400692 / checks 49196400847 / docs-gates 49196400857）
+- wiki 风险发现提取与分诊：5 个独立只读代理覆盖 20 批次全部 547 页，约 284 条原始发现（带源码行锚，两批次逐字核实）；分诊为本轮已处置 6 项（.gitignore env 忽略、compose-infra-check 精确匹配、两份 .env.example 重建、checks.yml 版本对齐+permissions/concurrency、wiki 两页 DDL 表述修正）/ G1 修复轮（安全→数据一致性→harness 正确性→web-next→工程卫生，逐项须带反例测试）/ 需拍板 26 项 / 观察项；清单 `docs/G1_BACKLOG_20261214.md`，原始报告 `docs/evidence/2026-12-14-wiki-findings-extraction.md`
 - 下一步：G1 开工需新目标/派单；分支保护残余在引入协作者/自动化/部署前重开评估
 - G0-D E12/E08 runbook 骨架 + CI 安全门禁：已交付并被后续 CI 首跑覆盖（2026-12-13；证据 `docs/evidence/2026-12-13-g0-d-runbook-ci.md`；G0-F 首跑全绿）
 - G0-E P6 完成声明生成 + 阶段列校验（G0-A 残余）：已验收（2026-12-13；默认 gate + 声明正/负控制 + 阶段负控制由主 agent 独立复跑；证据 `docs/evidence/2026-12-13-g0-e-completion-statement.md`；残余：闭合状态未绑定证据路径、里程碑映射人工，M1 前处置）
@@ -59,7 +60,7 @@ G0 里程碑已闭合（含用户批准的残余闭合），其中 2026-12-14 G0
 
 ## 下一步
 
-- G1 开工需新目标/派单（见"当前阶段"）；G0 任务板与收单记录仅作追溯。
+- G1 开工需新目标/派单；修复轮条目从 `docs/G1_BACKLOG_20261214.md` 取（CODE 项走三轮独立审查，DECISION 项待拍板）；G0 任务板与收单记录仅作追溯。
 - 每单按手册 §4 派单、§5 验收；里程碑闭合由锚点清单生成，不接受人工"完成"措辞。
 - 垂直线 C1–C3 纳入 H4，与基座计费闭环在 L1 一起验收。
 - 产品参数拍板后落配置（定价/token 包、抢购、退款/超时、限流阈值、`quota.reserve_estimate`、Kafka 分区/保留、部署目标）。
