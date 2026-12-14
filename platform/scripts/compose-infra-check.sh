@@ -12,7 +12,7 @@ up_args=()
 docker compose "${up_args[@]}" up -d $services
 expected=$(echo "$services" | wc -w)
 for attempt in $(seq 1 60); do
-  healthy=$(docker compose "${up_args[@]}" ps --format '{{.Service}}={{.Health}}' | sort)
+  healthy=$(docker compose "${up_args[@]}" ps --format '{{.Service}}={{.Health}}' $services | sort)
   if [[ $(grep -c '=healthy$' <<<"$healthy") -eq $expected ]]; then
     echo "infra healthy"
     exit 0
