@@ -1,0 +1,15 @@
+scripts/v1_11b_gate.py
+scripts/v1_06_browser_demo.py
+scripts/v1_10b_mutations.py
+scripts/v1_04_smoke.py
+scripts/v1_05_smoke.py
+scripts/v1_10b_parity.py
+scripts/v1_11a_e2e.py
+scripts/v1_06_smoke.py
+scripts/patch_evidence_ranges.py
+scripts/v1_11a_ui_gate.py
+scripts/v1_10b_evidence_scan.py
+scripts/v1_10b_export_legacy.py
+scripts/v1_06_contract.py
+scripts/evidence_provenance.py
+scripts/architecture_audit.py

@@ -1,0 +1,17 @@
+src/bookfriend/knowledge_db.py
+src/bookfriend/harness/llm/adapters/openai_chat.py
+src/bookfriend/harness/llm/runtime.py
+src/bookfriend/ingest.py
+src/bookfriend/harness/tools/schema.py
+src/bookfriend/harness/session/types.py
+src/bookfriend/harness/session/jsonl.py
+src/bookfriend/harness/llm/stream.py
+src/bookfriend/harness/llm/compat.py
+src/bookfriend/harness/subagent/control.py
+src/bookfriend/harness/compaction/region.py
+src/bookfriend/harness/llm/adapters/messages_translate.py
+src/bookfriend/journal.py
+src/bookfriend/harness/session/session.py
+src/bookfriend/harness/jobs/controls.py
+src/bookfriend/evidence.py
+src/bookfriend/harness/jobs/notify.py

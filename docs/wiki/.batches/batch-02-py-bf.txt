@@ -1,0 +1,10 @@
+src/bookfriend/knowledge.py
+src/bookfriend/harness/llm/types.py
+src/bookfriend/harness/session/events.py
+src/bookfriend/domains/novel/pack.py
+src/bookfriend/harness/jobs/registry.py
+src/bookfriend/harness/tools/pipeline.py
+src/bookfriend/book_map.py
+src/bookfriend/prior_selection.py
+src/bookfriend/harness/llm/adapters/openai_responses.py
+src/bookfriend/profile.py

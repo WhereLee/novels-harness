@@ -1,0 +1,10 @@
+.env.example
+pyproject.toml
+.gitleaks.toml
+.gitignore
+src/novel_harness/book.py
+src/novel_harness/config.py
+src/novel_harness/__init__.py
+.github/workflows/foundation.yml
+.github/workflows/checks.yml
+.github/workflows/docs-gates.yml

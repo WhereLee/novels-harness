@@ -1,0 +1,17 @@
+web-next/src/styles/layout.css
+web-next/src/features/harness/HarnessBookPage.tsx
+web-next/src/harness/transport.test.ts
+web-next/e2e/stream-states.spec.ts
+web-next/e2e/harness.ts
+web-next/src/styles/harness.css
+web-next/src/harness/transport.ts
+web-next/src/harness/contract.ts
+web-next/src/harness/views.test.ts
+web-next/src/features/harness/JobsPanel.tsx
+web-next/src/types.ts
+web-next/src/harness/store.ts
+web-next/src/styles/library.css
+web-next/src/harness/store.test.ts
+web-next/src/features/harness/SubagentPanel.tsx
+web-next/src/styles/citations.css
+web-next/src/features/library/LibraryPage.tsx

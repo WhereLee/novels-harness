@@ -1,0 +1,15 @@
+web/src/styles.css
+web/src/components/ChatView.tsx
+web/src/components/KnowledgePanel.tsx
+web/src/api.ts
+web/src/types.ts
+web/src/components/LibraryView.tsx
+web/src/App.tsx
+web/package.json
+web/tsconfig.app.json
+web/vite.config.ts
+web/index.html
+web/tsconfig.node.json
+web/src/lib/surface.ts
+web/src/main.tsx
+web/tsconfig.json

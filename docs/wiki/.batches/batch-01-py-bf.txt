@@ -1,0 +1,6 @@
+src/bookfriend/harness/subagent/runtime.py
+src/bookfriend/app/runtime.py
+src/bookfriend/app/legacy.py
+src/bookfriend/harness/agent/loop.py
+src/bookfriend/server.py
+src/bookfriend/librarian.py
