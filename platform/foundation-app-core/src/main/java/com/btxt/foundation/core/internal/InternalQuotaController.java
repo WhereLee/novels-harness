@@ -22,12 +22,16 @@ public class InternalQuotaController {
 
     @PostMapping("/reservations")
     public ReserveResponse reserve(@RequestBody ReserveRequest body) {
+        // Jackson 3 对 record 缺省 primitive 传 null 且默认拒映射：可选数值字段用包装类型，缺失按 0。
+        long estimateCredits = body.estimate_credits() == null ? 0 : body.estimate_credits();
+        long promptTokens = body.prompt_tokens() == null ? 0 : body.prompt_tokens();
+        long maxOutputTokens = body.max_output_tokens() == null ? 0 : body.max_output_tokens();
         Reservation reservation = quota.reserve(body.user_id(), body.session_id(),
-                body.client_message_id(), body.job_type(), body.estimate_credits(),
-                body.provider(), body.model(), body.prompt_tokens(), body.max_output_tokens());
+                body.client_message_id(), body.job_type(), estimateCredits,
+                body.provider(), body.model(), promptTokens, maxOutputTokens);
         return new ReserveResponse(reservation.reservationNo(), reservation.reservedCredits(),
-                reservation.expiresAt(), body.provider(), body.model(), body.prompt_tokens(),
-                body.max_output_tokens());
+                reservation.expiresAt(), body.provider(), body.model(), promptTokens,
+                maxOutputTokens);
     }
 
     @PostMapping("/reservations/{no}/release")
@@ -50,8 +54,8 @@ public class InternalQuotaController {
     }
 
     public record ReserveRequest(long user_id, String session_id, String client_message_id,
-                                 String job_type, long estimate_credits, String provider,
-                                 String model, long prompt_tokens, long max_output_tokens) {
+                                 String job_type, Long estimate_credits, String provider,
+                                 String model, Long prompt_tokens, Long max_output_tokens) {
     }
 
     public record ReserveResponse(String reservation_no, long reserved_credits,
