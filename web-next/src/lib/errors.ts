@@ -1,5 +1,27 @@
 import type { ErrorPayload } from "../types";
 
+/** HTTP-level failure with the status code and a stable machine code. */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(message: string, status: number, code = "") {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+/** True for fetch aborts (superseded or unmounted requests), never an error to show. */
+export function isAbortError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { name?: unknown }).name === "AbortError"
+  );
+}
+
 export function errorText(payload?: ErrorPayload, fallback = ""): string {
   if (!payload) return fallback || "这次请求失败了。";
   switch (payload.kind) {

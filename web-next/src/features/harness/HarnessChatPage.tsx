@@ -14,6 +14,7 @@ import {
 } from "../../harness/views";
 import { JobsPanel } from "./JobsPanel";
 import { SubagentPanel } from "./SubagentPanel";
+import { isSendEnter } from "../chat/sendKey";
 
 const STATUS_LABEL: Record<ConnectionStatus, string> = {
   connecting: "连接中",
@@ -191,7 +192,13 @@ export function HarnessChatPage() {
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
+              if (
+                isSendEnter({
+                  key: event.key,
+                  shiftKey: event.shiftKey,
+                  isComposing: event.nativeEvent.isComposing,
+                })
+              ) {
                 event.preventDefault();
                 send();
               }

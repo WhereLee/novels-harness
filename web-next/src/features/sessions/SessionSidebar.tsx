@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import type { BookRecord, SessionSummary } from "../../types";
-import { formatRelative, groupLabel } from "../../lib/format";
+import { formatRelative } from "../../lib/format";
 import { PlusIcon } from "../../ui/icons";
+import { groupSessions, visibleSessions } from "./sessions";
 
 type Props = {
   book: BookRecord;
@@ -12,8 +13,6 @@ type Props = {
   onDelete?: (session: SessionSummary) => void;
   busy?: boolean;
 };
-
-const GROUP_ORDER = ["今天", "昨天", "最近七天", "更早"];
 
 export function SessionSidebar({
   book,
@@ -26,33 +25,10 @@ export function SessionSidebar({
 }: Props) {
   const [query, setQuery] = useState("");
 
-  const groups = useMemo(() => {
-    const visible = sessions
-      .filter(
-        (session) =>
-          (session.answered_count ?? session.message_count) > 0 ||
-          (session.turn_count ?? 0) > 0 ||
-          Boolean(session.active_turn_id) ||
-          session.id === activeId,
-      )
-      .filter((session) =>
-        query.trim()
-          ? session.title.toLowerCase().includes(query.trim().toLowerCase())
-          : true,
-      )
-      .sort(
-        (a, b) =>
-          new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime(),
-      );
-    const byGroup = new Map<string, SessionSummary[]>();
-    for (const session of visible) {
-      const label = groupLabel(session.updated_at);
-      byGroup.set(label, [...(byGroup.get(label) ?? []), session]);
-    }
-    return GROUP_ORDER.filter((label) => byGroup.has(label)).map(
-      (label) => [label, byGroup.get(label)!] as const,
-    );
-  }, [sessions, activeId, query]);
+  const groups = useMemo(
+    () => groupSessions(visibleSessions(sessions, query)),
+    [sessions, query],
+  );
 
   return (
     <>

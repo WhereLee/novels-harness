@@ -125,6 +125,53 @@ describe("V1-06 contract fixture", () => {
   });
 });
 
+describe("error frame defaults", () => {
+  it("defaults streamId and generation together for connection-level errors", () => {
+    const frame = decodeServerFrame({
+      type: "error",
+      error: { code: "ACCESS_DENIED", message: "denied" },
+    });
+    expect(frame).toEqual({
+      type: "error",
+      streamId: "",
+      generation: 0,
+      error: { code: "ACCESS_DENIED", message: "denied" },
+    });
+  });
+
+  it("keeps explicit streamId and generation when the server sends them", () => {
+    const frame = decodeServerFrame({
+      type: "error",
+      streamId: "st1",
+      generation: 3,
+      error: { code: "STALE_CURSOR", message: "ahead" },
+    });
+    expect(frame.type).toBe("error");
+    if (frame.type !== "error") throw new Error("expected error frame");
+    expect(frame.streamId).toBe("st1");
+    expect(frame.generation).toBe(3);
+  });
+
+  it("still rejects a present-but-invalid generation or streamId", () => {
+    expect(() =>
+      decodeServerFrame({
+        type: "error",
+        streamId: "st1",
+        generation: 1.5,
+        error: { code: "ACCESS_DENIED", message: "x" },
+      }),
+    ).toThrow(/generation must be an integer/);
+    expect(() =>
+      decodeServerFrame({
+        type: "error",
+        streamId: 7,
+        generation: 1,
+        error: { code: "ACCESS_DENIED", message: "x" },
+      }),
+    ).toThrow(/error\.streamId must be a string/);
+  });
+});
+
 describe("fixture-shaped patches", () => {
   it("accepts a full-shape transcript.v2 patch", () => {
     const store = new ProjectionStore("s1");

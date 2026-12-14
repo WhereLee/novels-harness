@@ -332,6 +332,10 @@ export function decodeServerFrame(raw: unknown): ServerFrame {
     ) {
       throw new ProtocolViolation(`unknown error code: ${String(code)}`);
     }
+    // Connection-level errors carry no stream and may arrive before any
+    // generation exists. streamId and generation therefore default the same
+    // way ("" / 0) when the server omits them; present-but-invalid values are
+    // still rejected. The wire shape itself is unchanged.
     let streamId = "";
     if (frame.streamId !== undefined && frame.streamId !== null) {
       if (typeof frame.streamId !== "string") {
@@ -339,10 +343,14 @@ export function decodeServerFrame(raw: unknown): ServerFrame {
       }
       streamId = frame.streamId;
     }
+    let generation = 0;
+    if (frame.generation !== undefined && frame.generation !== null) {
+      generation = requireInt(frame.generation, "generation");
+    }
     return {
       type: "error",
       streamId,
-      generation: requireInt(frame.generation, "generation"),
+      generation,
       error: {
         code: code as ErrorCode,
         message: typeof error.message === "string" ? error.message : "",

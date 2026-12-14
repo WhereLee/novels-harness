@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { TranscriptEntry } from "./contract";
 import { ProjectionStore } from "./store";
 import {
   activeTurn,
@@ -12,6 +13,7 @@ import {
   pendingAsk,
   reasoningOfMessage,
   renderWindow,
+  retirePendingEchoes,
   sessionSummary,
   textOfMessage,
 } from "./views";
@@ -33,6 +35,25 @@ function storeWith(options: {
   );
   store.acceptBaseline();
   return store;
+}
+
+function transcriptPatch(messages: TranscriptEntry[]) {
+  return {
+    key: "transcript",
+    value: { messages },
+    stateVersion: 2,
+    viewSchema: "transcript.v2",
+  };
+}
+
+function pendingIds(store: ProjectionStore): string[] {
+  return store.getState().pending.map((item) => item.clientMessageId);
+}
+
+function conversationPendingIds(store: ProjectionStore): string[] {
+  return conversation(store.getState())
+    .filter((message) => message.pending)
+    .map((message) => message.clientMessageId ?? "");
 }
 
 describe("conversation view", () => {
@@ -138,6 +159,416 @@ describe("conversation view", () => {
     expect(
       conversation(storeA.getState()).map((message) => message.id),
     ).toEqual(conversation(storeB.getState()).map((message) => message.id));
+  });
+
+  it("does not double render one send when the durable message has no id", () => {
+    const store = storeWith({});
+    store.addPending("c9", "重复的一条");
+    store.applyItem(
+      makeItem(5, [
+        {
+          key: "transcript",
+          value: {
+            messages: [
+              userEntry(1, "hello", "u1"),
+              assistantEntry(2, "hi"),
+              userEntry(5, "重复的一条"),
+            ],
+          },
+          stateVersion: 2,
+          viewSchema: "transcript.v2",
+        },
+      ]),
+    );
+    const messages = conversation(store.getState());
+    expect(messages.filter((message) => message.text === "重复的一条")).toHaveLength(1);
+    expect(messages).toHaveLength(3);
+    expect(new Set(messages.map((message) => message.id)).size).toBe(3);
+  });
+
+  it("keeps an in-flight echo when only an older message shares its text", () => {
+    const store = storeWith({
+      messages: [userEntry(1, "hello", "u1"), assistantEntry(2, "hi")],
+    });
+    store.addPending("c10", "hello");
+    store.applyItem(
+      makeItem(5, [
+        {
+          key: "transcript",
+          value: {
+            messages: [
+              userEntry(1, "hello", "u1"),
+              assistantEntry(2, "hi"),
+              assistantEntry(5, "a late answer"),
+            ],
+          },
+          stateVersion: 2,
+          viewSchema: "transcript.v2",
+        },
+      ]),
+    );
+    const messages = conversation(store.getState());
+    expect(messages.filter((message) => message.pending)).toHaveLength(1);
+    expect(messages.filter((message) => message.text === "hello")).toHaveLength(2);
+  });
+
+  it("gives duplicate transcript seqs distinct render ids", () => {
+    const store = storeWith({
+      messages: [
+        userEntry(1, "hello", "u1"),
+        assistantEntry(1, "same seq entry"),
+      ],
+    });
+    const ids = conversation(store.getState()).map((message) => message.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids[0]).toBe("seq:1");
+    expect(ids[1]).toBe("seq:1#2");
+  });
+});
+
+describe("retirePendingEchoes", () => {
+  it("does not reuse an id-claimed entry as the text fallback for a sibling echo", () => {
+    const retired = retirePendingEchoes(
+      [
+        { clientMessageId: "c1", text: "hi", afterSeq: 4 },
+        { clientMessageId: "c2", text: "hi", afterSeq: 4 },
+      ],
+      [userEntry(5, "hi", "c1")],
+    );
+    expect([...retired]).toEqual(["c1"]);
+  });
+
+  it("keeps a sibling pending echo when one same-text echo is claimed by message id", () => {
+    const store = storeWith({});
+    store.addPending("c1", "hi");
+    store.addPending("c2", "hi");
+    store.applyItem(
+      makeItem(5, [
+        {
+          key: "transcript",
+          value: {
+            messages: [
+              userEntry(1, "hello", "u1"),
+              assistantEntry(2, "hi"),
+              userEntry(5, "hi", "c1"),
+            ],
+          },
+          stateVersion: 2,
+          viewSchema: "transcript.v2",
+        },
+      ]),
+    );
+    expect(
+      store.getState().pending.map((item) => item.clientMessageId),
+    ).toEqual(["c2"]);
+  });
+
+  it("still renders the sibling pending echo after the store retired c1", () => {
+    const store = storeWith({});
+    store.addPending("c1", "hi");
+    store.addPending("c2", "hi");
+    store.applyItem(
+      makeItem(5, [
+        {
+          key: "transcript",
+          value: {
+            messages: [
+              userEntry(1, "hello", "u1"),
+              assistantEntry(2, "hi"),
+              userEntry(5, "hi", "c1"),
+            ],
+            stateVersion: 2,
+            viewSchema: "transcript.v2",
+          },
+        },
+      ]),
+    );
+    expect(
+      store.getState().pending.map((item) => item.clientMessageId),
+    ).toEqual(["c2"]);
+    const pending = conversation(store.getState()).filter(
+      (message) => message.pending,
+    );
+    expect(pending).toHaveLength(1);
+    expect(pending[0].clientMessageId).toBe("c2");
+  });
+
+  it("retires one id-less echo in the store and never re-claims its sibling in the view", () => {
+    const store = storeWith({});
+    store.addPending("c1", "hi");
+    store.addPending("c2", "hi");
+    store.applyItem(
+      makeItem(5, [
+        {
+          key: "transcript",
+          value: {
+            messages: [
+              userEntry(1, "hello", "u1"),
+              assistantEntry(2, "hi"),
+              userEntry(5, "hi"),
+            ],
+          },
+          stateVersion: 2,
+          viewSchema: "transcript.v2",
+        },
+      ]),
+    );
+    expect(
+      store.getState().pending.map((item) => item.clientMessageId),
+    ).toEqual(["c2"]);
+    const pending = conversation(store.getState()).filter(
+      (message) => message.pending,
+    );
+    expect(pending).toHaveLength(1);
+    expect(pending[0].clientMessageId).toBe("c2");
+  });
+
+  it("retires two id-less entries for three same-text echoes and keeps the third pending", () => {
+    const store = storeWith({});
+    store.addPending("c1", "hi");
+    store.addPending("c2", "hi");
+    store.addPending("c3", "hi");
+    store.applyItem(
+      makeItem(5, [
+        {
+          key: "transcript",
+          value: {
+            messages: [
+              userEntry(1, "hello", "u1"),
+              assistantEntry(2, "hi"),
+              userEntry(5, "hi"),
+              userEntry(6, "hi"),
+            ],
+          },
+          stateVersion: 2,
+          viewSchema: "transcript.v2",
+        },
+      ]),
+    );
+    expect(
+      store.getState().pending.map((item) => item.clientMessageId),
+    ).toEqual(["c3"]);
+    const pending = conversation(store.getState()).filter(
+      (message) => message.pending,
+    );
+    expect(pending).toHaveLength(1);
+    expect(pending[0].clientMessageId).toBe("c3");
+  });
+
+  it("keeps a same-text sibling pending across a later assistant-only frame (framed b)", () => {
+    const store = storeWith({});
+    store.addPending("c1", "hi");
+    store.addPending("c2", "hi");
+    store.applyItem(
+      makeItem(5, [
+        transcriptPatch([
+          userEntry(1, "hello", "u1"),
+          assistantEntry(2, "hi"),
+          userEntry(5, "hi"),
+        ]),
+      ]),
+    );
+    expect(pendingIds(store)).toEqual(["c2"]);
+    expect(conversationPendingIds(store)).toEqual(["c2"]);
+
+    store.applyItem(
+      makeItem(6, [
+        transcriptPatch([
+          userEntry(1, "hello", "u1"),
+          assistantEntry(2, "hi"),
+          userEntry(5, "hi"),
+          assistantEntry(6, "ok"),
+        ]),
+      ]),
+    );
+    expect(pendingIds(store)).toEqual(["c2"]);
+    expect(conversationPendingIds(store)).toEqual(["c2"]);
+  });
+
+  it("retires one of three same-text echoes per framed id-less entry (framed c)", () => {
+    const store = storeWith({});
+    store.addPending("c1", "hi");
+    store.addPending("c2", "hi");
+    store.addPending("c3", "hi");
+    const prior = [userEntry(1, "hello", "u1"), assistantEntry(2, "hi")];
+    store.applyItem(
+      makeItem(5, [transcriptPatch([...prior, userEntry(5, "hi")])]),
+    );
+    expect(pendingIds(store)).toEqual(["c2", "c3"]);
+    expect(conversationPendingIds(store)).toEqual(["c2", "c3"]);
+
+    store.applyItem(
+      makeItem(6, [
+        transcriptPatch([...prior, userEntry(5, "hi"), userEntry(6, "hi")]),
+      ]),
+    );
+    expect(pendingIds(store)).toEqual(["c3"]);
+    expect(conversationPendingIds(store)).toEqual(["c3"]);
+  });
+
+  it("retires one of three same-text echoes across three framed id-less entries (framed f)", () => {
+    const store = storeWith({});
+    store.addPending("c1", "hi");
+    store.addPending("c2", "hi");
+    store.addPending("c3", "hi");
+    const prior = [userEntry(1, "hello", "u1"), assistantEntry(2, "hi")];
+    store.applyItem(
+      makeItem(5, [transcriptPatch([...prior, userEntry(5, "hi")])]),
+    );
+    expect(pendingIds(store)).toEqual(["c2", "c3"]);
+    expect(conversationPendingIds(store)).toEqual(["c2", "c3"]);
+
+    store.applyItem(
+      makeItem(6, [
+        transcriptPatch([...prior, userEntry(5, "hi"), userEntry(6, "hi")]),
+      ]),
+    );
+    expect(pendingIds(store)).toEqual(["c3"]);
+    expect(conversationPendingIds(store)).toEqual(["c3"]);
+
+    store.applyItem(
+      makeItem(7, [
+        transcriptPatch([
+          ...prior,
+          userEntry(5, "hi"),
+          userEntry(6, "hi"),
+          userEntry(7, "hi"),
+        ]),
+      ]),
+    );
+    expect(pendingIds(store)).toEqual([]);
+    expect(conversationPendingIds(store)).toEqual([]);
+  });
+
+  it("keeps the text-fallback watermark across a resync baseline so a replayed id-less entry cannot retire siblings", () => {
+    const store = storeWith({});
+    store.addPending("c1", "hi");
+    store.addPending("c2", "hi");
+    const prior = [userEntry(1, "hello", "u1"), assistantEntry(2, "hi")];
+    store.applyItem(
+      makeItem(5, [transcriptPatch([...prior, userEntry(5, "hi")])]),
+    );
+    expect(pendingIds(store)).toEqual(["c2"]);
+    expect(conversationPendingIds(store)).toEqual(["c2"]);
+
+    store.markResync();
+    store.proposeBaseline(
+      makeSnapshot({
+        generation: 2,
+        seq: 8,
+        messages: [...prior, userEntry(5, "hi"), assistantEntry(8, "done")],
+      }),
+    );
+    store.acceptBaseline();
+    expect(store.getState().cursor).toBe(8);
+
+    // The resynced page replays u5(seq5), already claimed by c1; c2 stays
+    // pending instead of being retired a second time by the same entry.
+    expect(pendingIds(store)).toEqual(["c2"]);
+    expect(conversationPendingIds(store)).toEqual(["c2"]);
+  });
+
+  it("does not cascade-retire same-text echoes when a resync baseline replays a claimed id-less entry", () => {
+    const store = storeWith({});
+    store.addPending("c1", "hi");
+    store.addPending("c2", "hi");
+    store.addPending("c3", "hi");
+    const prior = [userEntry(1, "hello", "u1"), assistantEntry(2, "hi")];
+    store.applyItem(
+      makeItem(5, [transcriptPatch([...prior, userEntry(5, "hi")])]),
+    );
+    expect(pendingIds(store)).toEqual(["c2", "c3"]);
+    expect(conversationPendingIds(store)).toEqual(["c2", "c3"]);
+
+    store.markResync();
+    store.proposeBaseline(
+      makeSnapshot({
+        generation: 2,
+        seq: 8,
+        messages: [...prior, userEntry(5, "hi"), assistantEntry(8, "done")],
+      }),
+    );
+    store.acceptBaseline();
+    expect(store.getState().cursor).toBe(8);
+    expect(pendingIds(store)).toEqual(["c2", "c3"]);
+    expect(conversationPendingIds(store)).toEqual(["c2", "c3"]);
+
+    // One fresh id-less entry claims only c2; c3 keeps waiting.
+    store.applyItem(
+      makeItem(9, [
+        transcriptPatch([
+          ...prior,
+          userEntry(5, "hi"),
+          assistantEntry(8, "done"),
+          userEntry(9, "hi"),
+        ]),
+      ], { generation: 2 }),
+    );
+    expect(pendingIds(store)).toEqual(["c3"]);
+    expect(conversationPendingIds(store)).toEqual(["c3"]);
+  });
+
+  it("keeps the sibling echo pending after a baseline replays the claimed id-less entry and retires it on seq9 (D4)", () => {
+    const store = storeWith({});
+    store.addPending("c1", "hi");
+    store.addPending("c2", "hi");
+    const prior = [userEntry(1, "hello", "u1"), assistantEntry(2, "hi")];
+    store.applyItem(
+      makeItem(5, [transcriptPatch([...prior, userEntry(5, "hi")])]),
+    );
+    expect(pendingIds(store)).toEqual(["c2"]);
+    expect(conversationPendingIds(store)).toEqual(["c2"]);
+
+    store.markResync();
+    store.proposeBaseline(
+      makeSnapshot({
+        generation: 2,
+        seq: 8,
+        messages: [...prior, userEntry(5, "hi"), assistantEntry(8, "done")],
+      }),
+    );
+    store.acceptBaseline();
+    expect(store.getState().cursor).toBe(8);
+    const afterResync = conversation(store.getState());
+    expect(afterResync).toHaveLength(5);
+    expect(afterResync.filter((message) => message.pending)).toMatchObject([
+      { id: "pending:c2", text: "hi", pending: true },
+    ]);
+
+    store.applyItem(
+      makeItem(9, [
+        transcriptPatch([
+          ...prior,
+          userEntry(5, "hi"),
+          assistantEntry(8, "done"),
+          userEntry(9, "hi"),
+        ]),
+      ], { generation: 2 }),
+    );
+    expect(pendingIds(store)).toEqual([]);
+    expect(conversationPendingIds(store)).toEqual([]);
+    const finalConversation = conversation(store.getState());
+    expect(finalConversation).toHaveLength(5);
+    expect(finalConversation.filter((message) => message.pending)).toEqual([]);
+  });
+
+  it("applies the watermark only to numeric seqs and reports the claimed seq", () => {
+    const seqless = {
+      type: "user/message",
+      message: { role: "user", content: [{ type: "text", text: "hi" }] },
+    } as unknown as TranscriptEntry;
+    const hits: number[] = [];
+    const retire = (entries: TranscriptEntry[], watermark: number) =>
+      retirePendingEchoes(
+        [{ clientMessageId: "c1", text: "hi", afterSeq: 0 }],
+        entries,
+        { watermark, onTextFallback: (seq) => hits.push(seq) },
+      );
+
+    expect([...retire([userEntry(5, "hi"), seqless], 5)]).toEqual(["c1"]);
+    expect([...retire([userEntry(5, "hi")], 5)]).toEqual([]);
+    expect([...retire([userEntry(6, "hi")], 5)]).toEqual(["c1"]);
+    expect(hits).toEqual([6]);
   });
 });
 

@@ -3,15 +3,13 @@ import { QuoteIcon } from "../../ui/icons";
 import { ReasoningNote } from "./ReasoningNote";
 import { RichText } from "./RichText";
 import { ProgressSummary } from "./TurnProgress";
+import { hiddenCitationCount, readerCitations } from "./citations";
+import { isInterruptedStatus, messagePhase } from "./messageState";
 
 type Props = {
   message: ChatMessage;
   onCitations: (citations: Citation[]) => void;
 };
-
-function readerCitations(citations: Citation[]): Citation[] {
-  return citations.filter((citation) => citation.kind === "quoted").slice(0, 3);
-}
 
 export function MessageRow({ message, onCitations }: Props) {
   if (message.role === "user") {
@@ -20,12 +18,9 @@ export function MessageRow({ message, onCitations }: Props) {
 
   const citations = message.staleCorpus ? [] : message.citations ?? [];
   const visible = readerCitations(citations);
-  const interrupted =
-    message.status === "failed" ||
-    message.status === "error" ||
-    message.status === "cancelled" ||
-    message.status === "aborted" ||
-    message.status === "interrupted";
+  const hiddenCount = hiddenCitationCount(citations);
+  const phase = messagePhase(message.status);
+  const interrupted = isInterruptedStatus(message.status);
 
   return (
     <article className="message-assistant">
@@ -56,6 +51,14 @@ export function MessageRow({ message, onCitations }: Props) {
             引用 {visible.length} 处
           </button>
         )}
+        {hiddenCount > 0 && (
+          <button
+            className="citation-note citation-more"
+            onClick={() => onCitations(citations)}
+          >
+            查看全部 {citations.length} 处引用
+          </button>
+        )}
         {citations.length > 0 && visible.length === 0 && (
           <span className="citation-note">本轮未引用原句</span>
         )}
@@ -70,13 +73,8 @@ export function MessageRow({ message, onCitations }: Props) {
             这条回答基于旧正文，替换后仅作历史保留。
           </div>
         )}
-        {(message.status === "cancelled" ||
-          message.status === "interrupted" ||
-          message.status === "aborted") &&
-          !message.content.includes("（已停止") && (
-            <div className="message-note">这次已停止。</div>
-          )}
-        {(message.status === "failed" || message.status === "error") && (
+        {phase === "stopped" && <div className="message-note">这次已停止。</div>}
+        {phase === "failed" && (
           <div className="message-note">
             这次没有答好。
             {message.errorDetail

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { isAbortError } from "../../lib/errors";
 import { listModels, selectModel } from "./modelsApi";
 
 type Props = {
@@ -11,7 +12,7 @@ export function ModelPicker({ disabled = false }: Props) {
   const [error, setError] = useState("");
   const modelsQuery = useQuery({
     queryKey: ["models"],
-    queryFn: listModels,
+    queryFn: ({ signal }) => listModels(signal),
     staleTime: 60_000,
   });
   const switching = useMutation({
@@ -21,6 +22,8 @@ export function ModelPicker({ disabled = false }: Props) {
       queryClient.setQueryData(["models"], data);
     },
     onError: (cause) => {
+      // A superseded switch is aborted on purpose; it is not a user-facing error.
+      if (isAbortError(cause)) return;
       setError(cause instanceof Error ? cause.message : "切换失败了。");
     },
   });

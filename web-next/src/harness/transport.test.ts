@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ProjectionStore } from "./store";
 import { MuxTransport } from "./transport";
 import {
@@ -551,5 +551,119 @@ describe("MuxTransport", () => {
     });
     expect(env.store.getState().status).toBe("reconnecting");
     expect(env.scheduler.nextDelay()).toBe(500);
+  });
+
+  it("fails explicitly when the repair page answers with a non-2xx status", async () => {
+    FakeSocket.reset();
+    const fetchStub = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 503,
+      statusText: "Service Unavailable",
+      json: async () => ({ detail: "upstream unavailable" }),
+    });
+    vi.stubGlobal("fetch", fetchStub);
+    try {
+      const scheduler = new FakeScheduler();
+      const store = new ProjectionStore("s1");
+      const transport = new MuxTransport(store, {
+        sessionId: "s1",
+        url: "ws://test/api/remote.mux",
+        createSocket: (url) => new FakeSocket(url),
+        setTimer: scheduler.setTimer,
+        clearTimer: scheduler.clearTimer,
+      });
+      transport.connect();
+      const socket = FakeSocket.instances[0];
+      socket.open();
+      socket.receive(
+        makeSnapshot({
+          seq: 4,
+          messages: [userEntry(1, "hello", "u1"), assistantEntry(2, "hi")],
+        }),
+      );
+      socket.receive(makeItem(6, []));
+      expect(store.getState().status).toBe("repairing");
+      expect(fetchStub).toHaveBeenCalledTimes(1);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(store.getState().status).toBe("error");
+      expect(store.getState().lastError).toContain("HTTP 503 Service Unavailable");
+      expect(store.getState().lastError).not.toContain("repair item");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps frame validation for a 2xx repair page body", async () => {
+    FakeSocket.reset();
+    const fetchStub = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: "OK",
+      json: async () => ({ type: "item", streamId: "st1", generation: 1, seq: 6, patches: [] }),
+    });
+    vi.stubGlobal("fetch", fetchStub);
+    try {
+      const scheduler = new FakeScheduler();
+      const store = new ProjectionStore("s1");
+      const transport = new MuxTransport(store, {
+        sessionId: "s1",
+        url: "ws://test/api/remote.mux",
+        createSocket: (url) => new FakeSocket(url),
+        setTimer: scheduler.setTimer,
+        clearTimer: scheduler.clearTimer,
+      });
+      transport.connect();
+      const socket = FakeSocket.instances[0];
+      socket.open();
+      socket.receive(
+        makeSnapshot({
+          seq: 4,
+          messages: [userEntry(1, "hello", "u1"), assistantEntry(2, "hi")],
+        }),
+      );
+      socket.receive(makeItem(6, []));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(store.getState().status).toBe("error");
+      expect(store.getState().lastError).toContain("did not return a repair item");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("fails on a connection-level error frame without streamId or generation", () => {
+    const env = setup();
+    openLive(env);
+    env.socket().receive({
+      type: "error",
+      error: { code: "ACCESS_DENIED", message: "denied" },
+    });
+    expect(env.store.getState().status).toBe("error");
+    expect(env.store.getState().lastError).toBe("ACCESS_DENIED: denied");
+    expect(env.scheduler.pending).toBe(0);
+  });
+
+  it("does not drop a connection-level error as a stale generation", () => {
+    const env = setup();
+    openLive(env);
+    env.socket().receive({
+      type: "error",
+      streamId: "",
+      generation: 0,
+      error: { code: "PROTOCOL_ERROR", message: "frame must be an object" },
+    });
+    expect(env.store.getState().status).toBe("error");
+    expect(env.store.getState().lastError).toContain("PROTOCOL_ERROR");
+  });
+
+  it("still ignores a stale stream-scoped error frame", () => {
+    const env = setup();
+    openLive(env);
+    env.socket().receive({
+      type: "error",
+      streamId: "st1",
+      generation: 0,
+      error: { code: "STALE_GENERATION", message: "old generation" },
+    });
+    expect(env.store.getState().status).toBe("live");
   });
 });

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { SendIcon, StopIcon } from "../../ui/icons";
+import { isSendEnter } from "./sendKey";
 
 type Props = {
   value: string;
@@ -48,9 +49,11 @@ export function Composer({
             onChange={(event) => onChange(event.target.value)}
             onKeyDown={(event) => {
               if (
-                event.key === "Enter" &&
-                !event.shiftKey &&
-                !event.nativeEvent.isComposing
+                isSendEnter({
+                  key: event.key,
+                  shiftKey: event.shiftKey,
+                  isComposing: event.nativeEvent.isComposing,
+                })
               ) {
                 event.preventDefault();
                 if (canSend) onSend();

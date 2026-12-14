@@ -1,8 +1,9 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useState } from "react";
-import { readChapter } from "../../api";
+import { isAbortError } from "../../lib/errors";
 import type { Citation } from "../../types";
 import { CloseIcon } from "../../ui/icons";
+import { loadCitationSource } from "./source";
 
 type Props = {
   bookId: string;
@@ -11,12 +12,6 @@ type Props = {
   onOpenChange: (open: boolean) => void;
   onRestoreFocus?: () => void;
 };
-
-function normalize(text: string): string {
-  return text
-    .replace(/^\s*\d+\t/gm, "")
-    .replace(/[^\p{L}\p{N}]/gu, "");
-}
 
 export function CitationDrawer({
   bookId,
@@ -33,34 +28,56 @@ export function CitationDrawer({
   const [error, setError] = useState("");
   const [mismatch, setMismatch] = useState(false);
 
+  // Depend on the selected citation's primitive fields, not on its object
+  // identity: a parent re-render that hands over an equal citation must not
+  // trigger a second request.
+  const chapter = citation?.chapter;
+  const line = citation?.line;
+  const end = citation?.end;
+  const quote = citation?.text;
+  const citationTitle = citation?.title;
+
   /* eslint-disable react-hooks/set-state-in-effect --
      Fetch lifecycle for the selected citation. */
   useEffect(() => {
-    if (!open || !citation) return;
-    let cancelled = false;
+    if (
+      !open ||
+      chapter === undefined ||
+      line === undefined ||
+      quote === undefined
+    ) {
+      return;
+    }
+    const controller = new AbortController();
     setLoading(true);
     setError("");
     setMismatch(false);
-    readChapter(bookId, citation.chapter, citation.line, citation.end, 8)
-      .then((data) => {
-        if (cancelled) return;
-        const expected = normalize(citation.text);
-        const fetched = normalize(data.text);
-        setMismatch(Boolean(expected) && !fetched.includes(expected));
-        setText(data.text);
-        setTitle(data.title || citation.title);
+    loadCitationSource(
+      {
+        bookId,
+        chapter,
+        line,
+        end,
+        quote,
+        fallbackTitle: citationTitle ?? "",
+      },
+      controller.signal,
+    )
+      .then((source) => {
+        if (controller.signal.aborted) return;
+        setMismatch(source.mismatch);
+        setText(source.text);
+        setTitle(source.title);
       })
       .catch((exc) => {
-        if (cancelled) return;
+        if (controller.signal.aborted || isAbortError(exc)) return;
         setError(exc instanceof Error ? exc.message : "读不到这一段。");
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [bookId, citation, open]);
+    return () => controller.abort();
+  }, [bookId, open, chapter, line, end, quote, citationTitle]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   if (!citation) return null;

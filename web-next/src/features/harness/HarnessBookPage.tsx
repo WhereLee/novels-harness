@@ -50,7 +50,7 @@ export function HarnessBookPage() {
 
   const bookQuery = useQuery({
     queryKey: ["book", bookId],
-    queryFn: () => getBook(bookId),
+    queryFn: ({ signal }) => getBook(bookId, signal),
     enabled: Boolean(bookId),
   });
   const sessionsQuery = useQuery({

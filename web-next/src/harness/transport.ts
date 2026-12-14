@@ -35,6 +35,22 @@ function defaultMuxUrl(): string {
   return `${protocol}//${window.location.host}/api/remote.mux`;
 }
 
+/**
+ * Default repair-page fetcher. A non-2xx response is an explicit transport
+ * failure instead of an unparseable body that looks like a bad frame; a 2xx
+ * body still goes through the frame protocol validation untouched.
+ */
+export async function fetchPageJson(url: string): Promise<unknown> {
+  const response = await fetch(url);
+  if (!response.ok) {
+    const status = response.statusText
+      ? `${response.status} ${response.statusText}`
+      : String(response.status);
+    throw new Error(`repair page request failed with HTTP ${status}`);
+  }
+  return response.json();
+}
+
 export class MuxTransport {
   readonly store: ProjectionStore;
   private readonly options: Required<
@@ -63,9 +79,7 @@ export class MuxTransport {
     this.createSocket =
       options.createSocket ??
       ((url) => new WebSocket(url) as unknown as SocketLike);
-    this.fetchPage =
-      options.fetchPage ??
-      ((url) => fetch(url).then((response) => response.json()));
+    this.fetchPage = options.fetchPage ?? fetchPageJson;
     this.options = {
       ...options,
       sessionId: options.sessionId,
@@ -347,10 +361,15 @@ export class MuxTransport {
       this.handleClose();
       return;
     }
-    if (frame.generation < knownGeneration) return;
-    if (frame.generation > knownGeneration) {
-      this.fail("error frame generation is ahead of the connection");
-      return;
+    // An error without a stream is connection-level: it has no generation to
+    // compare against (the contract defaults it to 0) and must fail the
+    // carrier rather than be silently dropped as a stale generation.
+    if (frame.streamId !== "") {
+      if (frame.generation < knownGeneration) return;
+      if (frame.generation > knownGeneration) {
+        this.fail("error frame generation is ahead of the connection");
+        return;
+      }
     }
     this.fail(`${frame.error.code}: ${frame.error.message}`);
   }

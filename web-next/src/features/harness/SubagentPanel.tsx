@@ -7,6 +7,7 @@ import {
   type SubagentList,
 } from "../../harness/subagentApi";
 import { useSessionRuntime } from "../../harness/useSessionRuntime";
+import { isSendEnter } from "../chat/sendKey";
 import {
   conversation,
   mergeSubagentRows,
@@ -245,7 +246,13 @@ function SubagentChildPane({
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey) {
+            if (
+              isSendEnter({
+                key: event.key,
+                shiftKey: event.shiftKey,
+                isComposing: event.nativeEvent.isComposing,
+              })
+            ) {
               event.preventDefault();
               send();
             }

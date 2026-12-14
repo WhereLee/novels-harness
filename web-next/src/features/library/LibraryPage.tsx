@@ -6,6 +6,7 @@ import type { BookRecord } from "../../types";
 import { formatCount } from "../../lib/format";
 import { Modal } from "../../ui/Modal";
 import { ArrowUpRightIcon, PlusIcon } from "../../ui/icons";
+import { dropNotice, pickDroppedFile, ACCEPTED_BOOK_PATTERN } from "./dropFiles";
 
 function fileTitle(file: File): string {
   return file.name.replace(/\.(txt|md)$/i, "").trim() || "未命名";
@@ -35,10 +36,11 @@ export function LibraryPage() {
   const [author, setAuthor] = useState("");
   const [isOver, setIsOver] = useState(false);
   const [uploadError, setUploadError] = useState("");
+  const [dropMessage, setDropMessage] = useState("");
 
   const books = useQuery({
     queryKey: ["books"],
-    queryFn: listBooks,
+    queryFn: ({ signal }) => listBooks(signal),
   });
 
   const upload = useMutation({
@@ -49,6 +51,7 @@ export function LibraryPage() {
     onSuccess: (book) => {
       setPendingFile(null);
       setUploadError("");
+      setDropMessage("");
       void queryClient.invalidateQueries({ queryKey: ["books"] });
       navigate(`/books/${book.id}`);
     },
@@ -61,11 +64,12 @@ export function LibraryPage() {
 
   const chooseFile = (file: File | undefined) => {
     if (!file) return;
-    if (!/\.(txt|md)$/i.test(file.name)) {
+    if (!ACCEPTED_BOOK_PATTERN.test(file.name)) {
       setUploadError("现在只支持 .txt 或 .md。");
       return;
     }
     setUploadError("");
+    setDropMessage("");
     setPendingFile(file);
     setTitle(fileTitle(file));
     setAuthor("");
@@ -74,7 +78,15 @@ export function LibraryPage() {
   const onDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     setIsOver(false);
-    chooseFile(event.dataTransfer.files?.[0]);
+    const selection = pickDroppedFile(event.dataTransfer.files);
+    const notice = dropNotice(selection);
+    if (selection.file) {
+      chooseFile(selection.file);
+      setDropMessage(notice);
+      return;
+    }
+    setDropMessage("");
+    if (notice) setUploadError(notice);
   };
 
   const items = books.data ?? [];
@@ -184,6 +196,12 @@ export function LibraryPage() {
         <p className="upload-status is-error">{uploadError}</p>
       ) : null}
 
+      {dropMessage && !pendingFile && !uploadError ? (
+        <p className="upload-status" role="status">
+          {dropMessage}
+        </p>
+      ) : null}
+
       {books.isError ? (
         <p className="upload-status is-error">
           {books.error instanceof Error
@@ -210,6 +228,7 @@ export function LibraryPage() {
           if (!open && !upload.isPending) {
             setPendingFile(null);
             setUploadError("");
+            setDropMessage("");
           }
         }}
         title="放进来的是哪本书？"
@@ -244,6 +263,10 @@ export function LibraryPage() {
           </label>
           {uploadError ? (
             <p className="upload-status is-error">{uploadError}</p>
+          ) : dropMessage ? (
+            <p className="upload-status" role="status">
+              {dropMessage}
+            </p>
           ) : null}
         </div>
         <div className="form-actions">
