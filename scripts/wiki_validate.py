@@ -139,6 +139,12 @@ def validate() -> int:
         if not page.exists():
             errors.append(f"page missing: {row['page']}")
             continue
+        current_sha = sha256(source)
+        if current_sha != row["sha256"]:
+            errors.append(
+                f"source drifted: {row['path']}（源文件 sha 已变化，"
+                "重跑 --rebuild 并重生成该页）"
+            )
         text = page.read_text(encoding="utf-8")
         if f"sha256: {row['sha256']}" not in text:
             errors.append(f"sha mismatch: {row['page']} (rerun --rebuild or regenerate page)")

@@ -1,29 +1,29 @@
 # platform/foundation-flashsale/src/main/java/com/btxt/foundation/flashsale/service/FlashSaleService.java
 
-- sha256: 48db5e50f065bf960524ac7726efe89b947a2c894342d5140a8a79be7e551bd0
+- sha256: 5052f2a69c9e2fc10088bc4fe4a28f8582a4b5aa7e13bfe48363dccb6d7b4b5d
 - category: code
-- loc: 143
+- loc: 144
 - 依据: 本文件源码逐行阅读（代码优先）
 
 ## 职责
 
-秒杀活动服务：创建活动（含参数校验与初始状态推断）、查询活动、按活动下单（原子扣减库存与用户限购，生成指定单价订单并记录分配与审计）、到期激活/结束活动。
+秒杀领域服务：活动创建/查询/状态轮转（SCHEDULED→ACTIVE→ENDED）、抢购下单（售罄 CAS + 每人限购 + 折扣定价）、按订单反查配额记录；V2-D09 起首次购买时把每用户限购写入 `limit_snapshot`，后续限购判断以快照为准。
 
 ## 关键实现
 
-- `create`（L47-L70）：名称非空 ≤100、折扣 0-10000bp、名额与限购为正、`startsAt < endsAt`、商品须 ACTIVE；状态按当前时间推断 ACTIVE 或 SCHEDULED（L66），插入后回读。
-- `purchase`（L84-L116）：幂等键 ≤64 且按 `findByUserAndKey` 预检（L86-L91）；活动状态与时间窗二次校验（L95-L98）；`activities.trySell` 条件更新（sold<quota 且窗口内）扣库存，0 行即售罄（L99-L101）；`useUserQuota` 原子增限购，失败抛限购异常（L102-L104）；商品须仍 ACTIVE（L105-L108）。
-- 单价计算（L109）：`max(1, priceCents*(10000-discountBp)/10000)` 整数除法，保证至少 1 分。
-- 下单与分配（L110-L115）：`orders.createAtPrice(..., quantity=1)` 复用订单幂等键；插 `fs_allocations`、`flashsale_allocated_total` 计数、`AuditService.append` 记录 FLASHSALE_PURCHASE。
-- `useUserQuota`（L118-L128）：先 `incrementIfBelow`；不存在记录时 `insertInitial`，`DuplicateKeyException` 竞态再尝试一次条件递增。
-- `activateDue`/`endDue`（L130-L138）直通 Mapper 批量状态迁移；`allocationForOrder`（L140-L142）按订单查分配。
+- 活动创建（L47-L70）：名称/折扣 bp/名额/时间窗/商品存在性五组校验；状态按当前时间判定 ACTIVE 或 SCHEDULED（L66）；插入后 `lastInsertId` 回查返回。
+- `listActive`（L72-L74）/`get`（L76-L82）：后者缺失抛 `ActivityNotFoundException`。
+- `purchase`（L84-L116）：幂等键校验（≤64）与 `orders.findByUserAndKey` 幂等（L86-L92）；活动必须 ACTIVE 且当前时间在窗内（L95-L98）；`activities.trySell` CAS 扣总名额，失败抛 SoldOut（L99-L101）；`useUserQuota` 用 `activity.perUserLimit()` 判限购（L102-L104）；商品须存在（L105-L108）；单价 `max(1, priceCents×(10000-discountBp)/10000)`（L109）；`orders.createAtPrice(..., 1, unitPrice)` 以覆盖单价建单（L110）；写 `fs_allocations`（L111）、计数与 `FLASHSALE_PURCHASE` 审计（L112-L114）。
+- `useUserQuota`（L118-L128）：`incrementIfBelow(activityId, userId, limit, now)` 命中即通过；未命中先 `insertInitial(activityId, userId, limit, now)`（V2-D09：新签名把 limit 作为 `limit_snapshot` 一并落库），`DuplicateKeyException` 竞态时再试一次 `incrementIfBelow`。
+- `activateDue`/`endDue`（L130-L138）：按当前时间批量轮转活动状态。
+- `allocationForOrder`（L140-L142）：供订单侧反查秒杀来源。
 
 ## 依赖与契约
 
-依赖 `ActivityMapper`（fs_activities，trySell 原子条件更新）、`AllocationMapper`、`UserQuotaMapper`、`ProductService.findActive`、`OrderService.createAtPrice/findByUserAndKey`、`AuditService`、`MeterRegistry`、`Clock`。库存扣减、限购递增、订单创建与分配写入处于同一 `@Transactional`（L84），失败整体回滚。
+依赖 `ActivityMapper`/`AllocationMapper`/`UserQuotaMapper`（fs_* 三表）、`ProductService.findActive`、`OrderService.createAtPrice`（跳过价格校验的受信入口）、`AuditService`、`MeterRegistry`、`Clock`。限购语义契约：`fs_user_quotas.limit_snapshot` 在首次购买时固化当时 `per_user_limit`，之后活动方调大限购不影响已购买用户（调小同样不影响），mapper 的 `IF(limit_snapshot > 0, limit_snapshot, #{limit})` 是唯一判断点。
 
 ## 风险与边界
 
-- 库存与限购在订单创建前扣减，依赖同一事务回滚保证一致性；事务边界一旦被拆开会出现少卖/多占。
-- 限购竞态兜底只重试一次条件递增（L125-L127），极端并发下仍可能拒绝合法请求。
-- 折扣用整数 bp 与整数除法，存在向下取整的边界（L109），已用 max(1,..) 兜底最小金额。
+- `limit_snapshot` 只在 `insertInitial` 写入一次：活动限购调整仅对"尚未买过的新用户"生效，已建行用户永远按旧快照判限（显式业务选择）。
+- 快照为 0 的历史行（迁移前数据）回落到当前活动 limit（`IF(limit_snapshot > 0, ...)` 的兜底分支），行为与旧版一致。
+- `purchase` 中 trySell 与限购成功后若商品下架，会抛异常整体回滚，总名额 CAS 也随之回滚；未发现其他显式风险。

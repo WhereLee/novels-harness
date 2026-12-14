@@ -1,6 +1,6 @@
 # platform/foundation-app-core/src/test/java/com/btxt/foundation/core/ReconFlowIT.java
 
-- sha256: 0c604288dfd33c608c0ddcdbb804ab7b84632c33bdcd612ec7bf0df41ba597e9
+- sha256: 837f81d9f55f097858f4705c30d24f17f329e39ca1a050f240180456ebdca14c
 - category: test
 - loc: 94
 - 依据: 本文件源码逐行阅读（代码优先）
@@ -12,10 +12,10 @@
 ## 关键实现
 
 - `reconDetectsMismatchWithoutRepair`（L71-L93）单方法三段式：
-  - 造数（L73-L78）：注册 reconuser、发放 100 额度、预约 50 后以 4000 token 结算（换算 4 额度），得到可用余额 96 的干净账。
+  - 造数（L73-L78）：注册 reconuser、发放 100 额度、预约 50 后以 4000 token 结算（默认定价换算 4 额度；`UsageCommand` 末两位 provider/model 传 null 走 `findDefault`），得到可用余额 96 的干净账。
   - 健康态（L80-L82）：`recon.run("test")` 返回 `status=OK`，钱包可用 96。
   - 破坏与恢复断言（L84-L92）：用 `JdbcTemplate` 直插 `wlt_token_entries`（`txn_id=0, account_code='USER_CREDIT', direction='C', amount_credits=50`）制造不平衡；再次 `run` 得 `status=MISMATCH`、`diffJson()` 含 `"ok":false`、`recon.latestStatus()` 为 `MISMATCH`，而钱包可用额仍为 96——明确"检测但不修复"。
-- 依赖注入：`AccountService`、`WalletService`、`QuotaService`、`ReconService`、`JdbcTemplate`、`Clock`（L53-L69），结算命令直接 new `QuotaService.UsageCommand`（L77-L78）。
+- 依赖注入：`AccountService`、`WalletService`、`QuotaService`、`ReconService`、`JdbcTemplate`、`Clock`（L53-L69），结算命令直接 new 13 参数形态的 `QuotaService.UsageCommand`（L77-L78）。
 
 ## 依赖与契约
 
@@ -27,3 +27,4 @@
 - 只断言 `status` 与 `diffJson` 中的 `"ok":false`，未校验差异条目内容（哪张表、差多少）。
 - 未覆盖对账写入自身记录（`latestStatus` 之外的批次历史）、并发对账或失败重试。
 - 未断言修复开关/修复接口不存在，仅凭"调用后余额不变"推出不自动修复。
+- 结算金额 4 依赖默认定价种子（1/2/2 每千 token），改种子会连带改余额断言。
