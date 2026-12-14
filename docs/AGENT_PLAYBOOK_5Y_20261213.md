@@ -42,7 +42,7 @@ E0（存在）不算完成；一般机制 ≥E2，多实例/分布式 ≥E3（�
 | `docs/STATE.md` | 唯一进度源 | 每单派发/收单即更新；不承载方法 |
 | `docs/evidence/` | 行为证据 | 只追加不改写；脱敏 |
 | `docs/开发1044.md` | 范围/边界/环境/授权 | §13 执行模型、§15 压缩协议、§16 授权边界 |
-| `docs/开发404.md` | V1 harness 单可执行输入 | H 阶段（V1 线）使用 |
+| `docs/开发404.md` | V1 harness 单可执行输入 | 历史归档（V1 已收口，禁止再执行；现行基线见 `开发1044`/冻结架构/STATE） |
 
 优先级：冻结契约 + 用户拍板 > PLAN > RESEARCH > STATE/摘要。任何两层冲突：停手，建冲突表，升级用户；未裁决前按冻结正文执行。
 
@@ -159,7 +159,7 @@ E0（存在）不算完成；一般机制 ≥E2，多实例/分布式 ≥E3（�
 - `platform/` 要求 JDK 21：本机 `mvn` 不能作为最终门禁；构建、Testcontainers、容器一律服务器执行（`开发1044` §13）。
 - 本地可做：Python/pytest/ruff、脚本验证、静态编辑、Grep/Read。
 - remotes：`origin` = GitHub `WhereLee/novels-harness`；`ecs` = `ssh://root@<ecs-host>/srv/git/btxt-v2.git`。
-- CI：`checks.yml`（V1 门禁）、`foundation.yml`（push 仅 `feat/foundation`；PR 按路径触发）——main 推送不跑 foundation job，G0-D/E08 需调整触发面。
+- CI：`checks.yml`（V1 门禁，全部 push+PR）、`foundation.yml`（push `main`/`feat/foundation` + 全部 PR，已无 paths 过滤）、`docs-gates.yml`（同触发面，跑锚点/预算门禁）。
 - Windows Git Bash 下 `PYTHONPATH` 用分号分隔。
 - 服务器：4C8G（7.35GiB 可用）、40G 盘（26G 空闲）、出口免费 20G/月；限额总表 6080MiB（计划 v2.4）。
 
@@ -167,10 +167,10 @@ E0（存在）不算完成；一般机制 ≥E2，多实例/分布式 ≥E3（�
 
 - 里程碑默认串行：M1(G0→G1) → M2(G2) → M3(G3) → M4(H1→H5) → M5(L1)。独立读任务/审计可并行。
 - 文件所有权：派单写明；同一文件同一时刻只允许一个写者；发现交叉立即停一个。
-- 当前分支 `main`，5Y 规划文档尚未提交。提交只在用户明确要求或用户确认的流程节点执行；阶段边界优先请求提交以固化证据。
+- 当前分支 `main`，5Y 规划文档与 G0 交付均已提交（HEAD 见 `git log`）。提交只在用户明确要求或用户确认的流程节点执行；阶段边界优先请求提交以固化证据。
 - 禁止：子代理执行 git；强制推送；未审计合并。
 
-## 11. G0 开工队列
+## 11. G0 开工队列（历史记录：G0 已闭合，含 G0-S 审查修复轮；现状见 STATE）
 
 | 任务 | 覆盖 | 交付 | 验收要点 |
 |---|---|---|---|

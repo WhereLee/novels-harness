@@ -27,7 +27,7 @@ npm install
 npm run build
 cd ..
 
-# 可选：旧 lab 界面（/legacy/?lab=1）
+# 可选：旧界面构建（web/；其聊天/会话端点已删除，仅知识面板可用）
 cd web
 npm install
 $env:VITE_BASE='/legacy/'; npm run build   # PowerShell
@@ -51,28 +51,21 @@ cd web-next
 npm run dev
 ```
 
-前端开发地址是 <http://127.0.0.1:5174>。旧 lab 界面仍可用 `cd web && npm run dev`（5173）。
+前端开发地址是 <http://127.0.0.1:5174>。旧界面仅知识面板场景可用（`cd web && npm run dev`，5173）。
 
 ## 可调预算
 
 都有默认值，正常使用不需要改：
 
+以下为代码实际读取的键（默认值以 `src/bookfriend/app/settings.py` 与 `app/runtime.py` 为准；未列出的旧键已无读取点）：
+
 ```text
-BOOKFRIEND_PROTOCOL=responses           # 或 chat_completions
-BOOKFRIEND_PROTOCOL_FALLBACK=chat_completions
-BOOKFRIEND_FALLBACK_MODEL=              # 例如 deepseek-flash；空则不跨模型 fallback
-BOOKFRIEND_CIRCUIT_FAILURES=3           # 连续失败多少次后熔断主模型
-BOOKFRIEND_CIRCUIT_COOLDOWN_S=60        # 熔断冷却时间
-BOOKFRIEND_MAX_STEPS=12
-BOOKFRIEND_MAX_TOOL_CALLS=12
+BOOKFRIEND_MODEL=              # 模型 id，来自 novel_harness/config.py 的 MODELS 表
+DEEPSEEK_PROTOCOL=             # 可改协议顺序；DeepSeek 缺省 chat_completions 优先
+MIMO_PROTOCOL=                 # 缺省 responses 优先；两种适配器始终注册
+BOOKFRIEND_FALLBACK_MODEL=     # 空则不跨模型回退
 BOOKFRIEND_TIME_BUDGET_S=180
-BOOKFRIEND_FINAL_GRACE_S=30  # 预算用尽后强制收尾的额外时间
-BOOKFRIEND_QUOTE_TIME_BUDGET_S=90  # 点名要原文的 fast path 超时后直接收尾
-BOOKFRIEND_TURN_RUNTIMES=128  # 已完成 turn 的内存事件日志保留条数
-BOOKFRIEND_TURN_SNAPSHOT_INTERVAL_S=0.75  # 进行中轮次写入可恢复草稿的间隔
 BOOKFRIEND_MAX_OUTPUT_TOKENS=4096
-BOOKFRIEND_TOOL_STEP_TIMEOUT_S=45       # 工具阶段连续思考超时会要求直接查/答；0 关闭
-BOOKFRIEND_ENABLE_RESEARCH=off          # 研究子 Agent 默认关闭；on 才开放
 BOOKFRIEND_CONTEXT_TOKENS=650000
 BOOKFRIEND_OUTPUT_RESERVE_TOKENS=65536
 BOOKFRIEND_COMPACT_AT_TOKENS=520000
@@ -83,15 +76,16 @@ BOOKFRIEND_SEARCH_MAX_HITS=24
 BOOKFRIEND_SEARCH_HIT_CAP=200
 BOOKFRIEND_READ_MAX_LINES=1000
 BOOKFRIEND_READ_MAX_CHARS=60000
-BOOKFRIEND_AUTO_PROFILE=on              # 上传后后台生成阅读档案；off 可省额度
+BOOKFRIEND_AUTO_PROFILE=on             # 上传后后台生成阅读档案
 BOOKFRIEND_PROFILE_SAMPLE_CHARS=40000
 BOOKFRIEND_PROFILE_LINES_PER_CHAPTER=60
 BOOKFRIEND_PROFILE_MAX_CHAPTERS=24
-BOOKFRIEND_USE_PRIOR=off                 # 阅读先验选择是实验，默认不注入新会话
-BOOKFRIEND_CLAIM_CHECK=off               # on 时对事实句做归属校对；每个 claim 一次判定调用，会增加延迟
+BOOKFRIEND_ENABLE_RESEARCH=off
+BOOKFRIEND_USE_PRIOR=off
+BOOKFRIEND_CLAIM_CHECK=off             # 仅被读取为常量，当前无消费方
 ```
 
-上下文预算按 token，不按字符。聊天头部的“上下文”可以查看当前估算用量，并手动“压缩到现在”；压缩只改模型上下文，原始会话仍保留。
+上下文预算按 token，不按字符；压缩为自动触发，当前没有手动压缩端点。
 
 ## 使用流程
 
@@ -99,7 +93,7 @@ BOOKFRIEND_CLAIM_CHECK=off               # on 时对事实句做归属校对；�
 2. 系统读取、检测编码、切章；上传完成后直接可用；
 3. 进入书房，问一个人、一段情节，或者一个你拿不准的地方；
 4. agent 查目录、搜原文、读章节，必要时问你一个问题；研究子 Agent 默认关闭，可用 `BOOKFRIEND_ENABLE_RESEARCH=on` 开启；
-5. 回答流式出现；读者模式只显示可回到原文的引用，lab 模式保留“查过”记录；
+5. 回答经 WS mux 流式出现；读者只显示可定位的 `quoted` 引用，未引用时显示“本轮未引用原句”；
 6. 刷新/重启后，会话和阅读偏好都在。
 
 ## 数据
@@ -113,8 +107,12 @@ data/library/<book_id>/
   readers/<id>.json      # 读者偏好、边界、进度、未解决问题（默认 local）
   book_map.db            # SQLite 阅读地图：章节/人物/场景（按需构建）
   memory/chapter_map.json # 章节导航卡（人物/场景 JSON 是 book_map 的源数据）
-  sessions/<id>.jsonl    # 会话日志（完整对话，可恢复）
-  sessions/<id>.json     # 会话元数据
+  sessions/              # legacy：旧版按书会话目录（仅历史导入读取；新会话见下方）
+```
+
+新会话写入 `data/harness/sessions/<id>.jsonl`（`app/runtime.py:153`）。
+
+```text
   knowledge/
     journal.jsonl        # 轮次级证据流水账
     wiki.jsonl           # 候选/生效 Wiki
@@ -133,7 +131,7 @@ data/library/<book_id>/
 
 - **原文是唯一证据**：章节、行号、原句由工具返回；Wiki / 档案 / 先验只做导航。
 - **引用有来源**：`read_chapter` / `search_text` 的 span 会记录为 `observed`；回答里真正引用的句子标记为 `quoted`。
-- **引文核对**：回答中的引文会先对照本轮读过的 span，再对照全书；全书存在但本轮没读过的，保留为“回忆引用”，不会被误删。
+- **引文核对**：`mark_quoted` 只对照本轮读过的 span（`evidence.py:216-262`、`app/citations.py:88-150`）；没有“全书核对/回忆引用”路径。
 - **Journal**：每轮记录问题、回答摘要、工具、引用坐标、语料指纹；Librarian 从 Journal + 原文提炼候选 Wiki / 先验。
 - **知识沉淀 + 回归评测**：Librarian 只写 candidate；人工在知识库面板启用。阅读先验选择是实验功能，比较 baseline / active / candidates，并通过 holdout 和成本约束；默认 `BOOKFRIEND_USE_PRIOR=off`，不注入新会话。回归评测带 probe set hash，集合变了就不做跨版本否决。
 - **阅读地图**：知识库里的“建阅读地图”会把章节、人物、场景整理成 `book_map.db`（SQLite）；它只作导航，不是证据。
@@ -154,19 +152,19 @@ PYTHONPATH=src python -m bookfriend.evaluation --book <book_id>
 - 读者偏好单独存在 `readers/<id>.json`，和书的自动档案分开。
 - 阅读地图按需构建到 `book_map.db`，Agent 的 `book_memory` 优先查 SQLite 地图。
 - 稳定前缀缓存：固定规则 → 阅读偏好 → 历史；usage 记录 `cached_tokens` / `cache_miss_tokens`。
-- 协议：默认 OpenAI Responses（无状态 `input` + `function_call_output`），流式 reasoning 和工具事件驱动过程面板；Chat Completions 只作应急回退。
-- 读者模式过程：流式时只显示一行状态（在翻书/在读第 X 章）；不在工具调用前后生成“边查边说”旁白。lab 模式（`?lab=1`）保留完整步骤和 reasoning。
+- 协议：DeepSeek 缺省 Chat Completions 优先、MiMo 缺省 Responses 优先，可用 `DEEPSEEK_PROTOCOL`/`MIMO_PROTOCOL` 改序，两种适配器始终注册（`app/runtime.py:238-247`）；流式 reasoning 与工具事件驱动过程面板。
+- 过程呈现：流式时只显示一行状态（在翻书/在读第 X 章）；不在工具调用前后生成“边查边说”旁白。旧 lab 界面的聊天/会话端点已随 cutover 删除。
 - 工具：目录、原文检索（多关键词/章内过滤/连续短语优先）、读章、统计、章节卡、Wiki、联网、提问、阅读档案更新；研究子 Agent 默认关闭，需 `BOOKFRIEND_ENABLE_RESEARCH=on`。
 - 子 Agent：运行时实现位于 `src/bookfriend/harness/subagent`（注册、通知与结算以代码为准）。
 - Harness 对齐调研：`docs/dsh-wiki/README.md`，按 DSH 源码逐条证据整理。
-- 证据护栏：读者只显示本轮可定位的 `quoted` 引用；有查过记录但没有可定位引文时显示“本轮未引用原句”，无原文观察时显示“本轮未查原文”；0 工具引文重写、未核引文去引号并就地标注、归属检查。`ClaimChecker` 可通过 `BOOKFRIEND_CLAIM_CHECK=on` 接入（默认关闭，逐 claim 判定会增加延迟）；`AnswerVerifier` 仍只用于离线/评测。
-- 会话：append-only JSONL，刷新恢复，支持多会话、停止/重试、手动压缩；reader 隐藏零消息和仅取消的会话。进行中的 turn 会先写 `turn_start`，并按间隔写 `turn_snapshot`；刷新后可渲染原问题和正文草稿，并从 `Last-Event-ID` 续流。服务重启时未完成的 turn 会收尾为 `interrupted`，保留问题与草稿并给出重试，不静默丢失。
-- 前端：React 19 + Vite + TypeScript，`web-next/` 是新的 reader 界面，由后端挂在 `/`；阅读列 720px，纸色/墨色/少量朱砂，会话按日期分组并可搜索、删除，引用抽屉显示精确引文块和上下文，移动端为抽屉导航。旧界面保留在 `/legacy/?lab=1`，用于 lab/知识库/完整过程面板。Playwright 冒烟覆盖书架、会话、进行中回合恢复、引用抽屉、390/768/1440、长回答、reduced motion、提问卡、停止/继续、错误重试和上传对话框。
+- 证据护栏：读者只显示本轮可定位的 `quoted` 引用；有查过记录但没有可定位引文时显示“本轮未引用原句”，无原文观察时显示“本轮未查原文”。`BOOKFRIEND_CLAIM_CHECK` 仅被读取为常量、当前无消费方；`claims.py`/`verify.py` 不存在。
+- 会话：append-only JSONL 写入 `data/harness/sessions`；刷新恢复走 WS mux `/api/remote.mux` 的首帧 `open.afterSeq` 与 `GET …/pages?afterSeq`（`harness/api/fastapi.py:110`、`web-next/src/harness/transport.ts`），无 `Last-Event-ID` 续流；服务重启时未完成的 turn 收尾为 `interrupted`，保留问题与草稿并给出重试。
+- 前端：React 19 + Vite + TypeScript，`web-next/` 是新的 reader 界面，由后端挂在 `/`；阅读列 720px，纸色/墨色/少量朱砂，会话按日期分组并可搜索、删除，引用抽屉显示精确引文块和上下文，移动端为抽屉导航。旧界面目录仍在 `web/`，但其依赖的旧聊天/会话/压缩端点已删除，`/legacy` 仅知识面板可用。Playwright 冒烟覆盖书架、会话、进行中回合恢复、引用抽屉、390/768/1440、长回答、reduced motion、提问卡、停止/继续、错误重试和上传对话框。
 
 ## 开发守则
 
 编码偏好、反屎山规则、Python 设计模式取舍见 `docs/CODING_PREFERENCES.md`。
-AI 链路契约（turn 事件、SSE 续传、取消与结算）见 `docs/HARNESS_CONTRACT.md`；
+AI 链路契约以冻结架构 C4/C5 与 `src/bookfriend/harness/api` 代码为准（旧 `docs/HARNESS_CONTRACT.md` 为已废弃的两阶段实验契约，已删除）；
 前端见 `web-next/README.md`。
 
 产品验收以真实浏览器连续对话 + 后端 Journal/usage/trace 证据为准；pytest 不是验收门槛。
@@ -174,11 +172,11 @@ AI 链路契约（turn 事件、SSE 续传、取消与结算）见 `docs/HARNESS
 
 ## 边界
 
-- Python 侧保持单部署阅读产品形态；多租户归属、计费与 Java 控制面已由 `platform/` 基座实现（边界以冻结架构 `docs/ARCHITECTURE_foundation.md` 与代码为准）。
+- Python 侧保持单部署阅读产品形态；多租户归属与目录/钱包/订单/额度服务已由 `platform/` 基座实现并合入 main，但网关额度预留→usage→结算闭环（F09/F10）尚未接线，属 G1/H4 范围（边界以冻结架构与代码为准）。
 - 同一本书可原地替换正文（`POST /api/books/{id}/replace`）：Session 和读者偏好保留，旧 Wiki/先验归档，旧 Journal 因语料指纹变化不再被整理。
 - 先支持 `.txt` / `.md`；EPUB 未做。
 - 模型会犯错；产品保证错误可见、可恢复，不保证永不犯错。
-- `novel_harness` 只保留 `book.py` / `config.py` / `llm.py` 作为底层语料和模型适配；旧的两阶段实验 harness 与射雕专项 CLI 已移除。
+- `novel_harness` 只保留 `book.py` / `config.py`（provider 与模型事实在此）；旧的两阶段实验 harness 与射雕专项 CLI 已移除。
 - 评测探针目前由人工维护；没有用户反馈自动生成 probe。
 
 ## 验收

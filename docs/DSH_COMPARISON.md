@@ -1,5 +1,7 @@
 # DeepSeek Harness (DSH) 对照
 
+> 历史记录（2026-12-11 快照）：下文"我们当前"列已被后续 V1 迁移超越；现状以 `docs/dsh-wiki/` 正式调研与代码为准。本文仅保留设计理由。
+
 ## 我们看的是什么
 
 - 仓库：`deepseek-ai/deepseek-harness`（MIT，developer preview）
@@ -18,7 +20,7 @@
 | Todo：session 任务清单 | 无 | **借鉴**：内部 2～5 条 todo |
 | Compaction：summary + 最近窗口 | 只压缩旧工具结果 | **借鉴**：阈值触发摘要 |
 | Tool pipeline：policy/guard/timeout/parallel | 直接函数 + 工具次数上限 | 部分借鉴：保留轻量 guard，不做完整管线 |
-| Subagent tree / Agent Teams | 一次性同步 research 调用 | **重新评估**：已决定补，见 `docs/DSH_SUBAGENT_GAP_REPORT.md` |
+| Subagent tree / Agent Teams | 一次性同步 research 调用 | **已落地**：运行时在 `src/bookfriend/harness/subagent`，调研见 `docs/dsh-wiki/09-subagents.md` |
 | Cordis / plugins / profiles / bundles | 两个 Python 包 | **不借鉴** |
 | Goal auto-rounds / plan mode | 无 | **不借鉴** |
 
@@ -84,7 +86,7 @@ DSH 把模型适配器、工具注册、session log、agent loop 全部做成可
 > 2026-12-11 决定修正：这一项不再“不借鉴”。产品明确要求做完整的子 Agent
 > 生命周期；现有 `research` 只是一次性同步调用，不是 DSH 那种 managed
 > activation。详细差距、目标架构和分期在
-> [`DSH_SUBAGENT_GAP_REPORT.md`](DSH_SUBAGENT_GAP_REPORT.md)。Team / Workflow
+> [`dsh-wiki/09-subagents.md`](dsh-wiki/09-subagents.md)。Team / Workflow
 > 仍按需求后再加，不先铺平台。
 
 DSH 有 subagent provider seam、depth/capacity、local/external children、agent teams。它适合并行研究、长任务、代码库探索。
@@ -109,6 +111,6 @@ DSH 的 goal 可以自动 continuation，plan mode 会先探索、设计、等�
 
 **先补三件基础设施：session log、goal/todo、compaction。**  
 不加 Cordis、不加自动 continuation；子 Agent 生命周期已转为“要做”，按
-`DSH_SUBAGENT_GAP_REPORT.md` 的分期推进。
+`dsh-wiki/09-subagents.md` 的分期推进。
 
 这三件做完，再决定是否做 API/Java 控制面/前端；那时我们才知道要包装的到底是什么。

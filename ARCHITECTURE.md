@@ -1,12 +1,13 @@
 # Architecture
 
-Current target: a Python + React product. The Java control plane is a later
-phase; the Python service already exposes a service-to-service HMAC boundary for
-it.
+Two lines live in one repo: a Python agent service with a React reader, and a
+Java enterprise platform (`platform/`, merged on main) that owns auth, tenancy,
+billing-domain services and the gateway. Cross-language traffic uses a
+service-to-service HMAC boundary (C0) plus JWT at the gateway.
 
 ```text
 Browser / Web (React + Vite)
-    │ HTTPS · SSE
+    │ HTTPS · WS mux (/api/remote.mux)
     ▼
 Python service (FastAPI, single process)
     ├─ Request ID / structured logging
@@ -26,8 +27,8 @@ Python service (FastAPI, single process)
 ### Original text
 
 `raw/manifest.json` + chapter files. `Book` is a read-only corpus adapter:
-line-based search, chunked reads, stats, and a cached full text for quote
-checks. Original text is the only evidence.
+line-based search, chunked reads and stats. Original text is the only evidence.
+(`Book.full_text()` currently has no callers.)
 
 ### Navigation
 
@@ -43,16 +44,17 @@ describes the book.
 
 ### Conversation
 
-`SessionStore` is an append-only JSONL turn log. It stores the complete answer,
-process, reasoning, usage and the resumable history. `SessionMeta` stores the
-book id, title, pending ask and the corpus fingerprint at creation.
+Sessions are append-only JSONL written to `data/harness/sessions` via the
+harness `Session` layer; header metadata carries `bookId/title/corpusFingerprint`.
+Pending ask state is derived from `ask/request` / `ask/resolved` events, not a
+separate meta record (the old `SessionStore`/`SessionMeta` classes no longer exist).
 
 ### Evidence
 
 `JournalStore` is a per-book, append-only turn ledger. Each entry stores the
 question, a bounded answer excerpt plus a session-reference for the full answer,
-observed citations, the corpus fingerprint, and the corpus fingerprint at that
-turn. `evidence.py` distinguishes observed spans from answer quotes.
+observed citations and the `corpus_fingerprint`. `evidence.py` distinguishes
+observed spans from answer quotes.
 
 ### Knowledge
 
@@ -65,24 +67,26 @@ source mtimes change. Writes always go through the JSONL stores.
 A book's original text can be replaced in place. The replacement swaps the
 `raw/` directory atomically, recomputes the corpus fingerprint, resets memory
 cards, deletes the stale book profile/book map, keeps sessions and reader
-preferences, and archives Wiki/prior entries whose source coordinates changed.
-Old Journal entries keep their old fingerprint and are skipped by Librarian.
+preferences, and archives all non-archived Wiki/prior entries on a fingerprint
+change (not only coordinate-matched ones). Old Journal entries keep their old
+fingerprint and are skipped by Librarian.
 
 ## Chat loop
 
 1. Load session history and state ledger.
-2. Build the system prompt: fixed rules → book profile → reading prior.
+2. Build the system prompt: fixed rules → book profile → reader preferences →
+   reading prior → per-book Wiki page list.
 3. ReAct loop: model chooses tools, Python validates and executes. The loop is
-   bounded (default 12 steps / 12 tools / 180s); repeated search without a read
-   disables search tools, and removed tools are rejected at execution time.
+   bounded by a turn time budget (`turn_time_budget_s`, default 180s), token
+   budgets and `max_parallel_tools` (10); there is no fixed step/tool-count cap
+   and no repeated-search kill switch in the current code.
 4. Tool observations are bounded; old observations are compacted. Compaction
    keeps a recent window and folds older messages into a summary plus Journal
    memory anchors.
-5. Finalize: optional verifier, quote provenance check, sycophancy rewrite,
-   paragraph dedupe, optional claim check. Explicit length requests are handled
-   by the prompt plus one post-generation compression retry, not by truncating
-   the live stream.
-6. Persist the turn to Session and Journal, emit SSE events.
+5. Finalize: citations policy plus ask events. There is no verifier,
+   sycophancy rewrite, paragraph dedupe or claim-check implementation in the
+   current code path.
+6. Persist the turn to Session and Journal, stream events over WS mux.
 
 ## Knowledge sedimentation + evaluation
 
@@ -107,8 +111,12 @@ Book-level prior selection remains an experiment behind
 
 ## Design boundaries
 
-- Single reader / single deployment; no multi-tenant in the Python runtime.
-- SQLite is sufficient at this scale; no Redis/MQ/MySQL/Postgres dependency.
+- Single reader / single deployment; multi-tenancy lives in the Java platform,
+  not the Python runtime.
+- The Python runtime's only store is SQLite (no Redis/MQ/MySQL in Python);
+  the Java platform uses MySQL, Redis and Kafka.
 - No vector/chunk retrieval for novels; the line-aware original-text tools are
   the retrieval model.
-- The Java control plane will own auth, quota, metering and SSE proxying later.
+- The Java platform (merged on main) owns auth, tenancy and billing-domain
+  services; gateway quota reserve→usage→settlement wiring (F09/F10) is still
+  open (G1/H4). Browser transport is WS mux, not SSE proxying.

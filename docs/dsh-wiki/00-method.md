@@ -148,5 +148,6 @@ append<T extends SessionEventType>(
 
 ## 7. 与旧文档的关系
 
-- `docs/DSH_SUBAGENT_GAP_REPORT.md` 是子 Agent 专题草稿，保留为历史输入；本目录的 `09-subagents.md` 会用源码证据重写并取代它。
+- `docs/DSH_SUBAGENT_GAP_REPORT.md` 为子 Agent 专题草稿，已随历史文档清理删除（fc0293d）；其结论由本目录的 `09-subagents.md` 以源码证据取代。
+
 - `docs/DSH_COMPARISON.md` 是早期的高层对照，保留为历史记录；本目录是正式调研。

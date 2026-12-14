@@ -1,10 +1,10 @@
 # 编码偏好与反屎山守则
 
 Status: active working agreement  
-Branch: `feat/reader-mode`  
-Last updated: 2026-12-10  
+Branch: `main`（双栈已合入）  
+Last updated: 2026-12-14  
 Source: 用户在本项目早期 `btxt` 会话和当前 `v2` 会话中的原话、反复纠正与已确认方案。  
-Scope: Book Friend 的 Python 后端与 React 前端；Java 暂不在范围内。
+Scope: Book Friend 的 Python 后端与 React 前端；Java 侧（`platform/`）遵循同一守则，但编码细则以该模块代码与冻结架构为准。
 
 这份文档不是通用最佳实践清单，也不是让后续 agent 逐字执行的教条。它回答两个问题：
 
@@ -148,8 +148,8 @@ Scope: Book Friend 的 Python 后端与 React 前端；Java 暂不在范围内�
 
 | 场景 | 合适做法 | 本项目例子 | 不要做 |
 |---|---|---|---|
-| 多 provider 切换 | Adapter + Protocol | `ChatClient` / `ResponsesClient` 统一接口 | 每个 provider 一套 agent |
-| 持久化 | Repository / Store | `Library`、`SessionStore`、`KnowledgeDB` | SQL 散落在 route/agent |
+| 多 provider 切换 | Adapter + Protocol | `OpenAIResponsesAdapter` / `OpenAIChatAdapter` 统一接口 | 每个 provider 一套 agent |
+| 持久化 | Repository / Store | `Library`、`JsonlSessionPersistence`、`KnowledgeDB` | SQL 散落在 route/agent |
 | 事务与回滚 | Unit of Work / context manager | 正文替换的备份/恢复 | 到处复制 try/finally |
 | 流式事件 | Observer / callback | `on_reasoning`、`on_process`、`on_delta` | agent 直接写 SSE |
 | 工具调用 | Command + registry | tool schema + executor 白名单 | 巨型 if/elif |
@@ -201,17 +201,17 @@ Scope: Book Friend 的 Python 后端与 React 前端；Java 暂不在范围内�
 
 ## 6. 当前热点与拆分顺序
 
-当前代码规模（2026-12-10）：
+当前代码规模（2026-12-14 `wc -l` 实测）：
 
 | 文件 | 行数 | 主要风险 |
 |---|---:|---|
-| `agent.py` | ~2207 | turn 编排、工具循环、重试、引用记录、提示词组装混在一起 |
-| `server.py` | ~1639 | 路由、SSE、替换锁、知识接口、会话接口混在一起 |
-| `librarian.py` | ~905 | 知识整理流水线，lab-only，易与读者路径耦合 |
-| `knowledge.py` | ~817 | 知识模型与查询，职责需继续观察 |
-| `book_map.py` | ~708 | 地图构建与查询，注意 I/O 与纯逻辑分离 |
-| `tools.py` | ~652 | 工具 schema、执行、检索策略，注意不要变成万能模块 |
-| `profile.py` | ~498 | 采样、提示词、持久化混在一起 |
+| `harness/agent/loop.py` | 1161 | turn 编排、工具循环、重试、引用记录、提示词组装混在一起 |
+| `server.py` | 1018 | 路由、替换锁、知识接口、会话接口混在一起 |
+| `librarian.py` | 995 | 知识整理流水线，易与读者路径耦合 |
+| `knowledge.py` | 907 | 知识模型与查询，职责需继续观察 |
+| `book_map.py` | 795 | 地图构建与查询，注意 I/O 与纯逻辑分离 |
+| `profile.py` | 549 | 采样、提示词、持久化混在一起 |
+| `tools.py` | 127 | 已瘦身为聚合入口，执行逻辑在 harness/tools |
 
 这些是 **review 触发器**，不是“立刻全部拆掉”的命令。拆分顺序：
 
@@ -236,7 +236,7 @@ Scope: Book Friend 的 Python 后端与 React 前端；Java 暂不在范围内�
 - 不只编译、看代码就宣布完成；要端到端验证。
 - 记录真实指标：耗时、字数、工具步数、token、引用条数/行号。
 - 发现偏离先调研，再动手；不要凭惯性继续加功能。
-- 不跑 CI；GitHub 用 SSH 推送；本地验证为主。
+- 本地先跑、CI 为准：checks / foundation / docs-gates 三个 workflow 是门禁，本地绿不等于 CI 绿；GitHub 用 SSH 推送。
 
 ### 完成定义
 

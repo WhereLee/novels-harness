@@ -1,5 +1,7 @@
 # Python + Java 双栈计划与修复清单
 
+> 状态：历史归档（2026-12-09）。现行契约以冻结架构 C0–C5 为准：浏览器传输已改为 WS mux（SSE 不再是基线，见 ARCHITECTURE_foundation §C4）；HMAC canonical 已改为 `METHOD\nTARGET\nTIMESTAMP\nNONCE\nSHA256(body)`，`TARGET = path + 原始 query`（`src/bookfriend/internal_auth.py:30-42`）。文中计数为写作时点快照。
+
 - 日期：2026-12-09
 - 依据：仅代码审计结论（`src/` 30 模块、`web/` 9 源文件、`tests/` 26 文件、`scripts/` 3 文件），未采信任何既有文档或注释
 - 行号说明：本文所有 `file:line` 指向**改动前**的基线（commit `afbd9d4`），改动后行号会漂移；请以符号名为准
@@ -80,7 +82,7 @@
 
 - 请求头：`X-Bookfriend-Timestamp`（unix 秒）、`X-Bookfriend-Nonce`（≥16 字符随机串）、`X-Bookfriend-Signature`
 - canonical string（`\n` 连接，顺序固定）：
-  `METHOD\nPATH\nTIMESTAMP\nNONCE\nSHA256(body)`
+  `METHOD\nTARGET\nTIMESTAMP\nNONCE\nSHA256(body)`（2026-12-09 原文为 `PATH`；现行实现与冻结架构为 `TARGET = path + 原始 query`，以代码为准）
 - 签名：`HMAC-SHA256(secret, canonical)`，hex 小写
 - 校验：时间窗 ±300 秒；nonce 在窗口内不可复用（进程内去重）
 - 开关：环境变量 `BOOKFRIEND_INTERNAL_AUTH_SECRET`。**未设置时行为不变**（本地开发直通）；设置后所有 `/api/*` 强制验签
