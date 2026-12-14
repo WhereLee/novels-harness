@@ -23,7 +23,7 @@ class ModuleBoundaryTest {
     static final ArchRule common_does_not_depend_on_domains =
             noClasses().that().resideInAPackage("com.btxt.foundation.common..")
                     .should().dependOnClassesThat().resideInAnyPackage(DOMAINS)
-                    .allowEmptyShould(true);
+                    .allowEmptyShould(false);
 
     @ArchTest
     static final ArchRule account_is_a_leaf =
@@ -35,7 +35,7 @@ class ModuleBoundaryTest {
                             "com.btxt.foundation.payment..",
                             "com.btxt.foundation.flashsale..",
                             "com.btxt.foundation.quota..")
-                    .allowEmptyShould(true);
+                    .allowEmptyShould(false);
 
     @ArchTest
     static final ArchRule wallet_does_not_depend_upwards =
@@ -46,7 +46,7 @@ class ModuleBoundaryTest {
                             "com.btxt.foundation.payment..",
                             "com.btxt.foundation.flashsale..",
                             "com.btxt.foundation.quota..")
-                    .allowEmptyShould(true);
+                    .allowEmptyShould(false);
 
     @ArchTest
     static final ArchRule catalog_does_not_depend_upwards =
@@ -57,5 +57,5 @@ class ModuleBoundaryTest {
                             "com.btxt.foundation.payment..",
                             "com.btxt.foundation.flashsale..",
                             "com.btxt.foundation.quota..")
-                    .allowEmptyShould(true);
+                    .allowEmptyShould(false);
 }
