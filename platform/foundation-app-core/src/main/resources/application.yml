@@ -22,6 +22,11 @@ spring:
 server:
   port: 8081
   shutdown: graceful
+  # 信任边界（契约 §12 拓扑）：core 是内部服务，compose 不发布端口，唯一入口是 quota-gateway。
+  # 采用 Spring 标准 ForwardedHeaderFilter 解析网关注入的 X-Forwarded-For，使审计/限流取真实客户端 IP。
+  # 网关只写入其观测到的 TCP 对端地址（不复制客户端自带的 X-Forwarded-For），故公网无法伪造；
+  # 前提是 core 不得直接暴露到不可信网络，否则该头可被伪造。
+  forward-headers-strategy: framework
 
 management:
   endpoints:

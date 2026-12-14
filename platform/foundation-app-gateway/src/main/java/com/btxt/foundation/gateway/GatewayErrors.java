@@ -1,8 +1,12 @@
 package com.btxt.foundation.gateway;
 
 import java.nio.charset.StandardCharsets;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 public final class GatewayErrors {
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private GatewayErrors() {
     }
@@ -33,11 +37,24 @@ public final class GatewayErrors {
 
     public static String wrap(int status, byte[] upstreamBody, String requestId) {
         String raw = new String(upstreamBody, StandardCharsets.UTF_8);
-        if (raw.contains("\"code\"")) {
+        if (declaresErrorCode(raw)) {
             return raw;
         }
         String detail = extractDetail(raw);
         return body(codeForStatus(status), messageFor(status), detail, requestId);
+    }
+
+    /** 仅当正文是 JSON 对象且顶层存在 code 字段时才透传上游错误体；非 JSON 维持原有包装行为。 */
+    static boolean declaresErrorCode(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return false;
+        }
+        try {
+            JsonNode node = JSON.readTree(raw);
+            return node != null && node.isObject() && node.has("code");
+        } catch (RuntimeException notJson) {
+            return false;
+        }
     }
 
     static String extractDetail(String raw) {

@@ -23,7 +23,7 @@ public class MustChangePasswordFilter extends OncePerRequestFilter {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication instanceof JwtAuthenticationToken jwt
                 && Boolean.TRUE.equals(jwt.getToken().getClaim("must_change_password"))
-                && !ALLOWED.contains(request.getRequestURI())) {
+                && !ALLOWED.contains(contextRelativePath(request))) {
             response.setStatus(HttpServletResponse.SC_FORBIDDEN);
             response.setContentType("application/json;charset=UTF-8");
             response.getWriter().write(
@@ -32,5 +32,19 @@ public class MustChangePasswordFilter extends OncePerRequestFilter {
             return;
         }
         filterChain.doFilter(request, response);
+    }
+
+    /** 白名单是 context-relative 路径：requestURI 含 context-path，非根部署时需先剥离。 */
+    static String contextRelativePath(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        String contextPath = request.getContextPath();
+        if (uri == null) {
+            return "";
+        }
+        if (contextPath != null && !contextPath.isEmpty() && !"/".equals(contextPath)
+                && uri.startsWith(contextPath)) {
+            return uri.substring(contextPath.length());
+        }
+        return uri;
     }
 }

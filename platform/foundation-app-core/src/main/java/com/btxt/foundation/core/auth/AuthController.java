@@ -92,6 +92,9 @@ public class AuthController {
     }
 
     private static String ipHash(HttpServletRequest request) {
+        // compose 拓扑中 core 为内部服务、quota-gateway 为唯一入口；application.yml 启用
+        // server.forward-headers-strategy=framework，由 ForwardedHeaderFilter 将网关注入的
+        // X-Forwarded-For 还原到 getRemoteAddr()。直连（无代理头）时仍是 TCP 对端地址。
         return hash(request.getRemoteAddr());
     }
 

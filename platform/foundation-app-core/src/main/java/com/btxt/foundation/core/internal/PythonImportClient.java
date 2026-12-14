@@ -9,12 +9,18 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.json.JsonMapper;
 
 @Component
 public class PythonImportClient {
+
+    /** 内部 wire 专用 mapper：不复用全局 Jackson 定制，字段顺序与转义由本类显式控制。 */
+    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final HttpClient http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(3))
@@ -40,10 +46,15 @@ public class PythonImportClient {
         if (secret == null || secret.isBlank()) {
             throw new IllegalStateException("BOOKFRIEND_INTERNAL_AUTH_SECRET 未配置，禁止未签名调用");
         }
-        String body = "{\"upload_id\":" + uploadId + ",\"book_id\":" + bookId
-                + ",\"storage_path\":\"" + escape(storagePath) + "\",\"sha256\":\"" + escape(sha256)
-                + "\",\"title\":\"" + escape(title) + "\",\"owner_user_id\":" + ownerUserId + "}";
-        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        // 字段名/顺序/取值与既有 wire 形状保持一致；字符串取值交给 Jackson 做 RFC 8259 转义。
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("upload_id", uploadId);
+        payload.put("book_id", bookId);
+        payload.put("storage_path", nullToEmpty(storagePath));
+        payload.put("sha256", nullToEmpty(sha256));
+        payload.put("title", nullToEmpty(title));
+        payload.put("owner_user_id", ownerUserId);
+        byte[] bytes = JSON.writeValueAsString(payload).getBytes(StandardCharsets.UTF_8);
         String target = "/internal/books/import";
         String timestamp = Long.toString(Instant.now().getEpochSecond());
         String nonce = UUID.randomUUID().toString();
@@ -63,7 +74,7 @@ public class PythonImportClient {
         return response.body();
     }
 
-    private static String escape(String value) {
-        return value == null ? "" : value.replace("\\", "\\\\").replace("\"", "\\\"");
+    private static String nullToEmpty(String value) {
+        return value == null ? "" : value;
     }
 }

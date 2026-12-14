@@ -243,6 +243,10 @@ public class GatewayProxyController {
         try {
             return upstream.send(baseUrl, pathAndQuery, request.getMethod(),
                     upstreamHeaders(request, body, extraHeaders), body);
+        } catch (IllegalArgumentException invalidTarget) {
+            // GatewayUpstream 拒绝越出 base origin 或非法的请求目标（路径遍历/authority 覆盖等）。
+            writeError(response, HttpServletResponse.SC_BAD_REQUEST, "BAD_REQUEST",
+                    "请求路径非法", "", requestId);
         } catch (HttpTimeoutException timeout) {
             writeError(response, HttpServletResponse.SC_GATEWAY_TIMEOUT, "UPSTREAM_TIMEOUT",
                     "上游超时", timeout.getMessage(), requestId);
@@ -313,6 +317,11 @@ public class GatewayProxyController {
         copyHeader(request, headers, "Authorization");
         copyHeader(request, headers, "Idempotency-Key");
         copyHeader(request, headers, "X-Request-Id");
+        // 信任边界：网关是唯一入口，只传递自身观测到的 TCP 对端地址；客户端自带的
+        // X-Forwarded-For 不在转发白名单内，避免上游 core 采信伪造的客户端 IP。
+        if (request.getRemoteAddr() != null && !request.getRemoteAddr().isBlank()) {
+            headers.put("X-Forwarded-For", request.getRemoteAddr());
+        }
         if (extraHeaders != null) {
             headers.putAll(extraHeaders);
         }

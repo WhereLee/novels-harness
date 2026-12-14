@@ -31,6 +31,8 @@ class ApplicationConfigYamlTest {
         assertThat(yaml.getProperty("spring.jackson.time-zone")).isEqualTo("Asia/Shanghai");
         assertThat(yaml.getProperty("server.shutdown")).isEqualTo("graceful");
         assertThat(yaml.getProperty("spring.lifecycle.timeout-per-shutdown-phase")).isEqualTo("30s");
+        // 信任边界：网关为唯一入口，core 通过 Spring 标准机制识别网关注入的客户端 IP。
+        assertThat(yaml.getProperty("server.forward-headers-strategy")).isEqualTo("framework");
     }
 
     @Test

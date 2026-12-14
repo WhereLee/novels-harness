@@ -1,12 +1,17 @@
 package com.btxt.foundation.gateway;
 
+import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.server.ServerHttpRequest;
 import org.springframework.http.server.ServerHttpResponse;
 import org.springframework.stereotype.Component;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.socket.WebSocketHandler;
 import org.springframework.web.socket.server.HandshakeInterceptor;
+import org.springframework.web.util.UriComponentsBuilder;
+import org.springframework.web.util.UriUtils;
 
 /** 校验一次性 ticket；query 必须恰好为 ticket=<value>，其余参数不接受。 */
 @Component
@@ -25,11 +30,36 @@ public class MuxHandshakeInterceptor implements HandshakeInterceptor {
     public boolean beforeHandshake(ServerHttpRequest request, ServerHttpResponse response,
                                    WebSocketHandler handler, Map<String, Object> attributes) {
         String query = request.getURI().getRawQuery();
-        if (query == null || !query.startsWith("ticket=") || query.indexOf('&') >= 0) {
+        if (query == null || query.isEmpty()) {
             response.setStatusCode(HttpStatus.UNAUTHORIZED);
             return false;
         }
-        WsTicketService.Ticket ticket = tickets.consume(query.substring("ticket=".length()));
+        MultiValueMap<String, String> params;
+        try {
+            // 标准 query 解析（参数名保持原始形式，必须字面量 ticket）；取值按 UTF-8 恰好解码一次。
+            params = UriComponentsBuilder.fromUri(request.getURI()).build().getQueryParams();
+        } catch (IllegalArgumentException invalid) {
+            response.setStatusCode(HttpStatus.UNAUTHORIZED);
+            return false;
+        }
+        List<String> values = params.get("ticket");
+        if (params.size() != 1 || values == null || values.size() != 1) {
+            response.setStatusCode(HttpStatus.UNAUTHORIZED);
+            return false;
+        }
+        String rawTicket = values.get(0);
+        if (rawTicket == null || rawTicket.isEmpty()) {
+            response.setStatusCode(HttpStatus.UNAUTHORIZED);
+            return false;
+        }
+        String ticketValue;
+        try {
+            ticketValue = decodeTicketOnce(rawTicket);
+        } catch (IllegalArgumentException invalidEncoding) {
+            response.setStatusCode(HttpStatus.UNAUTHORIZED);
+            return false;
+        }
+        WsTicketService.Ticket ticket = ticketValue.isEmpty() ? null : tickets.consume(ticketValue);
         if (ticket == null) {
             response.setStatusCode(HttpStatus.UNAUTHORIZED);
             return false;
@@ -42,5 +72,20 @@ public class MuxHandshakeInterceptor implements HandshakeInterceptor {
     @Override
     public void afterHandshake(ServerHttpRequest request, ServerHttpResponse response,
                                WebSocketHandler handler, Exception exception) {
+    }
+
+    /** 严格校验百分号转义后按 UTF-8 解码一次；'+' 原样保留（不按表单语义转空格）。 */
+    private static String decodeTicketOnce(String raw) {
+        for (int index = 0; index < raw.length(); index++) {
+            if (raw.charAt(index) == '%') {
+                if (index + 2 >= raw.length()
+                        || Character.digit(raw.charAt(index + 1), 16) < 0
+                        || Character.digit(raw.charAt(index + 2), 16) < 0) {
+                    throw new IllegalArgumentException("非法百分号编码");
+                }
+                index += 2;
+            }
+        }
+        return UriUtils.decode(raw, StandardCharsets.UTF_8);
     }
 }
