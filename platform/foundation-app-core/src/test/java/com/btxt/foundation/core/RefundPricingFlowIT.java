@@ -439,6 +439,10 @@ class RefundPricingFlowIT {
         assertEquals(400, refund.amountCents());
         assertEquals(OrderStatus.PAID, orders.get(order.id()).status());
 
+        // payments.pay 已自动入队一条 order.paid；先标记已发布，仅保留手工追加的迟到事件。
+        outbox.findDueByType("order.paid", LocalDateTime.now(clock).plusSeconds(1), 100)
+                .stream().filter(event -> event.aggregateId() == order.id())
+                .forEach(event -> outbox.markPublished(event.id(), LocalDateTime.now(clock)));
         outboxWriter.append("order", order.id(), "order.paid",
                 "{\"orderId\":" + order.id() + "}", LocalDateTime.now(clock));
         double skippedBefore = meterRegistry.counter("fulfillment_skipped_total").count();
