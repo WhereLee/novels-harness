@@ -238,79 +238,6 @@ describe("ProjectionStore repair", () => {
       (state.rows.transcript?.value as { messages: unknown[] }).messages,
     ).toHaveLength(3);
   });
-
-  it("keeps the text-fallback watermark when a repair page replays the transcript", () => {
-    const store = liveStore();
-    store.addPending("c1", "hi");
-    store.addPending("c2", "hi");
-    const transcript = {
-      key: "transcript",
-      value: {
-        messages: [
-          userEntry(1, "hello", "u1"),
-          assistantEntry(2, "hi"),
-          userEntry(5, "hi"),
-        ],
-      },
-      stateVersion: 2,
-      viewSchema: "transcript.v2",
-    };
-    store.applyItem(makeItem(5, [transcript]));
-    expect(
-      store.getState().pending.map((item) => item.clientMessageId),
-    ).toEqual(["c2"]);
-
-    store.markRepairing();
-    store.applyRepair(
-      makeItem(
-        5,
-        [
-          transcript,
-          {
-            key: "sessionList",
-            value: {
-              id: "s1",
-              title: "T",
-              user_message_count: 2,
-              assistant_message_count: 1,
-              tool_result_count: 0,
-              message_count: 3,
-              active_turn: 0,
-              status: "idle",
-              updated_at: 5,
-            },
-          },
-          { key: "activeTurn", value: null },
-          { key: "latestTurn", value: null },
-          { key: "pendingAsk", value: null },
-        ],
-        { repair: true },
-      ),
-    );
-    // The repair page replays the same u5(seq5) that c1 already consumed via
-    // text fallback; it must not retire c2 again.
-    expect(
-      store.getState().pending.map((item) => item.clientMessageId),
-    ).toEqual(["c2"]);
-
-    // Only a genuinely new id-less entry (seq6) claims the remaining echo.
-    store.applyItem(
-      makeItem(6, [
-        {
-          ...transcript,
-          value: {
-            messages: [
-              userEntry(1, "hello", "u1"),
-              assistantEntry(2, "hi"),
-              userEntry(5, "hi"),
-              userEntry(6, "hi"),
-            ],
-          },
-        },
-      ]),
-    );
-    expect(store.getState().pending).toEqual([]);
-  });
 });
 
 describe("ProjectionStore optimistic submissions", () => {
@@ -318,7 +245,7 @@ describe("ProjectionStore optimistic submissions", () => {
     const store = liveStore();
     store.addPending("c1", "draft");
     expect(store.getState().pending).toEqual([
-      { clientMessageId: "c1", text: "draft", state: "sending", afterSeq: 4 },
+      { clientMessageId: "c1", text: "draft", state: "sending" },
     ]);
     store.applyItem(
       makeItem(5, [
@@ -365,28 +292,6 @@ describe("ProjectionStore optimistic submissions", () => {
       }),
     );
     store.acceptBaseline();
-    expect(store.getState().pending).toEqual([]);
-  });
-
-  it("retires an echo by text when the server did not echo the client id", () => {
-    const store = liveStore();
-    store.addPending("c4", "same text no id");
-    store.applyItem(
-      makeItem(5, [
-        {
-          key: "transcript",
-          value: {
-            messages: [
-              userEntry(1, "hello", "u1"),
-              assistantEntry(2, "hi"),
-              userEntry(5, "same text no id"),
-            ],
-          },
-          stateVersion: 2,
-          viewSchema: "transcript.v2",
-        },
-      ]),
-    );
     expect(store.getState().pending).toEqual([]);
   });
 

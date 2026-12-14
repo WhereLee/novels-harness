@@ -162,96 +162,10 @@ export function mergeSubagentRows(
   });
 }
 
-export type PendingEcho = {
-  clientMessageId: string;
-  text: string;
-  /** Store cursor when the echo was created; older entries predate it. */
-  afterSeq?: number;
-};
-
-function flattenEcho(text: string): string {
-  return text.replace(/\s+/g, " ").trim();
-}
-
-export type RetirePendingOptions = {
-  /**
-   * Highest numeric seq already consumed by a text-fallback retirement in this
-   * session (the watermark is store-lifetime and never reset on baseline or
-   * repair). Id-less entries at or below it are treated as already owned by a
-   * retired sibling echo; missing/non-numeric seqs are never skipped by the
-   * watermark.
-   */
-  watermark?: number;
-  /** Invoked with the numeric seq of each id-less entry claimed by text fallback. */
-  onTextFallback?: (seq: number) => void;
-};
-
-/**
- * Pending echoes that are already durable in the transcript. The primary match
- * is the client message id. When the server did not echo that id, fall back to
- * the first unclaimed user entry created after the echo whose text matches, so
- * one send never renders as both a pending echo and a durable row.
- */
-export function retirePendingEchoes(
-  pending: readonly PendingEcho[],
-  entries: readonly TranscriptEntry[],
-  options: RetirePendingOptions = {},
-): Set<string> {
-  const retired = new Set<string>();
-  if (pending.length === 0) return retired;
-  const watermark = options.watermark;
-  const durableIndex = new Map<string, number>();
-  for (let index = 0; index < entries.length; index += 1) {
-    const id = entries[index].message?.id;
-    if (typeof id === "string" && id && !durableIndex.has(id)) {
-      durableIndex.set(id, index);
-    }
-  }
-  const claimed = new Set<number>();
-  const remaining: PendingEcho[] = [];
-  for (const item of pending) {
-    const index = durableIndex.get(item.clientMessageId);
-    if (index !== undefined) {
-      claimed.add(index);
-      retired.add(item.clientMessageId);
-      continue;
-    }
-    remaining.push(item);
-  }
-  if (remaining.length === 0) return retired;
-  for (const item of remaining) {
-    const wanted = flattenEcho(item.text);
-    if (!wanted) continue;
-    const floor = item.afterSeq ?? 0;
-    for (let index = 0; index < entries.length; index += 1) {
-      if (claimed.has(index)) continue;
-      const entry = entries[index];
-      // Entries carrying their own message id belong to a specific message:
-      // either they matched a pending clientMessageId above, or they are a
-      // different message entirely. Text fallback is only for id-less echoes.
-      const entryId = entry.message?.id;
-      if (typeof entryId === "string" && entryId !== "") continue;
-      if (entry.message?.role !== "user") continue;
-      const entrySeq: unknown = entry.seq;
-      if (typeof entrySeq === "number") {
-        if (entrySeq <= floor) continue;
-        if (watermark !== undefined && entrySeq <= watermark) continue;
-      }
-      if (flattenEcho(textOfMessage(entry.message ?? {})) !== wanted) continue;
-      claimed.add(index);
-      retired.add(item.clientMessageId);
-      if (typeof entrySeq === "number") options.onTextFallback?.(entrySeq);
-      break;
-    }
-  }
-  return retired;
-}
-
 export function conversation(state: ProjectionState): ConversationMessage[] {
   const entries = transcriptEntries(state);
-  // Text-fallback retirement is an ambiguous match and is done once in the
-  // store's reconcilePending; the render layer only skips unambiguous id
-  // matches so a same-text sibling echo is never claimed a second time.
+  // Pending echoes are retired by client message id only: the server echoes
+  // the client id on the durable message, so no text matching is needed.
   const durableIds = new Set<string>();
   for (const entry of entries) {
     const id = entry.message?.id;

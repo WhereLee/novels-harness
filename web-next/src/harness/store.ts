@@ -7,7 +7,6 @@ import {
   type ProjectionKey,
   type TranscriptView,
 } from "./contract";
-import { retirePendingEchoes } from "./views";
 
 export type ConnectionStatus =
   | "connecting"
@@ -22,8 +21,6 @@ export type PendingSubmission = {
   clientMessageId: string;
   text: string;
   state: "sending" | "accepted" | "failed";
-  /** Cursor when the echo was created; durable entries at or before it predate the echo. */
-  afterSeq?: number;
   error?: string;
 };
 
@@ -49,17 +46,6 @@ export class ProjectionStore {
   private state: ProjectionState;
   private pendingBaseline: OpenFrame | null = null;
   private allowRewind = false;
-  /**
-   * Highest numeric seq of an id-less transcript entry already claimed by
-   * text-fallback retirement. Later frames skip id-less entries at or below it
-   * so one echo never consumes its same-text siblings. It lives for the whole
-   * ProjectionStore lifetime and is never reset on baseline/repair: each store
-   * is bound to one session (runtime.ts creates one per SessionRuntime, which
-   * useSessionRuntime memoizes per sessionId), and transcript entry seqs are
-   * session-wide event seqs that keep their values and grow across resync and
-   * repair pages instead of being renumbered.
-   */
-  private textFallbackWatermark: number | null = null;
   private readonly listeners = new Set<Listener>();
 
   constructor(sessionId: string) {
@@ -191,9 +177,6 @@ export class ProjectionStore {
       }
     }
     this.pendingBaseline = null;
-    // The text-fallback watermark survives baseline replacement: a resynced
-    // page replays the same session event seqs, so an id-less entry already
-    // consumed by one echo must not retire its same-text siblings again.
     this.update({
       status: "live",
       generation: frame.generation,
@@ -245,9 +228,6 @@ export class ProjectionStore {
       );
     }
     const rows = this.rowsWithPatches(frame.patches, frame.seq);
-    // A repair page replaces the transcript projection wholesale with the same
-    // session event seqs, so the text-fallback watermark must persist: replaying
-    // an already-claimed id-less entry must not retire another same-text echo.
     this.update({ cursor: frame.seq, status: "live", repairs: state.repairs + 1, rows });
     this.reconcilePending();
   }
@@ -272,7 +252,7 @@ export class ProjectionStore {
     this.update({
       pending: [
         ...this.state.pending,
-        { clientMessageId, text, state: "sending", afterSeq: this.state.cursor },
+        { clientMessageId, text, state: "sending" },
       ],
     });
   }
@@ -316,21 +296,16 @@ export class ProjectionStore {
       );
       return;
     }
-    const watermark = this.textFallbackWatermark;
-    const retired = retirePendingEchoes(this.state.pending, transcript.messages, {
-      ...(watermark !== null ? { watermark } : {}),
-      onTextFallback: (seq) => {
-        this.textFallbackWatermark =
-          this.textFallbackWatermark === null
-            ? seq
-            : Math.max(this.textFallbackWatermark, seq);
-      },
-    });
-    if (retired.size === 0) return;
-    this.update({
-      pending: this.state.pending.filter(
-        (item) => !retired.has(item.clientMessageId),
-      ),
-    });
+    const durableIds = new Set<string>();
+    for (const entry of transcript.messages) {
+      const id = entry.message?.id;
+      if (typeof id === "string" && id) durableIds.add(id);
+    }
+    const pending = this.state.pending.filter(
+      (item) => !durableIds.has(item.clientMessageId),
+    );
+    if (pending.length !== this.state.pending.length) {
+      this.update({ pending });
+    }
   }
 }
