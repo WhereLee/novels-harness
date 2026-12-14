@@ -28,8 +28,10 @@ except ImportError:  # pragma: no cover - 由 CI 固定安装 pyyaml==6.0.3
     yaml = None
 
 # 计划 §5 决策 6 的硬编码期望（MiB）。文档与 compose 都必须与之一致。
+# V2-D10：mysql 768（默认 buffer pool 128M，RSS 约 400-500MB）；kafka 降为
+# profile mq（默认不启动）但保留 1152 预算位，按 planned 规则校验。
 EXPECTED_LIMITS_MIB: dict[str, int] = {
-    "mysql": 1280,
+    "mysql": 768,
     "redis": 192,
     "kafka": 1152,
     "core": 896,
@@ -41,7 +43,7 @@ EXPECTED_LIMITS_MIB: dict[str, int] = {
     "jaeger": 320,
     "node-exp": 64,
 }
-TOTAL_LIMIT_MIB = 6080
+TOTAL_LIMIT_MIB = 5568
 TOTAL_LIMIT_CEILING_MIB = 6144
 
 RESIDENT_ITEMS = frozenset(
@@ -54,16 +56,17 @@ RESIDENT_PLUS_SLACK_GIB = 16.0
 WEEKLY_TEMP_GIB = 1.0
 TOLERANCE = 0.01
 
-# compose 现状：5 个已落地服务必须匹配；其余 6 个 planned，缺失仅警告，
-# 但一旦在 compose 中出现，就必须带 mem_limit 且等于预算期望（G0-K：不得跳过）。
+# compose 现状：4 个默认启动服务必须匹配；kafka（profile mq）与其余 planned 一样
+# "出现即校验、缺失仅警告"，但一旦在 compose 中出现，就必须带 mem_limit 且等于
+# 预算期望（G0-K：不得跳过）。
 COMPOSE_PRESENT_EXPECTED: dict[str, int] = {
-    "mysql": 1280,
+    "mysql": 768,
     "redis": 192,
-    "kafka": 1152,
     "commerce-core": 896,
     "quota-gateway": 640,
 }
 COMPOSE_PLANNED_EXPECTED: dict[str, int] = {
+    "kafka": EXPECTED_LIMITS_MIB["kafka"],
     "python-ai": EXPECTED_LIMITS_MIB["python"],
     "rabbitmq": EXPECTED_LIMITS_MIB["rabbit"],
     "prometheus": EXPECTED_LIMITS_MIB["prom"],
@@ -499,20 +502,22 @@ def check_compose(
         else:
             print(f"PLANNED: compose 已包含 {name}，mem_limit={mem_raw[name]} 与预算一致")
 
-    if not heap_values:
-        failures.append("compose kafka environment 缺少 KAFKA_HEAP_OPTS")
-    else:
-        if len(heap_values) > 1:
-            failures.append(
-                f"compose kafka KAFKA_HEAP_OPTS 重复声明 {len(heap_values)} 次: {heap_values}"
-            )
-        heap_value = heap_values[-1]
-        xmx_tokens = XMX_TOKEN_RE.findall(heap_value)
-        if xmx_tokens != [KAFKA_HEAP_MARKER]:
-            failures.append(
-                f"KAFKA_HEAP_OPTS 必须恰好包含一个 {KAFKA_HEAP_MARKER}，"
-                f"且不得出现其他 -Xmx: {heap_value!r}（实际 -Xmx 标记: {xmx_tokens}）"
-            )
+    # V2-D10：kafka 按 planned 口径——仅在 compose 声明了 kafka 时校验堆配置。
+    if "kafka" in service_names:
+        if not heap_values:
+            failures.append("compose kafka environment 缺少 KAFKA_HEAP_OPTS")
+        else:
+            if len(heap_values) > 1:
+                failures.append(
+                    f"compose kafka KAFKA_HEAP_OPTS 重复声明 {len(heap_values)} 次: {heap_values}"
+                )
+            heap_value = heap_values[-1]
+            xmx_tokens = XMX_TOKEN_RE.findall(heap_value)
+            if xmx_tokens != [KAFKA_HEAP_MARKER]:
+                failures.append(
+                    f"KAFKA_HEAP_OPTS 必须恰好包含一个 {KAFKA_HEAP_MARKER}，"
+                    f"且不得出现其他 -Xmx: {heap_value!r}（实际 -Xmx 标记: {xmx_tokens}）"
+                )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -583,7 +588,8 @@ def main(argv: list[str] | None = None) -> int:
             f"{name}={raw}" for name, raw in sorted(mem_raw.items())
         )
     )
-    print(f"Kafka 堆: KAFKA_HEAP_OPTS={heap_value}")
+    if heap_value:
+        print(f"Kafka 堆: KAFKA_HEAP_OPTS={heap_value}")
     return 0
 
 

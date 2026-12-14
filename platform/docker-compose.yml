@@ -3,7 +3,8 @@ name: btxt-foundation
 services:
   mysql:
     image: mysql:8.4.13
-    mem_limit: 1280m
+    # V2-D10：默认 buffer pool 128M，实际 RSS 约 400-500MB；上限收紧到 768m 防失控。
+    mem_limit: 768m
     restart: unless-stopped
     command:
       - --character-set-server=utf8mb4
@@ -36,6 +37,8 @@ services:
       retries: 20
 
   kafka:
+    # V2-D10：全代码库零引用（无生产者/消费者），默认不启动；需要时 --profile mq 拉起。
+    profiles: ["mq"]
     image: apache/kafka:4.4.0
     mem_limit: 1152m
     restart: unless-stopped
@@ -94,8 +97,7 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      kafka:
-        condition: service_healthy
+    # V2-D10：kafka 依赖已移除（应用零引用；mq 语义在 compose profile）。
 
   quota-gateway:
     profiles: ["apps"]

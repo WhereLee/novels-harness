@@ -9,8 +9,24 @@ service="${2:-mysql}"
 dir=$(dirname "$dump")
 project="${BTXT_COMPOSE_PROJECT:-btxt-foundation}"
 
-gunzip -c "$dump" | docker compose exec -T "$service" sh -c \
-  'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" foundation'
+# 恢复前安全网：把目标库当前状态留一份再覆盖（V2-D10；演练指向临时实例时同样生效）。
+pre_stamp=$(date +%Y%m%d-%H%M%S)
+pre_out="$dir/pre-restore-$pre_stamp"
+mkdir -p "$pre_out"
+docker compose exec -T "$service" sh -c '
+  umask 077
+  printf "[client]\nuser=root\npassword=%s\n" "$MYSQL_ROOT_PASSWORD" > /tmp/.btxt-mysqldump.cnf
+  trap "rm -f /tmp/.btxt-mysqldump.cnf" EXIT
+  exec mysqldump --defaults-extra-file=/tmp/.btxt-mysqldump.cnf --single-transaction --routines --triggers foundation
+' | gzip > "$pre_out/foundation.sql.gz"
+echo "pre-restore safety dump: $pre_out/foundation.sql.gz"
+
+gunzip -c "$dump" | docker compose exec -T "$service" sh -c '
+  umask 077
+  printf "[client]\nuser=root\npassword=%s\n" "$MYSQL_ROOT_PASSWORD" > /tmp/.btxt-mysql.cnf
+  trap "rm -f /tmp/.btxt-mysql.cnf" EXIT
+  exec mysql --defaults-extra-file=/tmp/.btxt-mysql.cnf foundation
+'
 
 restore_volume() {
   local archive="$1" volume="$2"

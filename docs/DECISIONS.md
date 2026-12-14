@@ -94,3 +94,36 @@ P5/P6 已交付：quota-gateway 进程的 JWT 校验、`/api/auth/**` 与 `/comm
 
 该豁免仅限当前单人开发阶段；未来引入协作者、自动化推送或部署流水线时须重新评估。G0 闭合记录见 `docs/evidence/2026-12-14-g0-closure.md`。
 
+
+## V2-D09 支付与额度语义修订（部分退款 / 软预付 / 按模型定价）
+
+日期：2026-12-14。状态：采纳（用户授权："第一大块都由你决定，需要看官网文档、在线调研相关项目的标准做法做理性分析，可以重构"）。
+
+**调研依据**：DeepSeek（本项目的计费参照）为纯预付：余额归零即对**新请求**返回 402 拒绝、不产生欠费，退款原则上不支持；OpenAI 预付费说明明确"积分用完后 API 访问未必立即停止，在途用量可令余额短暂为负，超出部分从下次购买中扣除"；Perplexity 帮助中心同样声明"积分耗尽时已在执行的任务仍会被计费，余额可低于零"。社区总结的通行模式即"软预付费：请求开始前校验有余额，一旦授权就按实际用量记账，允许有界透支，余额为负后阻止下一次调用"（单请求未结算金额、单用户负余额、并发数都要有边界）。
+
+**决定**（全部为运行口径，落地于 V11 迁移与支付/额度/钱包服务重构）：
+
+1. **软预付结算**：保留"可用余额为 0 时拒绝新回合预留"（对齐 DeepSeek 402 硬停）；在途回合按**实际用量全额计费**——预扣冻结部分照旧结算，超出预留部分（overage）从可用余额继续扣（`chargeAvailable`，幂等键 `overage:<reservationNo>`）；可用余额不足以覆盖 overage 时，扣到 0 为止、差额记 `unbilled_credits` 并打点 `quota_unbilled_total`/`quota_overage_charged_total`（不再无限漏收）。迟到用量（预留已过期/已结算后到达）同口径：先尽力补扣（幂等键 `late:<reservationNo>`），不足部分才落 `late_unbilled`。不改复式账本平衡与 lot 覆盖不变量，不引入负余额（本系统规模下，为分位级差额引入债务账本不划算）。
+2. **按模型定价**：`qt_pricing_rules` 起用 `(provider, model)` 维度 + `effective_from<=now` 时间条件（修复"未来生效规则被选中计价"），加唯一键 `(provider, model, effective_from)`；`/internal/quota/usages` 契约增加 `provider`、`model` 两个可选字段，先精确匹配再回退 `('default','default')`。种子价目：flash 系 (1,2,2,0)、pro 系 (4,8,8,0) credits/千 token，`effective_from=2026-01-01`，价格在库可调。
+3. **预留估算精确化**：`/internal/quota/reservations` 契约增加可选 `provider`、`model`、`prompt_tokens`、`max_output_tokens`；Java 按生效价目估算预扣 = ceil((prompt×in + max_out×(out+reasoning))/1000)，钳位 `[btxt.quota.reserve-min, btxt.quota.reserve-max]`（默认 0→沿用 `reserve-estimate`/新 `reserve-max=2000`）；旧客户端只传 `estimate_credits` 时行为不变（仅受 reserve-max 钳制）。Python 侧用量上报/预留调用尚未实现（anchors F10b），**H4 实现时必须按本契约**。
+4. **部分退款**：退款对象从"整单"改为"未消耗部分"——可退金额 = 该订单 lot 的未消耗且未退 credits × 单 credit 实付单价（= 订单实付金额 / 发放 credits，秒杀单用实付快照价，见第 5 条）；`pay_refunds` 去掉 `uk_pay_refunds_payment` 唯一约束改普通索引（一支付可多次退款，直至累计可退金额为 0）；`wlt_credit_lots` 增加 `refunded_credits` 列（lot 剩余 = granted − consumed − refunded，全部退完才置 REFUNDED）；已消耗部分不可退（对齐 DeepSeek"已用不退"）。订单状态机不变：仅当退款累计金额 = 支付金额时才 `markRefunded`，部分退款期间订单保持原状态。退款窗口 `windowHours` 启动期校验 ≥1（默认 168h 不变）。
+5. **秒杀价格与限额快照**：订单明细快照记录**实付单价**（amount/quantity，修复秒杀单记原价的对账缺口）；`fs_user_quotas` 增加 `limit_snapshot`（下单时定格 `per_user_limit`，含回填），限购判断以快照为准，改活动限额不改写历史用户语义。
+6. **order.paid 事件对非 PAID 订单**：显式跳过（warn + `fulfillment_skipped_total` + 审计），`markPublished` 不重试——订单已 REFUNDED 等终态时重投无意义，但必须可观测，不得静默。
+
+**回链**：`platform/foundation-app-core/src/main/resources/db/migration/V11__refund_pricing.sql`；wallet/quota/payment/order/flashsale 服务与 `InternalQuotaController`；stub 契约测试同步更新。
+
+## V2-D10 资源与备份再基线（4C8G 内求稳定小占用）
+
+日期：2026-12-14。状态：采纳（用户指示：施展范围只有 4C8G/40G 单机；生产级摆设无用——如备份"有思想就可以了"，不要 7 天/14 天存储浪费；目标是稳定前提下资源占用尽可能小，而不是按满 4C8G 设计）。
+
+**依据**：`grep -rln kafka platform/foundation-*/src/main` 为空——Kafka 在全部主代码中零引用（无生产者/消费者/配置），compose 中却常驻运行并占 1152MiB 限额（实际 RSS 约 600-700MB），`commerce-core.depends_on` 还要求它 healthy 才能启动；Kafka 官方/社区实践最小堆 256m、推荐 512m 起步（低于 256m 频繁 Full GC），对一个零消息量的单机纯开销。MySQL 8.4 默认 `innodb_buffer_pool_size=128M`，实际 RSS 约 400-500MB，1280MiB 上限过松。
+
+**决定**：
+
+1. **Kafka 降为 compose profile `mq`（默认不启动）**：`kafka` 服务加 `profiles: ["mq"]`，启用方式 `--profile mq`；`commerce-core` 去掉对 kafka 的 `depends_on`（readiness 门控只留 MySQL/Redis，与 G0-C2 探针口径一致）；`compose-infra-check.sh` 默认校验 mysql+redis，`BTXT_INFRA_SERVICES` 可覆盖。事件链路（outbox→recon）本就基于 DB 轮询，不依赖 Kafka；未来真有消费者时一条命令拉起。
+2. **mysql 限额 1280→768 MiB**：默认 buffer pool 128M，RSS ≈ 设置值×1.1 + 连接开销；768MiB 上限足够覆盖 mysqldump/迁移并防失控。core 896m（网关体 85MB 缓冲需要余量）、gateway 640m、redis 192m 维持。
+3. **运行口径目标**：默认常驻上限合计 2496MiB（mysql 768 + redis 192 + core 896 + gateway 640），宿主余量最大化；预算表把 kafka 标注"profile mq（默认不启动）"，`resource_budget_check.py` 对 kafka 按 planned 规则处理（出现才校验 1152m/堆 512m）。
+4. **备份最小化（保留思想，去掉冗余存储）**：服务器常驻**仅 1 份**备份（新备份成功后删除旧份）；废除 `-mtime +7` 滚动删除；删除动作限定时间戳目录名模式（`[0-9]{8}-[0-9]{6}`）防 BTXT_BACKUP_DIR 指错误删；mysqldump 口令改走 `--defaults-extra-file`（进程表不可见）；本地周拉与月度恢复演练保留（RPO 思想不变）。迁移前仍先临时备份。
+5. 数字变更遵循 V2-D07 协议：先改预算表 → 过 `scripts/resource_budget_check.py` → 再改 compose。冻结架构正文不改，SHA `9ac7c0bc…` 保持，本 ADR 与 V2-D07 共同构成 §12 资源列修订链。
+
+**回链**：`platform/docker-compose.yml`；`platform/scripts/compose-infra-check.sh`、`backup.sh`；`docs/RESOURCE_BUDGET_20261213.md` §3/§5；`docs/ops/RUNBOOK_20261213.md` §2/§5/§6；`scripts/resource_budget_check.py`。

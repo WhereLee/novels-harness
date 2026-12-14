@@ -31,7 +31,7 @@
 | E11 | 代码质量：ArchUnit、SpotBugs/ErrorProne、依赖收敛、债务登记 | 全程 | E2 |
 | E12 | 运行手册与演练记录（启停/回滚/恢复/故障处置） | G0 骨架/G3 完整 | E2 |
 | E13 | V1 同标准：容器、mypy strict/bandit/coverage、依赖锁定、测试分层 | H1/H5 | E2 |
-| E14 | 成本资源（固定 4C8G/7.35GiB）：限额合计 6080MiB（5.94GiB，含 OS≤7.0G）；磁盘预算表；告警并入 Grafana；流量预算（备份≤1G/月）；OOM 风险登记 | G0 | E2 |
+| E14 | 成本资源（固定 4C8G/7.35GiB）：限额合计 5568MiB（默认启动 2496MiB；kafka profile mq 默认不启动，见 V2-D10）；磁盘预算表；告警并入 Grafana；流量预算（备份≤1G/月）；OOM 风险登记 | G0 | E2 |
 | E15 | 最小合规（面试深度）：注销/导出/级联删除（MySQL/JSONL/uploads）；Kafka/备份残留以书面政策声明；留存期表（审计≥180 天）；脱敏负测试；账务匿名化保留 | G3/H5 | E2 |
 
 ## 1. 阶段总览

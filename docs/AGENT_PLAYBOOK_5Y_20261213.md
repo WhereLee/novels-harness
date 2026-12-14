@@ -161,7 +161,7 @@ E0（存在）不算完成；一般机制 ≥E2，多实例/分布式 ≥E3（�
 - remotes：`origin` = GitHub `WhereLee/novels-harness`；`ecs` = `ssh://root@<ecs-host>/srv/git/btxt-v2.git`。
 - CI：`checks.yml`（V1 门禁，全部 push+PR）、`foundation.yml`（push `main`/`feat/foundation` + 全部 PR，已无 paths 过滤）、`docs-gates.yml`（同触发面，跑锚点/预算门禁）。
 - Windows Git Bash 下 `PYTHONPATH` 用分号分隔。
-- 服务器：4C8G（7.35GiB 可用）、40G 盘（26G 空闲）、出口免费 20G/月；限额总表 6080MiB（计划 v2.4）。
+- 服务器：4C8G（7.35GiB 可用）、40G 盘（26G 空闲）、出口免费 20G/月；限额总表 5568MiB（V2-D10 再基线：mysql 768、kafka profile mq 默认不启动、默认常驻 2496MiB）。
 
 ## 10. 并行、分支与提交
 
@@ -175,7 +175,7 @@ E0（存在）不算完成；一般机制 ≥E2，多实例/分布式 ≥E3（�
 | 任务 | 覆盖 | 交付 | 验收要点 |
 |---|---|---|---|
 | G0-A | contract-fidelity P1/P6（SKILL 第 2/10 条） | `scripts/anchors_gate.py` + evidence | 57 锚点计数、ID 集合、冻结 SHA 复算、负控制（删行必失败） |
-| G0-B | E14（计划 §5 决策 6） | `docs/RESOURCE_BUDGET_20261213.md` + `scripts/resource_budget_check.py` + compose 限额对齐 | 6080MiB 总和、Kafka `-Xmx512m`、磁盘/流量预算、负控制 |
+| G0-B | E14（计划 §5 决策 6） | `docs/RESOURCE_BUDGET_20261213.md` + `scripts/resource_budget_check.py` + compose 限额对齐 | 5568MiB 总和（V2-D10）、Kafka `-Xmx512m`（mq profile）、磁盘/流量预算、负控制 |
 | G0-C | F20 / F05a | prod profile、双进程密钥 fail-fast、CORS/TZ、优雅停机配置 | 缺密钥启动失败、双进程证据、配置化 |
 | G0-C2 | E02 | readiness 依赖清单（MySQL/Redis；Kafka/Rabbit 不门控） | UP/DOWN 行为测试、依赖降级不误杀 |
 | G0-D | E12 / E08 | runbook 骨架、CI 安全门禁 | gitleaks/SCA/SBOM/SAST；CI 真跑前不计闭合 |
