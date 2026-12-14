@@ -51,8 +51,31 @@ public class InternalHmacFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !request.getRequestURI().startsWith("/internal/")
+        // 容器/Spring 按解码路径路由，判定必须用解码路径，否则 %XX 可绕过（B1）。
+        return !decodePath(request.getRequestURI()).startsWith("/internal/")
                 || "OPTIONS".equalsIgnoreCase(request.getMethod());
+    }
+
+    /** 单次百分号解码，语义与网关 decodePath 一致（非法序列原样、'+' 不解码）。 */
+    private static String decodePath(String raw) {
+        if (raw.indexOf('%') < 0) {
+            return raw;
+        }
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(raw.length());
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c == '%' && i + 2 < raw.length()) {
+                int high = Character.digit(raw.charAt(i + 1), 16);
+                int low = Character.digit(raw.charAt(i + 2), 16);
+                if (high >= 0 && low >= 0) {
+                    out.write((high << 4) | low);
+                    i += 2;
+                    continue;
+                }
+            }
+            out.write((byte) c);
+        }
+        return out.toString(StandardCharsets.UTF_8);
     }
 
     @Override

@@ -72,7 +72,9 @@ public class GatewayProxyController {
     @RequestMapping("/api/**")
     public void api(HttpServletRequest request, HttpServletResponse response,
                     @AuthenticationPrincipal Jwt jwt) throws IOException {
-        String path = request.getRequestURI();
+        // 鉴权/路由判定统一用解码路径（Python 按解码路径路由）；转发目标仍用原始 URI（B2）。
+        String rawPath = request.getRequestURI();
+        String path = decodePath(rawPath);
         if ("POST".equalsIgnoreCase(request.getMethod())
                 && (path.matches("/api/books/?") || path.matches("/api/books/[^/]+/replace/?"))) {
             writeError(response, HttpServletResponse.SC_GONE, "USE_COMMERCE_UPLOAD", "上传入口已迁移",
@@ -105,7 +107,7 @@ public class GatewayProxyController {
             if ("POST".equalsIgnoreCase(request.getMethod())) {
                 createSession(bookId, userId, request, response, jwt);
             } else {
-                forward(pythonBaseUrl, path + query(request), request, response, contextHeaders(jwt));
+                forward(pythonBaseUrl, rawPath + query(request), request, response, contextHeaders(jwt));
             }
             return;
         }
@@ -119,7 +121,7 @@ public class GatewayProxyController {
                     && session.group(2) == null) {
                 deleteSession(userId, sessionId, request, response, jwt);
             } else {
-                forward(pythonBaseUrl, path + query(request), request, response, contextHeaders(jwt));
+                forward(pythonBaseUrl, rawPath + query(request), request, response, contextHeaders(jwt));
             }
             return;
         }
@@ -128,7 +130,7 @@ public class GatewayProxyController {
             if (!requireSessionOwner(userId, legacySession.group(1), request, response)) {
                 return;
             }
-            forward(pythonBaseUrl, path + query(request), request, response, contextHeaders(jwt));
+            forward(pythonBaseUrl, rawPath + query(request), request, response, contextHeaders(jwt));
             return;
         }
         Matcher book = BOOK_ROUTE.matcher(path);
@@ -137,7 +139,7 @@ public class GatewayProxyController {
                 return;
             }
         }
-        forward(pythonBaseUrl, path + query(request), request, response, contextHeaders(jwt));
+        forward(pythonBaseUrl, rawPath + query(request), request, response, contextHeaders(jwt));
     }
 
     private void createSession(long bookId, long userId, HttpServletRequest request,
