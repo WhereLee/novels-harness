@@ -4,6 +4,7 @@ import com.btxt.foundation.common.audit.AuditService;
 import com.btxt.foundation.order.domain.Order;
 import com.btxt.foundation.order.domain.OrderItem;
 import com.btxt.foundation.order.domain.OrderStatus;
+import com.btxt.foundation.order.service.OrderExceptions;
 import com.btxt.foundation.order.service.OrderService;
 import com.btxt.foundation.payment.domain.Payment;
 import com.btxt.foundation.payment.domain.Refund;
@@ -15,6 +16,7 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -48,34 +50,51 @@ public class RefundService {
     public Refund refund(long userId, long orderId, Long amountCents, String reason,
                          String idempotencyKey) {
         String key = requireKey(idempotencyKey);
+        // 幂等快路径：普通非锁定读，不加任何 pay_refunds 间隙锁。
         Refund existing = refunds.findByUserAndKey(userId, key);
         if (existing != null) {
             return existing;
         }
-        Order order = orders.getOwned(userId, orderId);
+        orders.getOwned(userId, orderId);
+        Payment payment = payments.findSucceededByOrder(orderId);
+        if (payment == null) {
+            throw new PaymentExceptions.RefundNotAllowedException("未找到已成功的支付单");
+        }
+        // N1：统一 payment → order → account → lot 锁序。
+        // 支付行锁是同一支付单退款的唯一串行化点；与履约（FulfillmentService）串行化。
+        Payment lockedPayment = payments.lockById(payment.id());
+        if (lockedPayment == null) {
+            throw new PaymentExceptions.RefundNotAllowedException("未找到已成功的支付单");
+        }
+        Order order = orders.lockById(orderId);
+        if (order == null || order.userId() != userId) {
+            throw new OrderExceptions.OrderNotFoundException("订单不存在");
+        }
         if (order.status() != OrderStatus.PAID && order.status() != OrderStatus.FULFILLED) {
+            // 支付行锁已串行化同单退款：同键并发时胜出方已提交，当前读返回既有退款行（幂等重放）。
+            Refund raced = refunds.findForShareByUserAndKey(userId, key);
+            if (raced != null) {
+                return raced;
+            }
             throw new PaymentExceptions.RefundNotAllowedException("订单状态不允许退款");
         }
         LocalDateTime now = LocalDateTime.now(clock);
         if (order.paidAt() == null || order.paidAt().isBefore(now.minusHours(windowHours))) {
             throw new PaymentExceptions.RefundNotAllowedException("已超过退款窗口");
         }
-        Payment payment = payments.findSucceededByOrder(orderId);
-        if (payment == null) {
-            throw new PaymentExceptions.RefundNotAllowedException("未找到已成功的支付单");
-        }
-        // B2：锁支付行串行化同支付并发退款，sumSucceededByPayment 只读已提交行，
-        // 不同 Idempotency-Key 并发时可双重计算 maxMoneyRefund 造成超退。
-        payments.lockById(payment.id());
         boolean wasFulfilled = order.status() == OrderStatus.FULFILLED;
         long totalCreditsIssued = 0;
         if (wasFulfilled) {
             OrderItem item = orders.item(orderId);
             totalCreditsIssued = item.tokenAmount() * order.quantity();
         }
-        CreditLot lot = wallet.lotByOrder(orderId);
+        // 账户先行、lot 在后：与钱包所有扣减路径保持 account → lot 锁序。
+        wallet.lockAccount(userId);
+        CreditLot lot = wallet.lockLotByOrder(orderId);
         long refundableCredits = lot == null ? 0 : lot.remaining();
-        long maxMoneyRefund = payment.amountCents() - refunds.sumSucceededByPayment(payment.id());
+        // 已退金额直接读锁定支付行的 refunded_cents（不再 SUM pay_refunds FOR UPDATE，避免间隙锁）。
+        long alreadyRefunded = lockedPayment.refundedCents();
+        long maxMoneyRefund = lockedPayment.amountCents() - alreadyRefunded;
         long creditBound = totalCreditsIssued > 0 && order.amountCents() > 0
                 ? refundableCredits * order.amountCents() / totalCreditsIssued
                 : maxMoneyRefund;
@@ -93,13 +112,26 @@ public class RefundService {
                 ? (amount * totalCreditsIssued + order.amountCents() - 1) / order.amountCents()
                 : 0;
         String refundNo = "REF-" + UUID.randomUUID();
-        refunds.insert(refundNo, userId, orderId, payment.id(), amount, truncate(reason), key, now);
+        // 认领：退款行插入先于任何资金副作用（ledger/claw/markRefunded），唯一键冲突即幂等重放。
+        try {
+            refunds.insert(refundNo, userId, orderId, payment.id(), amount, truncate(reason), key, now);
+        } catch (DuplicateKeyException racedKey) {
+            Refund winner = refunds.findForShareByUserAndKey(userId, key);
+            if (winner != null) {
+                return winner;
+            }
+            throw racedKey;
+        }
         long refundId = refunds.lastInsertId();
+        // 同一事务内在支付行锁保护下累加已退金额；成功后退款总计不得超过支付金额。
+        if (payments.addRefunded(payment.id(), amount, now) == 0) {
+            throw new PaymentExceptions.RefundNotAllowedException("超过可退上限");
+        }
         wallet.postPaymentRefund(refundNo, orderId, amount, "refund:" + refundNo, now);
         if (wasFulfilled && clawCredits > 0) {
             wallet.refundCreditsFromLot(userId, orderId, refundNo, clawCredits, now);
         }
-        if (amount == maxMoneyRefund) {
+        if (alreadyRefunded + amount == lockedPayment.amountCents()) {
             orders.markRefunded(orderId);
         }
         refunds.markSucceeded(refundId, now);

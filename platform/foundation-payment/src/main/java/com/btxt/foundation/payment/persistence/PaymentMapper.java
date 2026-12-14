@@ -13,7 +13,8 @@ public interface PaymentMapper {
 
     String COLUMNS = """
             id, payment_no AS paymentNo, order_id AS orderId, user_id AS userId,
-            amount_cents AS amountCents, channel, status, external_txn_id AS externalTxnId,
+            amount_cents AS amountCents, refunded_cents AS refundedCents, channel, status,
+            external_txn_id AS externalTxnId,
             idempotency_key AS idempotencyKey, succeeded_at AS succeededAt,
             failed_reason AS failedReason, version, created_at AS createdAt
             """;
@@ -61,4 +62,14 @@ public interface PaymentMapper {
             WHERE id = #{id} AND status = 'INITIATED'
             """)
     int markFailed(@Param("id") long id, @Param("reason") String reason, @Param("now") LocalDateTime now);
+
+    /** 退款成功时累加已退金额；调用方须先 lockById 持有支付行锁。 */
+    @Update("""
+            UPDATE pay_payments
+            SET refunded_cents = refunded_cents + #{amount}, version = version + 1, updated_at = #{now}
+            WHERE id = #{id} AND status = 'SUCCEEDED'
+              AND refunded_cents + #{amount} <= amount_cents
+            """)
+    int addRefunded(@Param("id") long id, @Param("amount") long amount,
+                    @Param("now") LocalDateTime now);
 }

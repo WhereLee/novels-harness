@@ -7,7 +7,8 @@ import com.btxt.foundation.order.domain.Order;
 import com.btxt.foundation.order.domain.OrderItem;
 import com.btxt.foundation.order.domain.OrderStatus;
 import com.btxt.foundation.order.service.OrderService;
-import com.btxt.foundation.payment.persistence.RefundMapper;
+import com.btxt.foundation.payment.domain.Payment;
+import com.btxt.foundation.payment.persistence.PaymentMapper;
 import com.btxt.foundation.wallet.service.WalletService;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
@@ -33,11 +34,11 @@ public class FulfillmentService {
     private final MeterRegistry metrics;
     private final Clock clock;
     private final AuditService audit;
-    private final RefundMapper refunds;
+    private final PaymentMapper payments;
 
     public FulfillmentService(OutboxMapper outbox, OrderService orders, WalletService wallet,
                               PlatformTransactionManager transactionManager, MeterRegistry metrics,
-                              Clock clock, AuditService audit, RefundMapper refunds) {
+                              Clock clock, AuditService audit, PaymentMapper payments) {
         this.outbox = outbox;
         this.orders = orders;
         this.wallet = wallet;
@@ -45,7 +46,7 @@ public class FulfillmentService {
         this.metrics = metrics;
         this.clock = clock;
         this.audit = audit;
-        this.refunds = refunds;
+        this.payments = payments;
     }
 
     @Scheduled(fixedDelayString = "${btxt.outbox.poll-ms:2000}")
@@ -73,11 +74,31 @@ public class FulfillmentService {
     }
 
     private void apply(OutboxEvent event) {
-        Order order = orders.get(event.aggregateId());
         LocalDateTime now = LocalDateTime.now(clock);
+        Order snapshot = orders.get(event.aggregateId());
+        if (snapshot == null) {
+            skip(event, "MISSING");
+            outbox.markPublished(event.id(), now);
+            return;
+        }
+        if (snapshot.status() != OrderStatus.PAID) {
+            skip(event, snapshot.status().name());
+            outbox.markPublished(event.id(), now);
+            return;
+        }
+        Payment payment = payments.findSucceededByOrder(snapshot.id());
+        if (payment == null) {
+            skip(event, "NO_PAYMENT");
+            outbox.markPublished(event.id(), now);
+            return;
+        }
+        // N1：与退款统一 payment → order 锁序；锁后以锁定读获取最新已提交订单/支付状态，
+        // 消除"履约已提交 × 退款陈旧快照"窗口。认领式交付（B3）保持不变。
+        Payment lockedPayment = payments.lockById(payment.id());
+        Order order = orders.lockById(snapshot.id());
         if (order == null || order.status() != OrderStatus.PAID) {
             skip(event, order == null ? "MISSING" : order.status().name());
-        } else if (refunds.sumSucceededByOrder(order.id()) > 0) {
+        } else if (lockedPayment != null && lockedPayment.refundedCents() > 0) {
             // B3：退款已发生（部分退款未退清）时取消交付——先退钱再发全量 credits 会让用户
             // 净赚退款等值 credits；余额部分仍可继续退，事件照常发布不重试。
             skip(event, "REFUND_STARTED");

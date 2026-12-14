@@ -13,6 +13,8 @@ import java.util.List;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 public class CatalogService {
@@ -32,6 +34,17 @@ public class CatalogService {
     @Transactional
     public Book upload(long userId, String originalName, InputStream data) {
         FileStorage.Stored stored = storage.store(userId, data);
+        registerRollbackCleanup(stored.storageKey());
+        try {
+            return persistUpload(userId, originalName, stored);
+        } catch (RuntimeException error) {
+            // DB 写入失败（非事务同步路径，如单测/无事务调用）时立即清理本次落盘文件，防孤儿。
+            storage.deleteQuietly(stored.storageKey());
+            throw error;
+        }
+    }
+
+    private Book persistUpload(long userId, String originalName, FileStorage.Stored stored) {
         Upload existing = uploads.findByOwnerAndSha(userId, stored.sha256());
         if (existing != null) {
             storage.deleteQuietly(stored.storageKey());
@@ -52,11 +65,11 @@ public class CatalogService {
                 uploadId = uploads.lastInsertId();
             } catch (DuplicateKeyException race) {
                 storage.deleteQuietly(stored.storageKey());
-                Upload winner = uploads.findByOwnerAndSha(userId, stored.sha256());
+                Upload winner = uploads.lockByOwnerAndSha(userId, stored.sha256());
                 if (winner == null) {
                     throw race;
                 }
-                Book deduplicated = books.findByUploadId(winner.id());
+                Book deduplicated = books.lockByUploadId(winner.id());
                 if (deduplicated != null) {
                     return deduplicated;
                 }
@@ -64,9 +77,32 @@ public class CatalogService {
             }
         }
 
-        books.insert(userId, titleOf(originalName), "upload", uploadId,
-                BookStatus.REGISTERED.name(), LocalDateTime.now(clock));
+        // V12 唯一键 uk_cat_books_upload 兜底一 upload 一 Book：并发撞键时回读既有 Book。
+        try {
+            books.insert(userId, titleOf(originalName), "upload", uploadId,
+                    BookStatus.REGISTERED.name(), stored.sha256(), LocalDateTime.now(clock));
+        } catch (DuplicateKeyException raced) {
+            Book winner = books.lockByUploadId(uploadId);
+            if (winner != null) {
+                return winner;
+            }
+            throw raced;
+        }
         return books.findById(books.lastInsertId());
+    }
+
+    private void registerRollbackCleanup(String storageKey) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status != STATUS_COMMITTED) {
+                    storage.deleteQuietly(storageKey);
+                }
+            }
+        });
     }
 
     public List<Book> listBooks(long userId) {

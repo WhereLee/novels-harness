@@ -22,4 +22,11 @@ public final class WalletExceptions {
             super(message);
         }
     }
+
+    /** 账户余额与 lot 覆盖不变量不一致：显式业务错误，事务整体回滚并留日志证据。 */
+    public static class WalletInconsistencyException extends RuntimeException {
+        public WalletInconsistencyException(String message) {
+            super(message);
+        }
+    }
 }

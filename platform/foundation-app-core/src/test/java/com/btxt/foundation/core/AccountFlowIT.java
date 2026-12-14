@@ -1,19 +1,23 @@
 package com.btxt.foundation.core;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.btxt.foundation.account.service.RefreshTokenService;
 import com.jayway.jsonpath.JsonPath;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -50,6 +54,41 @@ class AccountFlowIT {
 
     @Autowired
     private MockMvc mvc;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private RefreshTokenService refreshTokens;
+
+    @Test
+    void purgeExpiredRefreshTokensDeletesOnlyExpiredRows() {
+        LocalDateTime now = LocalDateTime.now();
+        jdbc.update("""
+                INSERT INTO acct_refresh_tokens
+                    (id, user_id, family_id, token_hash, expires_at, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """, "expired-refresh-id", 900001L, "fam-expired", "c".repeat(64),
+                now.minusHours(1), now.minusDays(8));
+        jdbc.update("""
+                INSERT INTO acct_refresh_tokens
+                    (id, user_id, family_id, token_hash, expires_at, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """, "valid-refresh-id", 900001L, "fam-valid", "d".repeat(64),
+                now.plusHours(1), now);
+
+        int purged = refreshTokens.purgeExpired(now);
+
+        assertTrue(purged >= 1);
+        assertEquals(0, countTokens("expired-refresh-id"));
+        assertEquals(1, countTokens("valid-refresh-id"));
+    }
+
+    private int countTokens(String id) {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM acct_refresh_tokens WHERE id = ?", Integer.class, id);
+        return count == null ? 0 : count;
+    }
 
     @Test
     void accountLifecycle() throws Exception {

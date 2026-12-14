@@ -95,6 +95,11 @@ public class OrderService {
         return orders.findById(orderId);
     }
 
+    /** 锁定读订单行（SELECT ... FOR UPDATE），用于 payment→order 锁序下的状态判定。 */
+    public Order lockById(long orderId) {
+        return orders.lockById(orderId);
+    }
+
     public List<Order> list(long userId) {
         return orders.listByUser(userId);
     }

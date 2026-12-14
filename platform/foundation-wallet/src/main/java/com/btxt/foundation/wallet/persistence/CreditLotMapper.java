@@ -31,6 +31,9 @@ public interface CreditLotMapper {
     @Select("SELECT " + COLUMNS + " FROM wlt_credit_lots WHERE source_order_id = #{orderId}")
     CreditLot findByOrderId(long orderId);
 
+    @Select("SELECT " + COLUMNS + " FROM wlt_credit_lots WHERE source_order_id = #{orderId} FOR UPDATE")
+    CreditLot lockByOrderId(long orderId);
+
     @Select("SELECT " + COLUMNS + " FROM wlt_credit_lots WHERE user_id = #{userId} ORDER BY id")
     List<CreditLot> listByUser(long userId);
 
@@ -42,6 +45,7 @@ public interface CreditLotMapper {
             WHERE user_id = #{userId} AND status = 'ACTIVE'
                   AND granted_credits - consumed_credits - refunded_credits > 0
             ORDER BY id
+            FOR UPDATE
             """)
     List<CreditLot> listConsumable(long userId);
 
@@ -59,6 +63,7 @@ public interface CreditLotMapper {
                             'DEPLETED', status),
                 updated_at = #{now}
             WHERE id = #{id} AND status = 'ACTIVE'
+              AND granted_credits - consumed_credits - refunded_credits >= #{amount}
             """)
     int consume(@Param("id") long id, @Param("amount") long amount, @Param("now") LocalDateTime now);
 

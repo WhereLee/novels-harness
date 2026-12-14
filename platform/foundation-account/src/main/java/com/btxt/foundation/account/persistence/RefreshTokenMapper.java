@@ -1,6 +1,7 @@
 package com.btxt.foundation.account.persistence;
 
 import java.time.LocalDateTime;
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -50,4 +51,12 @@ public interface RefreshTokenMapper {
 
     @Update("UPDATE acct_refresh_tokens SET revoked_at = #{now} WHERE user_id = #{userId} AND revoked_at IS NULL")
     int revokeAllByUser(@Param("userId") long userId, @Param("now") LocalDateTime now);
+
+    @Delete("""
+            DELETE FROM acct_refresh_tokens
+            WHERE expires_at <= #{cutoff}
+            ORDER BY expires_at
+            LIMIT #{limit}
+            """)
+    int deleteExpired(@Param("cutoff") LocalDateTime cutoff, @Param("limit") int limit);
 }

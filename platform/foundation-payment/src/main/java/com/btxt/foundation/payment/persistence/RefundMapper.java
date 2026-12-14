@@ -36,6 +36,13 @@ public interface RefundMapper {
     @Select("SELECT " + COLUMNS + " FROM pay_refunds WHERE user_id = #{userId} AND idempotency_key = #{key}")
     Refund findByUserAndKey(@Param("userId") long userId, @Param("key") String key);
 
+    /**
+     * 幂等撞键后的当前读：仅在唯一键冲突（winning 行已提交）后调用，精确唯一键点查命中已存在行，
+     * 只加记录锁、不产生间隙锁；用于绕过 REPEATABLE READ 旧快照读取胜出退款行。
+     */
+    @Select("SELECT " + COLUMNS + " FROM pay_refunds WHERE user_id = #{userId} AND idempotency_key = #{key} FOR SHARE")
+    Refund findForShareByUserAndKey(@Param("userId") long userId, @Param("key") String key);
+
     @Select("""
             SELECT COALESCE(SUM(amount_cents), 0) FROM pay_refunds
             WHERE payment_id = #{paymentId} AND status = 'SUCCEEDED'

@@ -39,4 +39,8 @@ public interface UploadMapper {
     @Select("SELECT " + COLUMNS
             + " FROM cat_uploads WHERE owner_user_id = #{userId} AND sha256 = #{sha256} LIMIT 1")
     Upload findByOwnerAndSha(@Param("userId") long userId, @Param("sha256") String sha256);
+
+    @Select("SELECT " + COLUMNS
+            + " FROM cat_uploads WHERE owner_user_id = #{userId} AND sha256 = #{sha256} LIMIT 1 FOR UPDATE")
+    Upload lockByOwnerAndSha(@Param("userId") long userId, @Param("sha256") String sha256);
 }

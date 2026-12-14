@@ -8,6 +8,7 @@ public record Payment(
         long orderId,
         long userId,
         long amountCents,
+        long refundedCents,
         String channel,
         PaymentStatus status,
         String externalTxnId,

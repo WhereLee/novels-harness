@@ -9,12 +9,16 @@ import com.btxt.foundation.wallet.persistence.TokenLedgerMapper;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class WalletService {
+
+    private static final Logger log = LoggerFactory.getLogger(WalletService.class);
 
     public static final String PAY_CLEARING = "PAY_CLEARING";
     public static final String SALES_PAYABLE = "SALES_PAYABLE";
@@ -54,12 +58,22 @@ public class WalletService {
         return accounts.findByUserId(userId);
     }
 
+    /** 锁定读账户行（account→lot 统一锁序的账户段）。 */
+    public WalletAccount lockAccount(long userId) {
+        return accounts.lockByUserId(userId);
+    }
+
     public List<CreditLot> lots(long userId) {
         return lots.listByUser(userId);
     }
 
     public CreditLot lotByOrder(long orderId) {
         return lots.findByOrderId(orderId);
+    }
+
+    /** 锁定读订单对应 lot，供退款在 payment→order 锁后读取最新已提交状态。 */
+    public CreditLot lockLotByOrder(long orderId) {
+        return lots.lockByOrderId(orderId);
     }
 
     @Transactional
@@ -87,7 +101,12 @@ public class WalletService {
         if (amount <= 0) {
             throw new IllegalStateException("ledger amount must be positive");
         }
-        payLedger.insertTxn("PT-" + UUID.randomUUID(), type, refType, refId, key, now);
+        try {
+            payLedger.insertTxn("PT-" + UUID.randomUUID(), type, refType, refId, key, now);
+        } catch (DuplicateKeyException concurrentSameKey) {
+            // 幂等竞态：另一事务已写入同 idempotency_key 的 pay 交易，直接幂等返回，不重复记账。
+            return;
+        }
         long txnId = payLedger.lastInsertId();
         payLedger.insertEntry(txnId, debitCode, "D", amount);
         payLedger.insertEntry(txnId, creditCode, "C", amount);
@@ -99,12 +118,16 @@ public class WalletService {
             return false;
         }
         ensureAccount(userId, now);
-        lots.insert(userId, orderId, credits, now);
-        postTokenTxn("ISSUE", "order", orderId, "issue:order:" + orderId, now,
-                PLATFORM_ISSUANCE, USER_CREDIT, credits, credits);
-        if (accounts.addAvailable(userId, credits, now) == 0) {
-            throw new IllegalStateException("wallet account missing");
+        long txnId = claimTokenTxn("ISSUE", "order", orderId, "issue:order:" + orderId, now);
+        if (txnId < 0) {
+            // 幂等竞态：并发履约已写入同订单的 ISSUE 交易。
+            return false;
         }
+        if (accounts.addAvailable(userId, credits, now) == 0) {
+            throw new IllegalStateException("wallet account missing or credits would become negative");
+        }
+        lots.insert(userId, orderId, credits, now);
+        insertTokenEntries(txnId, PLATFORM_ISSUANCE, USER_CREDIT, credits, credits);
         return true;
     }
 
@@ -122,48 +145,60 @@ public class WalletService {
         if (charge <= 0) {
             return 0;
         }
+        long txnId = claimTokenTxn("OVERAGE", "reservation", 0, idempotencyKey, now);
+        if (txnId < 0) {
+            // 幂等竞态：并发同键已扣费，返回既有幂等语义（0）。
+            return 0;
+        }
         if (accounts.consumeAvailable(userId, charge, now) == 0) {
             throw new WalletExceptions.InsufficientCreditsException("可用余额不足");
         }
         consumeLotsFifo(userId, charge, now);
-        postTokenTxn("OVERAGE", "reservation", 0, idempotencyKey, now,
-                USER_CREDIT, PLATFORM_REVENUE, charge, charge);
+        insertTokenEntries(txnId, USER_CREDIT, PLATFORM_REVENUE, charge, charge);
         return charge;
     }
 
     @Transactional
     public void refundCreditsFromLot(long userId, long orderId, String refundNo, long credits,
                                      LocalDateTime now) {
-        CreditLot lot = lots.findByOrderId(orderId);
+        ensureAccount(userId, now);
+        long txnId = claimTokenTxn("REFUND", "order", orderId, "refundcredits:" + refundNo, now);
+        if (txnId < 0) {
+            // 幂等竞态：本 refundNo 的 claw 已记账，不重复扣减。
+            return;
+        }
+        accounts.lockByUserId(userId);
+        CreditLot lot = lots.lockByOrderId(orderId);
         if (lot == null) {
             throw new WalletExceptions.RefundLotUsedException("订单没有 credit lot");
         }
         if (credits <= 0 || credits > lot.remaining()) {
             throw new WalletExceptions.RefundLotUsedException("退款 credits 超过 lot 未消耗且未退余额");
         }
-        ensureAccount(userId, now);
-        postTokenTxn("REFUND", "order", orderId, "refundcredits:" + refundNo, now,
-                USER_CREDIT, PLATFORM_ISSUANCE, credits, credits);
         if (accounts.subtractAvailable(userId, credits, now) == 0) {
             throw new WalletExceptions.RefundInsufficientAvailableException("可用余额不足，无法扣回未消耗 credits");
         }
         if (lots.addRefunded(lot.id(), credits, now) == 0) {
             throw new WalletExceptions.RefundLotUsedException("lot 未退余额不足");
         }
+        insertTokenEntries(txnId, USER_CREDIT, PLATFORM_ISSUANCE, credits, credits);
     }
 
     @Transactional
     public WalletAccount freezeForReservation(long userId, String reservationNo, long amount,
                                              LocalDateTime now) {
         if (tokenLedger.countByKey("freeze:" + reservationNo) > 0) {
-            return accounts.findByUserId(userId);
+            return accounts.lockByUserId(userId);
         }
         ensureAccount(userId, now);
+        long txnId = claimTokenTxn("FREEZE", "reservation", 0, "freeze:" + reservationNo, now);
+        if (txnId < 0) {
+            return accounts.lockByUserId(userId);
+        }
         if (accounts.freeze(userId, amount, now) == 0) {
             throw new WalletExceptions.InsufficientCreditsException("可用 credits 不足");
         }
-        postTokenTxn("FREEZE", "reservation", 0, "freeze:" + reservationNo, now,
-                USER_CREDIT, USER_FROZEN, amount, amount);
+        insertTokenEntries(txnId, USER_CREDIT, USER_FROZEN, amount, amount);
         return accounts.findByUserId(userId);
     }
 
@@ -176,19 +211,26 @@ public class WalletService {
         if (actual < 0 || actual > reserved) {
             throw new IllegalArgumentException("actual credits must be within [0, reserved]");
         }
+        long txnId = claimTokenTxn("SETTLE", "reservation", 0, "settle:" + reservationNo, now);
+        if (txnId < 0) {
+            return;
+        }
         if (actual > 0 && accounts.consumeFrozen(userId, actual, now) == 0) {
-            throw new WalletExceptions.InsufficientCreditsException("冻结余额不足");
+            log.error("wallet settle frozen inconsistency: userId={} reservationNo={} actual={} reserved={}",
+                    userId, reservationNo, actual, reserved);
+            throw new WalletExceptions.WalletInconsistencyException(
+                    "冻结余额不足以结算: reservation=" + reservationNo);
         }
         if (actual > 0) {
             consumeLotsFifo(userId, actual, now);
         }
         long released = reserved - actual;
         if (released > 0 && accounts.releaseToAvailable(userId, released, now) == 0) {
-            throw new WalletExceptions.InsufficientCreditsException("冻结余额不足");
+            log.error("wallet settle release inconsistency: userId={} reservationNo={} released={} reserved={}",
+                    userId, reservationNo, released, reserved);
+            throw new WalletExceptions.WalletInconsistencyException(
+                    "冻结余额不足以释放: reservation=" + reservationNo);
         }
-        tokenLedger.insertTxn("TT-" + UUID.randomUUID(), "SETTLE", "reservation", 0,
-                "settle:" + reservationNo, now);
-        long txnId = tokenLedger.lastInsertId();
         tokenLedger.insertEntry(txnId, USER_FROZEN, "D", reserved);
         if (actual > 0) {
             tokenLedger.insertEntry(txnId, PLATFORM_REVENUE, "C", actual);
@@ -203,11 +245,14 @@ public class WalletService {
         if (tokenLedger.countByKey("release:" + reservationNo) > 0) {
             return;
         }
+        long txnId = claimTokenTxn("RELEASE", "reservation", 0, "release:" + reservationNo, now);
+        if (txnId < 0) {
+            return;
+        }
         if (accounts.releaseToAvailable(userId, amount, now) == 0) {
             throw new WalletExceptions.InsufficientCreditsException("冻结余额不足");
         }
-        postTokenTxn("RELEASE", "reservation", 0, "release:" + reservationNo, now,
-                USER_FROZEN, USER_CREDIT, amount, amount);
+        insertTokenEntries(txnId, USER_FROZEN, USER_CREDIT, amount, amount);
     }
 
     @Transactional
@@ -218,39 +263,59 @@ public class WalletService {
         if (tokenLedger.countByKey("postpaid:" + jobKey) > 0) {
             return true;
         }
+        ensureAccount(userId, now);
+        long txnId = claimTokenTxn("POSTPAID", "job", 0, "postpaid:" + jobKey, now);
+        if (txnId < 0) {
+            return true;
+        }
         if (accounts.consumeAvailable(userId, actual, now) == 0) {
+            // 余额不足：正常返回 false（由调用方记 unbilled），撤销已认领的空交易头。
+            tokenLedger.deleteTxn(txnId);
             return false;
         }
         consumeLotsFifo(userId, actual, now);
-        postTokenTxn("POSTPAID", "job", 0, "postpaid:" + jobKey, now,
-                USER_CREDIT, PLATFORM_REVENUE, actual, actual);
+        insertTokenEntries(txnId, USER_CREDIT, PLATFORM_REVENUE, actual, actual);
         return true;
     }
 
     private void consumeLotsFifo(long userId, long amount, LocalDateTime now) {
         long remaining = amount;
-        for (com.btxt.foundation.wallet.domain.CreditLot lot : lots.listConsumable(userId)) {
+        for (CreditLot lot : lots.listConsumable(userId)) {
             if (remaining <= 0) {
                 return;
             }
             long take = Math.min(remaining, lot.remaining());
             if (lots.consume(lot.id(), take, now) == 0) {
-                throw new IllegalStateException("credit lot changed concurrently");
+                log.error("wallet lot consume inconsistency: userId={} lotId={} take={} amount={}",
+                        userId, lot.id(), take, amount);
+                throw new WalletExceptions.WalletInconsistencyException(
+                        "credit lot changed concurrently or insufficient");
             }
             remaining -= take;
         }
         if (remaining > 0) {
-            throw new IllegalStateException("credit lots do not cover consumed credits");
+            log.error("wallet lot coverage inconsistency: userId={} remaining={} amount={}",
+                    userId, remaining, amount);
+            throw new WalletExceptions.WalletInconsistencyException(
+                    "credit lots do not cover consumed credits");
         }
     }
 
-    private void postTokenTxn(String type, String refType, long refId, String key, LocalDateTime now,
-                              String debitCode, String creditCode, long debit, long credit) {
+    /** 先以唯一键认领幂等交易头：撞 DuplicateKey 返回 -1，由调用方按既有幂等路径返回。 */
+    private long claimTokenTxn(String type, String refType, long refId, String key, LocalDateTime now) {
+        try {
+            tokenLedger.insertTxn("TT-" + UUID.randomUUID(), type, refType, refId, key, now);
+        } catch (DuplicateKeyException concurrentSameKey) {
+            return -1L;
+        }
+        return tokenLedger.lastInsertId();
+    }
+
+    private void insertTokenEntries(long txnId, String debitCode, String creditCode,
+                                    long debit, long credit) {
         if (debit != credit) {
             throw new IllegalStateException("token txn unbalanced");
         }
-        tokenLedger.insertTxn("TT-" + UUID.randomUUID(), type, refType, refId, key, now);
-        long txnId = tokenLedger.lastInsertId();
         tokenLedger.insertEntry(txnId, debitCode, "D", debit);
         if (credit > 0) {
             tokenLedger.insertEntry(txnId, creditCode, "C", credit);

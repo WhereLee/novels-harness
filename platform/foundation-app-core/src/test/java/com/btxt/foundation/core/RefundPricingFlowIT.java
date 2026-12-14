@@ -1,6 +1,8 @@
 package com.btxt.foundation.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -25,8 +27,10 @@ import com.btxt.foundation.payment.service.PaymentService;
 import com.btxt.foundation.payment.service.RefundService;
 import com.btxt.foundation.quota.service.QuotaService;
 import com.btxt.foundation.wallet.domain.CreditLot;
+import com.btxt.foundation.wallet.persistence.AccountMapper;
 import com.btxt.foundation.wallet.persistence.PayLedgerMapper;
 import com.btxt.foundation.wallet.persistence.TokenLedgerMapper;
+import com.btxt.foundation.wallet.service.WalletExceptions;
 import com.btxt.foundation.wallet.service.WalletService;
 import com.jayway.jsonpath.JsonPath;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -36,12 +40,21 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
@@ -134,6 +147,12 @@ class RefundPricingFlowIT {
 
     @Autowired
     private AuditMapper audits;
+
+    @Autowired
+    private AccountMapper accountMapper;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     private static final java.util.concurrent.atomic.AtomicLong LOT_SEQ =
             new java.util.concurrent.atomic.AtomicLong(910000);
@@ -284,10 +303,12 @@ class RefundPricingFlowIT {
         Refund first = refunds.refund(uid, order.id(), 400L, "先退部分", "rk-rf3a");
         assertEquals(400, first.amountCents());
         assertEquals(OrderStatus.PAID, orders.get(order.id()).status());
+        assertEquals(400, paymentRefundedCents(order.id()));
 
         Refund second = refunds.refund(uid, order.id(), null, "退清", "rk-rf3b");
         assertEquals(600, second.amountCents());
         assertEquals(OrderStatus.REFUNDED, orders.get(order.id()).status());
+        assertEquals(1000, paymentRefundedCents(order.id()));
         assertEquals(1000, refundMapper.sumSucceededByPayment(succeededPaymentId(order.id())));
     }
 
@@ -358,6 +379,211 @@ class RefundPricingFlowIT {
         return paymentId == null ? 0 : paymentId;
     }
 
+    private long paymentRefundedCents(long orderId) {
+        Long refunded = jdbc.queryForObject(
+                "SELECT refunded_cents FROM pay_payments WHERE order_id = ? AND status = 'SUCCEEDED'",
+                Long.class, orderId);
+        return refunded == null ? 0 : refunded;
+    }
+
+    @Test
+    void sameUserConcurrentRefundsOnDifferentOrdersAllSucceedWithoutDeadlock() throws Exception {
+        // B-B1 反例：同一用户两笔 PAID 订单并发退款，空范围 FOR UPDATE 间隙锁 + account 锁死锁。
+        long uid = uid("bb1");
+        Product pack = products.create("rp-bb1", "并发多单退款包", 100, 1000);
+        int threads = 20;
+        long[] orderIds = new long[threads];
+        for (int i = 0; i < threads; i++) {
+            Order order = orders.create(uid, pack.id(), 1, "ro-bb1-" + i);
+            payments.pay(uid, order.id(), "rp-bb1-" + i);
+            orderIds[i] = order.id();
+        }
+        awaitAllFulfilled(orderIds);
+        assertEquals(100L * threads, wallet.account(uid).availableCredits());
+
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        CountDownLatch ready = new CountDownLatch(threads);
+        CountDownLatch go = new CountDownLatch(1);
+        List<Future<Refund>> results = new ArrayList<>();
+        for (int i = 0; i < threads; i++) {
+            final long orderId = orderIds[i];
+            final String key = "rk-bb1-" + i;
+            results.add(pool.submit(() -> {
+                ready.countDown();
+                go.await();
+                return refunds.refund(uid, orderId, null, "并发整单退", key);
+            }));
+        }
+        assertTrue(ready.await(10, TimeUnit.SECONDS));
+        go.countDown();
+        for (Future<Refund> result : results) {
+            Refund refund = result.get(30, TimeUnit.SECONDS);
+            assertEquals(RefundStatus.SUCCEEDED, refund.status());
+            assertEquals(1000, refund.amountCents());
+        }
+        pool.shutdownNow();
+
+        for (long orderId : orderIds) {
+            assertEquals(OrderStatus.REFUNDED, orders.get(orderId).status());
+            assertEquals(1000, paymentRefundedCents(orderId));
+            CreditLot lot = wallet.lotByOrder(orderId);
+            assertNotNull(lot);
+            assertEquals(0, lot.remaining());
+            assertEquals("REFUNDED", lot.status());
+        }
+        assertEquals(0, wallet.account(uid).availableCredits());
+        assertEquals(0L, payLedger.imbalance());
+        assertEquals(0L, tokenLedger.imbalance());
+    }
+
+    @Test
+    void fulfillmentAndRefundOnDifferentOrdersOfSameUserDoNotDeadlock() throws Exception {
+        // B-B2 反例：同用户一笔订单 outbox 履约、另一笔订单并发退款，间隙锁 + account 锁死锁。
+        long uid = uid("bb2");
+        Product pack = products.create("rp-bb2", "履约退款并发包", 100, 1000);
+        int rounds = 5;
+        for (int round = 0; round < rounds; round++) {
+            Order toFulfill = orders.create(uid, pack.id(), 1, "ro-bb2-f-" + round);
+            payments.pay(uid, toFulfill.id(), "rp-bb2-f-" + round);
+            Order toRefund = orders.create(uid, pack.id(), 1, "ro-bb2-r-" + round);
+            payments.pay(uid, toRefund.id(), "rp-bb2-r-" + round);
+            // 只保留待履约订单的事件；退款订单的 order.paid 先标记已发布，避免履约同单竞争。
+            outbox.findDueByType("order.paid", LocalDateTime.now(clock).plusSeconds(1), 100)
+                    .stream().filter(event -> event.aggregateId() == toRefund.id())
+                    .forEach(event -> outbox.markPublished(event.id(), LocalDateTime.now(clock)));
+
+            ExecutorService pool = Executors.newFixedThreadPool(2);
+            CountDownLatch ready = new CountDownLatch(2);
+            CountDownLatch go = new CountDownLatch(1);
+            Future<Integer> fulfill = pool.submit(() -> {
+                ready.countDown();
+                go.await();
+                return fulfillment.runOnce();
+            });
+            final long refundOrderId = toRefund.id();
+            final String refundKey = "rk-bb2-" + round;
+            Future<Refund> refundFuture = pool.submit(() -> {
+                ready.countDown();
+                go.await();
+                return refunds.refund(uid, refundOrderId, null, "并发退款", refundKey);
+            });
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            go.countDown();
+            assertTrue(fulfill.get(20, TimeUnit.SECONDS) >= 1);
+            Refund refund = refundFuture.get(20, TimeUnit.SECONDS);
+            pool.shutdownNow();
+
+            assertEquals(1000, refund.amountCents());
+            assertEquals(RefundStatus.SUCCEEDED, refund.status());
+            assertEquals(OrderStatus.FULFILLED, orders.get(toFulfill.id()).status());
+            assertEquals(OrderStatus.REFUNDED, orders.get(toRefund.id()).status());
+            assertEquals(1000, paymentRefundedCents(toRefund.id()));
+        }
+        assertEquals(100L * rounds, wallet.account(uid).availableCredits());
+        assertEquals(0L, payLedger.imbalance());
+        assertEquals(0L, tokenLedger.imbalance());
+    }
+
+    @Test
+    void concurrentSameKeyRefundReturnsExistingRowViaDuplicateKeyReread() throws Exception {
+        // 幂等竞态：同用户不同订单使用同一 Idempotency-Key 并发退款，撞唯一键后回读既有行。
+        long uid = uid("bb3");
+        Product pack = products.create("rp-bb3", "同键并发包", 100, 1000);
+        Order firstOrder = orders.create(uid, pack.id(), 1, "ro-bb3-a");
+        payments.pay(uid, firstOrder.id(), "rp-bb3-a");
+        Order secondOrder = orders.create(uid, pack.id(), 1, "ro-bb3-b");
+        payments.pay(uid, secondOrder.id(), "rp-bb3-b");
+        awaitAllFulfilled(new long[]{firstOrder.id(), secondOrder.id()});
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch go = new CountDownLatch(1);
+        List<Future<Refund>> results = new ArrayList<>();
+        long[] orderIds = {firstOrder.id(), secondOrder.id()};
+        for (long orderId : orderIds) {
+            results.add(pool.submit(() -> {
+                ready.countDown();
+                go.await();
+                return refunds.refund(uid, orderId, null, "同键并发", "rk-bb3-same");
+            }));
+        }
+        assertTrue(ready.await(5, TimeUnit.SECONDS));
+        go.countDown();
+        Refund first = results.get(0).get(20, TimeUnit.SECONDS);
+        Refund second = results.get(1).get(20, TimeUnit.SECONDS);
+        pool.shutdownNow();
+
+        assertEquals(first.id(), second.id());
+        assertEquals(first.refundNo(), second.refundNo());
+        assertEquals(1000, first.amountCents());
+        assertEquals(1L, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM pay_refunds WHERE user_id = ? AND idempotency_key = ?",
+                Long.class, uid, "rk-bb3-same"));
+        long refundedOrderId = first.orderId();
+        long untouchedOrderId = refundedOrderId == firstOrder.id() ? secondOrder.id() : firstOrder.id();
+        assertEquals(OrderStatus.REFUNDED, orders.get(refundedOrderId).status());
+        assertEquals(OrderStatus.FULFILLED, orders.get(untouchedOrderId).status());
+        assertEquals(1000, paymentRefundedCents(refundedOrderId));
+        assertEquals(0, paymentRefundedCents(untouchedOrderId));
+        assertEquals(100, wallet.account(uid).availableCredits());
+        assertEquals(0L, payLedger.imbalance());
+        assertEquals(0L, tokenLedger.imbalance());
+    }
+
+    @Test
+    void concurrentSameKeyRefundOnSameOrderReturnsExistingRow() throws Exception {
+        long uid = uid("bb4");
+        Product pack = products.create("rp-bb4", "同单同键并发包", 100, 1000);
+        Order order = orders.create(uid, pack.id(), 1, "ro-bb4");
+        payments.pay(uid, order.id(), "rp-bb4");
+        awaitAllFulfilled(new long[]{order.id()});
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch go = new CountDownLatch(1);
+        List<Future<Refund>> results = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            results.add(pool.submit(() -> {
+                ready.countDown();
+                go.await();
+                return refunds.refund(uid, order.id(), null, "同单同键", "rk-bb4-same");
+            }));
+        }
+        assertTrue(ready.await(5, TimeUnit.SECONDS));
+        go.countDown();
+        Refund first = results.get(0).get(20, TimeUnit.SECONDS);
+        Refund second = results.get(1).get(20, TimeUnit.SECONDS);
+        pool.shutdownNow();
+
+        assertEquals(first.id(), second.id());
+        assertEquals(first.refundNo(), second.refundNo());
+        assertEquals(1L, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM pay_refunds WHERE user_id = ? AND idempotency_key = ?",
+                Long.class, uid, "rk-bb4-same"));
+        assertEquals(OrderStatus.REFUNDED, orders.get(order.id()).status());
+        assertEquals(1000, paymentRefundedCents(order.id()));
+        assertEquals(0, wallet.account(uid).availableCredits());
+        assertEquals(0L, payLedger.imbalance());
+        assertEquals(0L, tokenLedger.imbalance());
+    }
+
+    private void awaitAllFulfilled(long[] orderIds) {
+        for (int attempt = 0; attempt < 30; attempt++) {
+            fulfillment.runOnce();
+            boolean allFulfilled = true;
+            for (long orderId : orderIds) {
+                if (orders.get(orderId).status() != OrderStatus.FULFILLED) {
+                    allFulfilled = false;
+                    break;
+                }
+            }
+            if (allFulfilled) {
+                return;
+            }
+        }
+        throw new AssertionError("orders not fulfilled");
+    }
+
     @Test
     void nonDivisiblePricePartialRefundsDoNotLeakCredits() {
         // B1 反例：价格 1000 分 / 3 credits（非整除单价）。
@@ -422,6 +648,8 @@ class RefundPricingFlowIT {
         // 支付行锁串行化后：至多一笔 400 成功（第二笔被 allowedMax=333 拒绝）。
         assertTrue(succeeded400 <= 1);
         assertTrue(refundMapper.sumSucceededByPayment(succeededPaymentId(order.id())) <= 400);
+        assertEquals(refundMapper.sumSucceededByPayment(succeededPaymentId(order.id())),
+                paymentRefundedCents(order.id()));
         assertEquals(0L, payLedger.imbalance());
         assertEquals(0L, tokenLedger.imbalance());
     }
@@ -454,6 +682,82 @@ class RefundPricingFlowIT {
         assertTrue(wallet.lots(uid).isEmpty());
         assertEquals(OrderStatus.PAID, orders.get(order.id()).status());
         assertEquals(0L, payLedger.imbalance());
+        assertEquals(0L, tokenLedger.imbalance());
+    }
+
+    @Test
+    void staleRefundSnapshotAfterConcurrentFulfillmentClawsCredits() {
+        // N1 反例：退款事务先建立旧快照（订单 PAID、无 lot），期间履约提交，
+        // 若退款不锁 payment 且不用锁定读重读 order/lot，会按未履约全额退款且不 claw。
+        long uid = uid("n1");
+        Product pack = products.create("rp-n1", "履约退款竞态包", 100, 1000);
+        Order order = orders.create(uid, pack.id(), 1, "ro-n1");
+        payments.pay(uid, order.id(), "rp-n1");
+
+        TransactionTemplate outer = new TransactionTemplate(transactionManager);
+        outer.executeWithoutResult(status -> {
+            Order stale = orders.get(order.id());
+            assertEquals(OrderStatus.PAID, stale.status());
+            try {
+                Thread fulfillmentThread = new Thread(() -> fulfillment.runOnce(), "n1-fulfillment");
+                fulfillmentThread.start();
+                fulfillmentThread.join(10_000);
+                assertFalse(fulfillmentThread.isAlive());
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(error);
+            }
+            // 旧快照仍看到 PAID（测试确实复现了竞态前提）。
+            assertEquals(OrderStatus.PAID, orders.get(order.id()).status());
+
+            Refund refund = refunds.refund(uid, order.id(), null, "竞态退款", "rk-n1");
+            assertEquals(1000, refund.amountCents());
+            CreditLot lot = wallet.lotByOrder(order.id());
+            assertNotNull(lot);
+            assertEquals(0, lot.remaining());
+            assertEquals("REFUNDED", lot.status());
+            assertEquals(OrderStatus.REFUNDED, orders.get(order.id()).status());
+        });
+        assertEquals(0, wallet.account(uid).availableCredits());
+        assertEquals(0L, payLedger.imbalance());
+        assertEquals(0L, tokenLedger.imbalance());
+    }
+
+    @Test
+    void addAvailableRejectsDeltaThatWouldMakeBalanceNegative() {
+        long uid = uid("neg1");
+        wallet.issueOrderCredits(uid, LOT_SEQ.incrementAndGet(), 5, LocalDateTime.now(clock));
+        assertEquals(0, accountMapper.addAvailable(uid, -6, LocalDateTime.now(clock)));
+        assertEquals(5, wallet.account(uid).availableCredits());
+        assertEquals(1, accountMapper.addAvailable(uid, -5, LocalDateTime.now(clock)));
+        assertEquals(0, wallet.account(uid).availableCredits());
+    }
+
+    @Test
+    void settleReservationLotMismatchRollsBackExplicitlyAndCanBeReleased() {
+        // 反例：lot 覆盖不足（历史/脏数据不一致）时，settle 必须以显式业务错误整体回滚，
+        // 不产生半提交；预留单保持 RESERVED，可通过 release 确定退出。
+        long uid = uid("inc1");
+        long lotOrderId = LOT_SEQ.incrementAndGet();
+        wallet.issueOrderCredits(uid, lotOrderId, 10, LocalDateTime.now(clock));
+        var reservation = quota.reserve(uid, "s-inc1", "m-1", "chat", 10);
+        assertEquals(10, reservation.reservedCredits());
+        jdbc.update("UPDATE wlt_credit_lots SET granted_credits = 1 WHERE source_order_id = ?",
+                lotOrderId);
+
+        assertThrows(WalletExceptions.WalletInconsistencyException.class,
+                () -> quota.settle(uid, usage(reservation.reservationNo(), 10000, 0, null, null)));
+
+        assertEquals("RESERVED", quota.get(reservation.reservationNo()).status());
+        assertEquals(0, wallet.account(uid).availableCredits());
+        assertEquals(10, wallet.account(uid).frozenCredits());
+        assertEquals(0L, tokenLedger.imbalance());
+        assertEquals(0L, payLedger.imbalance());
+
+        quota.release(reservation.reservationNo());
+        assertEquals("RELEASED", quota.get(reservation.reservationNo()).status());
+        assertEquals(10, wallet.account(uid).availableCredits());
+        assertEquals(0, wallet.account(uid).frozenCredits());
         assertEquals(0L, tokenLedger.imbalance());
     }
 

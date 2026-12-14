@@ -19,6 +19,8 @@ public class RefreshTokenService {
 
     private static final Duration TTL = Duration.ofDays(7);
     private static final int TOKEN_BYTES = 32;
+    private static final int PURGE_BATCH_SIZE = 500;
+    private static final int MAX_PURGE_BATCHES = 20;
 
     private final RefreshTokenMapper mapper;
     private final Clock clock;
@@ -64,6 +66,23 @@ public class RefreshTokenService {
     @Transactional
     public void revokeAll(long userId) {
         mapper.revokeAllByUser(userId, LocalDateTime.now(clock));
+    }
+
+    /**
+     * 批量清理已过期 refresh token（仅按 expires_at 判定；未过期的已吊销行保留以支持复用检测）。
+     * 单次调用最多清理 MAX_BATCHES × BATCH_SIZE 行，避免长事务持锁。
+     */
+    @Transactional
+    public int purgeExpired(LocalDateTime now) {
+        int total = 0;
+        for (int batch = 0; batch < MAX_PURGE_BATCHES; batch++) {
+            int deleted = mapper.deleteExpired(now, PURGE_BATCH_SIZE);
+            total += deleted;
+            if (deleted < PURGE_BATCH_SIZE) {
+                break;
+            }
+        }
+        return total;
     }
 
     private IssuedToken issueInFamily(long userId, String familyId, String uaHash, String ipHash) {

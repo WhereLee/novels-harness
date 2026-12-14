@@ -18,9 +18,9 @@ public interface BookMapper {
 
     @Insert("""
             INSERT INTO cat_books
-                (owner_user_id, title, source, upload_id, status, created_at)
+                (owner_user_id, title, source, upload_id, status, fingerprint, created_at)
             VALUES
-                (#{ownerUserId}, #{title}, #{source}, #{uploadId}, #{status}, #{now})
+                (#{ownerUserId}, #{title}, #{source}, #{uploadId}, #{status}, #{fingerprint}, #{now})
             """)
     void insert(
             @Param("ownerUserId") long ownerUserId,
@@ -28,6 +28,7 @@ public interface BookMapper {
             @Param("source") String source,
             @Param("uploadId") long uploadId,
             @Param("status") String status,
+            @Param("fingerprint") String fingerprint,
             @Param("now") LocalDateTime now);
 
     @Select("SELECT LAST_INSERT_ID()")
@@ -38,6 +39,9 @@ public interface BookMapper {
 
     @Select("SELECT " + COLUMNS + " FROM cat_books WHERE upload_id = #{uploadId} LIMIT 1")
     Book findByUploadId(long uploadId);
+
+    @Select("SELECT " + COLUMNS + " FROM cat_books WHERE upload_id = #{uploadId} LIMIT 1 FOR UPDATE")
+    Book lockByUploadId(long uploadId);
 
     @Select("SELECT " + COLUMNS
             + " FROM cat_books WHERE owner_user_id = #{userId} ORDER BY created_at DESC, id DESC")

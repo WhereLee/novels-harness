@@ -51,6 +51,9 @@ public interface OrderMapper {
     @Select("SELECT " + COLUMNS + " FROM ord_orders WHERE id = #{id}")
     Order findById(long id);
 
+    @Select("SELECT " + COLUMNS + " FROM ord_orders WHERE id = #{id} FOR UPDATE")
+    Order lockById(long id);
+
     @Select("SELECT " + COLUMNS + " FROM ord_orders WHERE user_id = #{userId} AND idempotency_key = #{key}")
     Order findByUserAndKey(@Param("userId") long userId, @Param("key") String key);
 

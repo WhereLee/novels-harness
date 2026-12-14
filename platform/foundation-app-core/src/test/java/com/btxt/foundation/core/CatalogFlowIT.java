@@ -1,6 +1,7 @@
 package com.btxt.foundation.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -13,11 +14,15 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.HexFormat;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -60,6 +65,9 @@ class CatalogFlowIT {
     @Autowired
     private ProductService products;
 
+    @Autowired
+    private JdbcTemplate jdbc;
+
     @Test
     void catalogLifecycle() throws Exception {
         String alice = register("alice");
@@ -68,6 +76,17 @@ class CatalogFlowIT {
         byte[] content = "第一章\n内容".getBytes(StandardCharsets.UTF_8);
         String first = upload(alice, content);
         long bookId = ((Number) JsonPath.read(first, "$.id")).longValue();
+        String fingerprint = jdbc.queryForObject(
+                "SELECT fingerprint FROM cat_books WHERE id = ?", String.class, bookId);
+        assertEquals(HexFormat.of().formatHex(
+                MessageDigest.getInstance("SHA-256").digest(content)), fingerprint);
+        long uploadId = jdbc.queryForObject(
+                "SELECT upload_id FROM cat_books WHERE id = ?", Long.class, bookId);
+        // V12 唯一键：同一 upload 不允许第二个 Book。
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update("""
+                INSERT INTO cat_books (owner_user_id, title, source, upload_id, status, created_at)
+                VALUES (?, 'dup', 'upload', ?, 'REGISTERED', NOW(3))
+                """, 1L, uploadId));
 
         String second = upload(alice, content);
         assertEquals(bookId, ((Number) JsonPath.read(second, "$.id")).longValue());

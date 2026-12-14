@@ -27,10 +27,17 @@ public interface AccountMapper {
     @Select("SELECT LAST_INSERT_ID()")
     long lastInsertId();
 
+    @Select("""
+            SELECT id, user_id AS userId, available_credits AS availableCredits,
+                   frozen_credits AS frozenCredits, version
+            FROM wlt_accounts WHERE user_id = #{userId} FOR UPDATE
+            """)
+    WalletAccount lockByUserId(long userId);
+
     @Update("""
             UPDATE wlt_accounts
             SET available_credits = available_credits + #{delta}, version = version + 1, updated_at = #{now}
-            WHERE user_id = #{userId}
+            WHERE user_id = #{userId} AND available_credits + #{delta} >= 0
             """)
     int addAvailable(@Param("userId") long userId, @Param("delta") long delta,
                      @Param("now") LocalDateTime now);
