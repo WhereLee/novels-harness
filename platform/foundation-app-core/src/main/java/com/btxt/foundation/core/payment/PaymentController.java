@@ -44,11 +44,12 @@ public class PaymentController {
                                              @RequestHeader("Idempotency-Key") String idempotencyKey,
                                              Authentication authentication) {
         Refund refund = refunds.refund(CurrentUser.id(authentication), orderId,
+                body == null ? null : body.amountCents(),
                 body == null ? null : body.reason(), idempotencyKey);
         return ResponseEntity.status(HttpStatus.CREATED).body(RefundView.from(refund));
     }
 
-    public record RefundRequest(@Size(max = 500) String reason) {
+    public record RefundRequest(@Size(max = 500) String reason, Long amountCents) {
     }
 
     public record PaymentView(long id, String paymentNo, long orderId, long amountCents,

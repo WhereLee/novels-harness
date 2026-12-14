@@ -23,9 +23,11 @@ public class InternalQuotaController {
     @PostMapping("/reservations")
     public ReserveResponse reserve(@RequestBody ReserveRequest body) {
         Reservation reservation = quota.reserve(body.user_id(), body.session_id(),
-                body.client_message_id(), body.job_type(), body.estimate_credits());
+                body.client_message_id(), body.job_type(), body.estimate_credits(),
+                body.provider(), body.model(), body.prompt_tokens(), body.max_output_tokens());
         return new ReserveResponse(reservation.reservationNo(), reservation.reservedCredits(),
-                reservation.expiresAt());
+                reservation.expiresAt(), body.provider(), body.model(), body.prompt_tokens(),
+                body.max_output_tokens());
     }
 
     @PostMapping("/reservations/{no}/release")
@@ -40,18 +42,21 @@ public class InternalQuotaController {
                 body.outcome() == null ? "" : body.outcome().toUpperCase(Locale.ROOT),
                 body.prompt_tokens(), body.completion_tokens(), body.reasoning_tokens(),
                 body.cached_tokens(), body.cache_miss_tokens(), body.llm_calls(),
-                body.tool_calls(), body.web_calls(), body.job_type(), body.occurred_at());
+                body.tool_calls(), body.web_calls(), body.job_type(), body.occurred_at(),
+                body.provider(), body.model());
         QuotaService.SettleResult result = quota.settle(body.user_id(), command);
         return new SettleResponse(result.reservationNo(), result.status(), result.actualCredits(),
                 result.unbilledCredits(), result.charged());
     }
 
     public record ReserveRequest(long user_id, String session_id, String client_message_id,
-                                 String job_type, long estimate_credits) {
+                                 String job_type, long estimate_credits, String provider,
+                                 String model, long prompt_tokens, long max_output_tokens) {
     }
 
     public record ReserveResponse(String reservation_no, long reserved_credits,
-                                  LocalDateTime expires_at) {
+                                  LocalDateTime expires_at, String provider, String model,
+                                  long prompt_tokens, long max_output_tokens) {
     }
 
     public record ReleaseResponse(String reservation_no, String status) {
@@ -61,7 +66,7 @@ public class InternalQuotaController {
                                long prompt_tokens, long completion_tokens, long reasoning_tokens,
                                long cached_tokens, long cache_miss_tokens, int llm_calls,
                                int tool_calls, int web_calls, String job_type,
-                               LocalDateTime occurred_at) {
+                               LocalDateTime occurred_at, String provider, String model) {
     }
 
     public record SettleResponse(String reservation_no, String status, long actual_credits,

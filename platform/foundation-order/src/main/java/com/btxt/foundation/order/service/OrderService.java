@@ -75,7 +75,7 @@ public class OrderService {
         }
         long orderId = orders.lastInsertId();
         orders.insertItem(orderId, productId, product.sku(), product.name(),
-                product.tokenAmount(), quantity, product.priceCents());
+                product.tokenAmount(), quantity, amountCents / quantity);
         return orders.findById(orderId);
     }
 

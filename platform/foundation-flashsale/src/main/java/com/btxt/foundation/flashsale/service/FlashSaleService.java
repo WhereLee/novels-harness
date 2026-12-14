@@ -120,7 +120,7 @@ public class FlashSaleService {
             return true;
         }
         try {
-            userQuotas.insertInitial(activityId, userId, now);
+            userQuotas.insertInitial(activityId, userId, limit, now);
             return true;
         } catch (org.springframework.dao.DuplicateKeyException raced) {
             return userQuotas.incrementIfBelow(activityId, userId, limit, now) > 0;

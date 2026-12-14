@@ -36,6 +36,9 @@ public interface PaymentMapper {
     @Select("SELECT " + COLUMNS + " FROM pay_payments WHERE user_id = #{userId} AND idempotency_key = #{key}")
     Payment findByUserAndKey(@Param("userId") long userId, @Param("key") String key);
 
+    @Select("SELECT " + COLUMNS + " FROM pay_payments WHERE id = #{id} FOR UPDATE")
+    Payment lockById(@Param("id") long id);
+
     @Select("SELECT " + COLUMNS + """
              FROM pay_payments
             WHERE order_id = #{orderId} AND status = 'SUCCEEDED'

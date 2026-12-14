@@ -10,16 +10,17 @@ import org.apache.ibatis.annotations.Update;
 public interface UserQuotaMapper {
 
     @Insert("""
-            INSERT INTO fs_user_quotas (activity_id, user_id, used, updated_at)
-            VALUES (#{activityId}, #{userId}, 1, #{now})
+            INSERT INTO fs_user_quotas (activity_id, user_id, used, limit_snapshot, updated_at)
+            VALUES (#{activityId}, #{userId}, 1, #{limitSnapshot}, #{now})
             """)
     void insertInitial(@Param("activityId") long activityId, @Param("userId") long userId,
-                       @Param("now") LocalDateTime now);
+                       @Param("limitSnapshot") int limitSnapshot, @Param("now") LocalDateTime now);
 
     @Update("""
             UPDATE fs_user_quotas
             SET used = used + 1, updated_at = #{now}
-            WHERE activity_id = #{activityId} AND user_id = #{userId} AND used < #{limit}
+            WHERE activity_id = #{activityId} AND user_id = #{userId}
+              AND used < IF(limit_snapshot > 0, limit_snapshot, #{limit})
             """)
     int incrementIfBelow(@Param("activityId") long activityId, @Param("userId") long userId,
                          @Param("limit") int limit, @Param("now") LocalDateTime now);

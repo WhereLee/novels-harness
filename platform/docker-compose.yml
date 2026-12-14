@@ -75,7 +75,7 @@ services:
     mem_limit: 896m
     restart: unless-stopped
     # G0-J / A-B2：应用 readiness 探针（curl 已实测存在于 eclipse-temurin JRE 镜像）。
-    # start_period 覆盖 Flyway 迁移 + MySQL/Redis/Kafka 就绪窗口。
+    # start_period 覆盖 Flyway 迁移 + MySQL/Redis 就绪窗口（V2-D10：kafka 依赖已移除）。
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8081/actuator/health/readiness"]
       interval: 10s

@@ -36,8 +36,17 @@ public interface RefundMapper {
     @Select("SELECT " + COLUMNS + " FROM pay_refunds WHERE user_id = #{userId} AND idempotency_key = #{key}")
     Refund findByUserAndKey(@Param("userId") long userId, @Param("key") String key);
 
-    @Select("SELECT " + COLUMNS + " FROM pay_refunds WHERE payment_id = #{paymentId}")
-    Refund findByPayment(long paymentId);
+    @Select("""
+            SELECT COALESCE(SUM(amount_cents), 0) FROM pay_refunds
+            WHERE payment_id = #{paymentId} AND status = 'SUCCEEDED'
+            """)
+    long sumSucceededByPayment(@Param("paymentId") long paymentId);
+
+    @Select("""
+            SELECT COALESCE(SUM(amount_cents), 0) FROM pay_refunds
+            WHERE order_id = #{orderId} AND status = 'SUCCEEDED'
+            """)
+    long sumSucceededByOrder(@Param("orderId") long orderId);
 
     @Update("""
             UPDATE pay_refunds

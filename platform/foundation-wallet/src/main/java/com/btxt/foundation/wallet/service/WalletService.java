@@ -58,6 +58,10 @@ public class WalletService {
         return lots.listByUser(userId);
     }
 
+    public CreditLot lotByOrder(long orderId) {
+        return lots.findByOrderId(orderId);
+    }
+
     @Transactional
     public void postPaymentSuccess(String orderNo, long orderId, long amountCents,
                                    String idempotencyKey, LocalDateTime now) {
@@ -80,13 +84,13 @@ public class WalletService {
 
     private void postPayTxn(String type, String refType, long refId, String key, LocalDateTime now,
                             String debitCode, String creditCode, long amount) {
+        if (amount <= 0) {
+            throw new IllegalStateException("ledger amount must be positive");
+        }
         payLedger.insertTxn("PT-" + UUID.randomUUID(), type, refType, refId, key, now);
         long txnId = payLedger.lastInsertId();
         payLedger.insertEntry(txnId, debitCode, "D", amount);
         payLedger.insertEntry(txnId, creditCode, "C", amount);
-        if (amount <= 0) {
-            throw new IllegalStateException("ledger amount must be positive");
-        }
     }
 
     @Transactional
@@ -105,29 +109,47 @@ public class WalletService {
     }
 
     @Transactional
-    public boolean refundOrderCredits(long userId, long orderId, LocalDateTime now) {
+    public long chargeAvailable(long userId, String idempotencyKey, long amount, LocalDateTime now) {
+        if (tokenLedger.countByKey(idempotencyKey) > 0) {
+            return 0;
+        }
+        if (amount <= 0) {
+            return 0;
+        }
+        ensureAccount(userId, now);
+        WalletAccount account = accounts.findByUserId(userId);
+        long charge = Math.min(amount, account.availableCredits());
+        if (charge <= 0) {
+            return 0;
+        }
+        if (accounts.consumeAvailable(userId, charge, now) == 0) {
+            throw new WalletExceptions.InsufficientCreditsException("可用余额不足");
+        }
+        consumeLotsFifo(userId, charge, now);
+        postTokenTxn("OVERAGE", "reservation", 0, idempotencyKey, now,
+                USER_CREDIT, PLATFORM_REVENUE, charge, charge);
+        return charge;
+    }
+
+    @Transactional
+    public void refundCreditsFromLot(long userId, long orderId, String refundNo, long credits,
+                                     LocalDateTime now) {
         CreditLot lot = lots.findByOrderId(orderId);
         if (lot == null) {
-            return false;
+            throw new WalletExceptions.RefundLotUsedException("订单没有 credit lot");
         }
-        if ("REFUNDED".equals(lot.status())) {
-            return true;
+        if (credits <= 0 || credits > lot.remaining()) {
+            throw new WalletExceptions.RefundLotUsedException("退款 credits 超过 lot 未消耗且未退余额");
         }
-        if (lot.consumedCredits() > 0) {
-            throw new WalletExceptions.RefundLotUsedException("lot 已部分消费，拒绝退款");
-        }
-        long remaining = lot.remaining();
-        WalletAccount account = ensureAccount(userId, now);
-        if (account.availableCredits() < remaining) {
+        ensureAccount(userId, now);
+        postTokenTxn("REFUND", "order", orderId, "refundcredits:" + refundNo, now,
+                USER_CREDIT, PLATFORM_ISSUANCE, credits, credits);
+        if (accounts.subtractAvailable(userId, credits, now) == 0) {
             throw new WalletExceptions.RefundInsufficientAvailableException("可用余额不足，无法扣回未消耗 credits");
         }
-        postTokenTxn("REFUND", "order", orderId, "refund:order:" + orderId, now,
-                USER_CREDIT, PLATFORM_ISSUANCE, remaining, remaining);
-        if (accounts.subtractAvailable(userId, remaining, now) == 0) {
-            throw new WalletExceptions.RefundInsufficientAvailableException("可用余额不足，无法扣回未消耗 credits");
+        if (lots.addRefunded(lot.id(), credits, now) == 0) {
+            throw new WalletExceptions.RefundLotUsedException("lot 未退余额不足");
         }
-        lots.markRefunded(lot.id(), now);
-        return true;
     }
 
     @Transactional

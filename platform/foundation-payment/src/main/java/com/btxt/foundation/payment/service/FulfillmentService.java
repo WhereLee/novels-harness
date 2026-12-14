@@ -1,11 +1,13 @@
 package com.btxt.foundation.payment.service;
 
+import com.btxt.foundation.common.audit.AuditService;
 import com.btxt.foundation.common.outbox.OutboxEvent;
 import com.btxt.foundation.common.outbox.OutboxMapper;
 import com.btxt.foundation.order.domain.Order;
 import com.btxt.foundation.order.domain.OrderItem;
 import com.btxt.foundation.order.domain.OrderStatus;
 import com.btxt.foundation.order.service.OrderService;
+import com.btxt.foundation.payment.persistence.RefundMapper;
 import com.btxt.foundation.wallet.service.WalletService;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
@@ -30,16 +32,20 @@ public class FulfillmentService {
     private final TransactionTemplate transaction;
     private final MeterRegistry metrics;
     private final Clock clock;
+    private final AuditService audit;
+    private final RefundMapper refunds;
 
     public FulfillmentService(OutboxMapper outbox, OrderService orders, WalletService wallet,
                               PlatformTransactionManager transactionManager, MeterRegistry metrics,
-                              Clock clock) {
+                              Clock clock, AuditService audit, RefundMapper refunds) {
         this.outbox = outbox;
         this.orders = orders;
         this.wallet = wallet;
         this.transaction = new TransactionTemplate(transactionManager);
         this.metrics = metrics;
         this.clock = clock;
+        this.audit = audit;
+        this.refunds = refunds;
     }
 
     @Scheduled(fixedDelayString = "${btxt.outbox.poll-ms:2000}")
@@ -69,14 +75,30 @@ public class FulfillmentService {
     private void apply(OutboxEvent event) {
         Order order = orders.get(event.aggregateId());
         LocalDateTime now = LocalDateTime.now(clock);
-        if (order != null && order.status() == OrderStatus.PAID) {
+        if (order == null || order.status() != OrderStatus.PAID) {
+            skip(event, order == null ? "MISSING" : order.status().name());
+        } else if (refunds.sumSucceededByOrder(order.id()) > 0) {
+            // B3：退款已发生（部分退款未退清）时取消交付——先退钱再发全量 credits 会让用户
+            // 净赚退款等值 credits；余额部分仍可继续退，事件照常发布不重试。
+            skip(event, "REFUND_STARTED");
+        } else if (!orders.markFulfilled(order.id())) {
+            // B3：条件认领失败 = 并发方已迁移状态（退款/关闭），本次不发放。
+            skip(event, "CLAIM_LOST");
+        } else {
             OrderItem item = orders.item(order.id());
             long credits = item.tokenAmount() * order.quantity();
             wallet.issueOrderCredits(order.userId(), order.id(), credits, now);
-            orders.markFulfilled(order.id());
             metrics.counter("order_fulfilled_total").increment();
         }
         outbox.markPublished(event.id(), now);
+    }
+
+    private void skip(OutboxEvent event, String reason) {
+        metrics.counter("fulfillment_skipped_total").increment();
+        log.warn("fulfillment skipped: orderId={} reason={}", event.aggregateId(), reason);
+        // V2-D09 条款 6-1：跳过必须留审计痕迹；与 markPublished 同事务，重试不产生重复。
+        audit.append("SYSTEM", 0, "FULFILLMENT_SKIPPED", "order", event.aggregateId(),
+                "{\"reason\":\"" + reason + "\"}");
     }
 
     private void recordFailure(OutboxEvent event, RuntimeException error) {

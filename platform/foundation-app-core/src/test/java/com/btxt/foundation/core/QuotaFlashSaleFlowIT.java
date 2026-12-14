@@ -1,7 +1,6 @@
 package com.btxt.foundation.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -140,14 +139,14 @@ class QuotaFlashSaleFlowIT {
         assertEquals(996, wallet.account(aliceId).availableCredits());
         assertEquals("RELEASED", quota.get(released.reservationNo()).status());
         var late = quota.settle(aliceId, usage(released.reservationNo(), 1000, 0));
-        assertFalse(late.charged());
-        assertEquals(1, late.unbilledCredits());
-        assertEquals(996, wallet.account(aliceId).availableCredits());
+        assertTrue(late.charged());
+        assertEquals(0, late.unbilledCredits());
+        assertEquals(995, wallet.account(aliceId).availableCredits());
 
         var expiring = quota.reserve(aliceId, "s1", "m3", "chat", 100);
         assertEquals(1, quota.expireExpired(now.plusMinutes(31)));
         assertEquals("EXPIRED", quota.get(expiring.reservationNo()).status());
-        assertEquals(996, wallet.account(aliceId).availableCredits());
+        assertEquals(995, wallet.account(aliceId).availableCredits());
         assertEquals(0, wallet.account(aliceId).frozenCredits());
 
         assertThrows(WalletExceptions.InsufficientCreditsException.class,
@@ -233,7 +232,7 @@ class QuotaFlashSaleFlowIT {
 
     private QuotaService.UsageCommand usage(String reservationNo, long prompt, long completion) {
         return new QuotaService.UsageCommand(reservationNo, "SUCCESS", prompt, completion,
-                0, 0, 0, 1, 0, 0, "chat", LocalDateTime.now(clock));
+                0, 0, 0, 1, 0, 0, "chat", LocalDateTime.now(clock), null, null);
     }
 
     private String purchase(String path, String token, String idempotencyKey) throws Exception {

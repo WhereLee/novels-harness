@@ -32,11 +32,13 @@ public class QuotaService {
     private final Clock clock;
     private final MeterRegistry metrics;
     private final long reserveEstimate;
+    private final long reserveMax;
     private final int reservationTtlMinutes;
 
     public QuotaService(QuotaMapper reservations, PricingMapper pricing, WalletService wallet,
                         Clock clock, MeterRegistry metrics,
                         @Value("${btxt.quota.reserve-estimate:500}") long reserveEstimate,
+                        @Value("${btxt.quota.reserve-max:2000}") long reserveMax,
                         @Value("${btxt.quota.reservation-ttl-minutes:30}") int reservationTtlMinutes) {
         this.reservations = reservations;
         this.pricing = pricing;
@@ -44,12 +46,21 @@ public class QuotaService {
         this.clock = clock;
         this.metrics = metrics;
         this.reserveEstimate = reserveEstimate;
+        this.reserveMax = reserveMax;
         this.reservationTtlMinutes = reservationTtlMinutes;
     }
 
     @Transactional
     public Reservation reserve(long userId, String sessionId, String clientMessageId,
                                String jobType, long estimateCredits) {
+        return reserve(userId, sessionId, clientMessageId, jobType, estimateCredits,
+                null, null, 0, 0);
+    }
+
+    @Transactional
+    public Reservation reserve(long userId, String sessionId, String clientMessageId,
+                               String jobType, long estimateCredits, String provider, String model,
+                               long promptTokens, long maxOutputTokens) {
         if (clientMessageId == null || clientMessageId.isBlank() || clientMessageId.length() > 128) {
             throw new QuotaExceptions.QuotaValidationException("缺少或非法的 clientMessageId");
         }
@@ -66,7 +77,7 @@ public class QuotaService {
         }
         LocalDateTime now = LocalDateTime.now(clock);
         WalletAccount account = wallet.ensureAccount(userId, now);
-        long estimate = estimateCredits > 0 ? Math.min(estimateCredits, reserveEstimate) : reserveEstimate;
+        long estimate = estimateFor(provider, model, promptTokens, maxOutputTokens, estimateCredits);
         long amount = Math.min(estimate, account.availableCredits());
         if (amount <= 0) {
             throw new WalletExceptions.InsufficientCreditsException("可用 credits 不足，无法预留");
@@ -95,7 +106,7 @@ public class QuotaService {
         if (reservations.countUsageByKey(key) > 0) {
             return idempotentResult(command.reservationNo());
         }
-        long actual = actualCredits(command);
+        long actual = actualCredits(command, now);
         String usageJson = usageJson(command);
         if (command.reservationNo().startsWith(POSTPAID_PREFIX)) {
             boolean charged = wallet.postpaidCharge(userId,
@@ -118,22 +129,45 @@ public class QuotaService {
                     command.cachedTokens(), command.cacheMissTokens(), command.llmCalls(),
                     command.toolCalls(), command.webCalls(), command.jobType(),
                     command.occurredAt() == null ? now : command.occurredAt(), key, now);
-            reservations.addLateUnbilled(command.reservationNo(), actual, usageJson, now);
+            long charged = wallet.chargeAvailable(reservation.userId(),
+                    "late:" + command.reservationNo(), actual, now);
+            long unbilled = actual - charged;
+            reservations.addLateUnbilled(command.reservationNo(), unbilled, usageJson, now);
             metrics.counter("quota_late_usage_total").increment();
-            return new SettleResult(command.reservationNo(), reservation.status(), 0, actual, false);
+            if (charged > 0) {
+                metrics.counter("quota_overage_charged_total").increment(charged);
+            }
+            if (unbilled > 0) {
+                metrics.counter("quota_unbilled_total").increment(unbilled);
+            }
+            return new SettleResult(command.reservationNo(), reservation.status(), actual,
+                    unbilled, charged > 0);
         }
-        long settled = Math.min(actual, reservation.reservedCredits());
-        long unbilled = actual - settled;
+        long settledFrozen = Math.min(actual, reservation.reservedCredits());
+        long overage = actual - settledFrozen;
         wallet.settleReservation(reservation.userId(), command.reservationNo(),
-                reservation.reservedCredits(), settled, now);
-        reservations.markSettled(command.reservationNo(), settled, unbilled, usageJson, now);
+                reservation.reservedCredits(), settledFrozen, now);
+        long chargedOverage = overage > 0
+                ? wallet.chargeAvailable(reservation.userId(),
+                        "overage:" + command.reservationNo(), overage, now)
+                : 0;
+        long unbilled = overage - chargedOverage;
+        reservations.markSettled(command.reservationNo(), settledFrozen + chargedOverage, unbilled,
+                usageJson, now);
         reservations.insertUsage(command.reservationNo(), command.outcome(),
                 command.promptTokens(), command.completionTokens(), command.reasoningTokens(),
                 command.cachedTokens(), command.cacheMissTokens(), command.llmCalls(),
                 command.toolCalls(), command.webCalls(), command.jobType(),
                 command.occurredAt() == null ? now : command.occurredAt(), key, now);
         metrics.counter("quota_settled_total").increment();
-        return new SettleResult(command.reservationNo(), "SETTLED", settled, unbilled, true);
+        if (chargedOverage > 0) {
+            metrics.counter("quota_overage_charged_total").increment(chargedOverage);
+        }
+        if (unbilled > 0) {
+            metrics.counter("quota_unbilled_total").increment(unbilled);
+        }
+        return new SettleResult(command.reservationNo(), "SETTLED", settledFrozen + chargedOverage,
+                unbilled, true);
     }
 
     @Transactional
@@ -191,8 +225,14 @@ public class QuotaService {
                 reservation.unbilledCredits(), true);
     }
 
-    private long actualCredits(UsageCommand command) {
-        PricingRule rule = pricing.findDefault();
+    private long actualCredits(UsageCommand command, LocalDateTime now) {
+        PricingRule rule = pricing.findDefault(now);
+        if (hasModelInfo(command)) {
+            PricingRule modelRule = pricing.findForModel(command.provider(), command.model(), now);
+            if (modelRule != null) {
+                rule = modelRule;
+            }
+        }
         if (rule == null) {
             return 0;
         }
@@ -201,6 +241,36 @@ public class QuotaService {
                 + command.reasoningTokens() * rule.reasoningCreditsPerK()
                 + command.cachedTokens() * rule.cachedCreditsPerK();
         return (numerator + 999) / 1000;
+    }
+
+    private long estimateFor(String provider, String model, long promptTokens, long maxOutputTokens,
+                             long estimateCredits) {
+        boolean hasTokens = promptTokens > 0 || maxOutputTokens > 0;
+        if (hasTokens) {
+            PricingRule rule = pricing.findDefault(LocalDateTime.now(clock));
+            if (provider != null && !provider.isBlank() && model != null && !model.isBlank()) {
+                PricingRule modelRule = pricing.findForModel(provider, model,
+                        LocalDateTime.now(clock));
+                if (modelRule != null) {
+                    rule = modelRule;
+                }
+            }
+            if (rule != null) {
+                long numerator = promptTokens * rule.inputCreditsPerK()
+                        + maxOutputTokens * (rule.outputCreditsPerK() + rule.reasoningCreditsPerK());
+                return Math.min((numerator + 999) / 1000, reserveMax);
+            }
+            return reserveEstimate;
+        }
+        if (estimateCredits > 0) {
+            return Math.min(estimateCredits, reserveMax);
+        }
+        return reserveEstimate;
+    }
+
+    private static boolean hasModelInfo(UsageCommand command) {
+        return command.provider() != null && !command.provider().isBlank()
+                && command.model() != null && !command.model().isBlank();
     }
 
     private static String usageJson(UsageCommand command) {
@@ -229,12 +299,17 @@ public class QuotaService {
                 || command.toolCalls() < 0 || command.webCalls() < 0) {
             throw new QuotaExceptions.QuotaValidationException("usage 计数必须为非负数");
         }
+        if (command.provider() != null && command.provider().length() > 64
+                || command.model() != null && command.model().length() > 64) {
+            throw new QuotaExceptions.QuotaValidationException("provider/model 长度不能超过 64");
+        }
     }
 
     public record UsageCommand(String reservationNo, String outcome, long promptTokens,
                                long completionTokens, long reasoningTokens, long cachedTokens,
                                long cacheMissTokens, int llmCalls, int toolCalls, int webCalls,
-                               String jobType, LocalDateTime occurredAt) {
+                               String jobType, LocalDateTime occurredAt, String provider,
+                               String model) {
     }
 
     public record SettleResult(String reservationNo, String status, long actualCredits,

@@ -14,14 +14,16 @@ public interface CreditLotMapper {
 
     String COLUMNS = """
             id, user_id AS userId, source_order_id AS sourceOrderId, granted_credits AS grantedCredits,
-            consumed_credits AS consumedCredits, status, created_at AS createdAt
+            consumed_credits AS consumedCredits, refunded_credits AS refundedCredits, status,
+            created_at AS createdAt
             """;
 
     @Insert("""
             INSERT INTO wlt_credit_lots
-                (user_id, source_order_id, granted_credits, consumed_credits, status, created_at, updated_at)
+                (user_id, source_order_id, granted_credits, consumed_credits, refunded_credits,
+                 status, created_at, updated_at)
             VALUES
-                (#{userId}, #{orderId}, #{credits}, 0, 'ACTIVE', #{now}, #{now})
+                (#{userId}, #{orderId}, #{credits}, 0, 0, 'ACTIVE', #{now}, #{now})
             """)
     void insert(@Param("userId") long userId, @Param("orderId") long orderId,
                 @Param("credits") long credits, @Param("now") LocalDateTime now);
@@ -34,9 +36,11 @@ public interface CreditLotMapper {
 
     @Select("""
             SELECT id, user_id AS userId, source_order_id AS sourceOrderId, granted_credits AS grantedCredits,
-                   consumed_credits AS consumedCredits, status, created_at AS createdAt
+                   consumed_credits AS consumedCredits, refunded_credits AS refundedCredits, status,
+                   created_at AS createdAt
             FROM wlt_credit_lots
-            WHERE user_id = #{userId} AND status = 'ACTIVE' AND consumed_credits < granted_credits
+            WHERE user_id = #{userId} AND status = 'ACTIVE'
+                  AND granted_credits - consumed_credits - refunded_credits > 0
             ORDER BY id
             """)
     List<CreditLot> listConsumable(long userId);
@@ -51,9 +55,22 @@ public interface CreditLotMapper {
     @Update("""
             UPDATE wlt_credit_lots
             SET consumed_credits = consumed_credits + #{amount},
-                status = IF(consumed_credits + #{amount} >= granted_credits, 'DEPLETED', status),
+                status = IF(granted_credits - consumed_credits - refunded_credits = 0,
+                            'DEPLETED', status),
                 updated_at = #{now}
             WHERE id = #{id} AND status = 'ACTIVE'
             """)
     int consume(@Param("id") long id, @Param("amount") long amount, @Param("now") LocalDateTime now);
+
+    @Update("""
+            UPDATE wlt_credit_lots
+            SET refunded_credits = refunded_credits + #{amount},
+                status = IF(granted_credits - consumed_credits - refunded_credits = 0,
+                            'REFUNDED', status),
+                updated_at = #{now}
+            WHERE id = #{id} AND status = 'ACTIVE'
+              AND granted_credits - consumed_credits - refunded_credits >= #{amount}
+            """)
+    int addRefunded(@Param("id") long id, @Param("amount") long amount,
+                    @Param("now") LocalDateTime now);
 }

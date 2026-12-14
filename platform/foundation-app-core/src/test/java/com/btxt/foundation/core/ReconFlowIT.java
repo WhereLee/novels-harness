@@ -75,7 +75,7 @@ class ReconFlowIT {
         wallet.issueOrderCredits(user.id(), 8801, 100, now);
         var reservation = quota.reserve(user.id(), "s-recon", "m-1", "chat", 50);
         quota.settle(user.id(), new QuotaService.UsageCommand(reservation.reservationNo(),
-                "SUCCESS", 4000, 0, 0, 0, 0, 1, 0, 0, "chat", now));
+                "SUCCESS", 4000, 0, 0, 0, 0, 1, 0, 0, "chat", now, null, null));
 
         ReconService.Report healthy = recon.run("test");
         assertEquals("OK", healthy.status());
