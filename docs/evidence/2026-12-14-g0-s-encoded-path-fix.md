@@ -55,6 +55,12 @@
 4. 网关"鉴权用解码路径、转发原始路径"的正确性依赖下游单次解码；若引入二次解码中间层可复发同类问题。
 5. 本轮 Python 侧为 stub，未做真 uvicorn 端到端编码会话验证；建议 Python 环境可用时补一次 E2E。
 
+## CI（修复提交 `8554a7c` push 后 GitHub Actions 实跑）
+
+- foundation run 49185575255：success（含 `mvn verify` 全量单测 + 全部 failsafe IT 与 cross-language 契约、secret-scan、sca-sbom、sast）。
+- docs-gates run 49185575213：success（anchors_gate 57/57、resource_budget_check）。
+- checks run 49185575157：success。
+
 ## 裁决
 
 - 本轮范围内：B1、B2 均已闭环（行为级证据：负控制 + 反例矩阵 + 灵敏度对照 + 独立复验），回归与门禁全绿，判定 **zero_blocking**。
