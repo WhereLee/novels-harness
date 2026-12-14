@@ -1,0 +1,129 @@
+version: 1
+repowiki:
+  template: architecture
+  notes:
+    - text: 以代码实际行为为唯一事实基准：页面结论必须能由源码、配置或实际运行支撑，并给出文件路径（关键处附行号）；docs 与注释仅作对照，发现冲突时以代码为准并在页面中记录不一致。
+    - text: docs/evidence、docs/STAGE_*、docs/HANDOFF_*、docs/PLAN_* 等历史文档含漂移与过期结论，不得直接引用为事实；引用前必须以当前代码复核。
+  documents:
+    - title: 项目总览与双栈架构
+      goal: 说明 btxt v2 的整体组成：Python 智能体服务（src/bookfriend）、Java 企业基座（platform）、前端（web 与 web-next）、脚本与 CI；给出各系统边界、对外入口、跨语言契约（HTTP/WS mux、HMAC 鉴权、数据归属）与一次请求的端到端链路。
+      hints: 入口文件 README.md、ARCHITECTURE.md、SCOPE.md、pyproject.toml、platform/pom.xml、platform/docker-compose.yml；跨语言边界以 src/bookfriend/server.py、src/bookfriend/internal_auth.py 与 platform/foundation-app-gateway/src/main/java 为代码依据。
+
+    - title: Python 智能体服务
+      goal: Python 服务的总览页：src/bookfriend 顶层模块职责划分（服务入口、工具、记忆、知识、评测、证据），以及它与 harness 子包、app 子包、domains 子包的关系。
+      hints: src/bookfriend/__main__.py、server.py、tools.py、state.py、journal.py、usage.py、metrics.py、prompts.py、profile.py、atomic.py、architecture.py；不要引用文档自述，按模块实际导入关系梳理。
+
+    - title: Agent 运行时与 harness
+      parent: Python 智能体服务
+      goal: 解释 src/bookfriend/harness 的运行时：agent 循环、session 状态机、event/journal 投影、compaction（上下文压缩）、context 组装、llm 协议适配、tools、subagent、jobs、domain、knowledge、meter 各子包的职责与调用链。
+      hints: src/bookfriend/harness/{agent,api,compaction,context,domain,jobs,knowledge,llm,meter,projection,session,subagent,tools}；以 AgentLoop、投影 API、JobRegistry、子代理结算的实际实现为事实来源。
+
+    - title: 应用装配与 HTTP/WS API
+      parent: Python 智能体服务
+      goal: 描述 FastAPI 应用如何装配（settings/runtime/compose/routes），对外 HTTP 与 WebSocket（mux/SSE）端点、鉴权与错误体口径，以及 legacy 兼容层。
+      hints: src/bookfriend/app/{settings,runtime,compose,routes,citations,legacy,probe}.py、src/bookfriend/server.py；WS 鉴权以 internal_auth.py 与 remote.mux 处理为准。
+
+    - title: 领域模块（novel/web/smoke）
+      parent: Python 智能体服务
+      goal: 说明 domains 包中 novel 领域（阅读问答、检索、提示词装配）与 smoke/web 领域的职责、注册方式与调用入口。
+      hints: src/bookfriend/domains/novel、src/bookfriend/domains/web.py、src/bookfriend/domains/smoke。
+
+    - title: 上下文、压缩与记忆
+      parent: Python 智能体服务
+      goal: 汇总上下文预算/装配/准入、compaction 触发与区域压缩、memory 持久化三者的实现关系与关键不变量。
+      hints: src/bookfriend/context.py、src/bookfriend/memory.py、src/bookfriend/harness/context、src/bookfriend/harness/compaction。
+
+    - title: 知识库与检索（librarian/knowledge）
+      parent: Python 智能体服务
+      goal: 说明知识库状态机、SQLite 存储、librarian 通道与检索/先验选择的数据流，以及 knowledge 相关 API 的实际行为。
+      hints: src/bookfriend/knowledge.py、knowledge_db.py、librarian.py、library.py、reader.py、ingest.py、book_map.py、prior_selection.py、src/bookfriend/harness/knowledge。
+
+    - title: 评测、证据与探测
+      parent: Python 智能体服务
+      goal: 说明 evaluation、evidence、probe_judge 与 novel_harness 评测端的实际机制：跑分产物、证据生成、probe 判定与 flywheel 数据流；区分 agent harness（bookfriend）与 eval harness（novel_harness）。
+      hints: src/bookfriend/evaluation.py、evidence.py、probe_judge.py、src/bookfriend/app/probe.py、src/bookfriend/harness/meter、src/novel_harness/{book.py,config.py}、data/README.md。
+
+    - title: 内部鉴权与安全（Python）
+      parent: Python 智能体服务
+      goal: 描述 Python 侧内部 HMAC 验签（C0：METHOD/TARGET/TS/NONCE/SHA256(body)）、上下文签名（X-Btxt-Context）、WS 鉴权与时间窗/防重放的实际实现，以及与 Java 网关的跨语言一致性约束。
+      hints: src/bookfriend/internal_auth.py、src/bookfriend/server.py 中的鉴权接线；对照 platform/foundation-app-gateway 的签名实现。
+
+    - title: Java 基座平台
+      goal: 平台总览页：platform 下各 Maven 模块的边界与依赖方向（common/contract → 业务域 → app-core/app-gateway），技术栈版本以 pom 为准，不引用文档声明。
+      hints: platform/pom.xml 与各模块 pom.xml；模块清单 foundation-common、foundation-contract、foundation-account、foundation-catalog、foundation-order、foundation-payment、foundation-wallet、foundation-quota、foundation-flashsale、foundation-app-core、foundation-app-gateway。
+
+    - title: foundation-common 与 foundation-contract
+      parent: Java 基座平台
+      goal: 说明公共安全组件（DevSecrets 占位值判定、HmacSigner）与跨语言契约测试（PythonLiveContractTest）的实际内容与使用方。
+      hints: platform/foundation-common/src/main/java、platform/foundation-contract/src/test/java。
+
+    - title: 认证与账号（foundation-account 与 app-core 安全配置）
+      parent: Java 基座平台
+      goal: 说明注册/登录/刷新令牌、JWT 签发与校验、角色权限、prod fail-fast 守卫与 MustChangePasswordFilter 的实际实现与过滤链顺序。
+      hints: platform/foundation-account/src/main/java、platform/foundation-app-core/src/main/java（config/SecurityConfig、auth、internal/InternalHmacFilter）。
+
+    - title: 图书目录与订单（catalog/order）
+      parent: Java 基座平台
+      goal: 说明图书目录、上传归属登记、订单状态机与超时关闭的实际实现（含 SQL 与迁移）。
+      hints: platform/foundation-catalog/src/main/java、platform/foundation-order/src/main/java、各模块 src/main/resources。
+
+    - title: 支付、钱包、额度与秒杀
+      parent: Java 基座平台
+      goal: 说明支付流水、复式账本、额度预留/结算、秒杀防超卖与对账任务的代码级机制（调用链与 SQL），不引用设计文档。
+      hints: platform/foundation-payment/src/main/java、foundation-wallet、foundation-quota、foundation-flashsale 各自 src/main/java 与 resources。
+
+    - title: 应用装配：app-core 与 app-gateway
+      parent: Java 基座平台
+      goal: 说明两个应用的装配差异：core 的 REST/内部接口与 HMAC 入站防线；gateway 的 JWT 入口、CORS、Python 转发矩阵（归属校验）、WS mux 代理与 ticket、优雅停机；给出过滤链顺序与关键配置键。
+      hints: platform/foundation-app-core/src/main、platform/foundation-app-gateway/src/main（GatewaySecurityConfig、GatewayProxyController、MuxProxyHandler、CoreInternalClient、InternalSecrets）。
+
+    - title: 部署拓扑与生命周期（compose/Dockerfile/运维脚本）
+      parent: Java 基座平台
+      goal: 说明 compose 服务拓扑、healthcheck/restart/stop_grace_period、prod overlay 的变量强制语义、readiness 依赖分组，以及备份/恢复脚本的实际行为；所有数值以文件为准。
+      hints: platform/Dockerfile、platform/docker-compose.yml、platform/docker-compose.prod.yml、platform/scripts/{backup.sh,restore.sh,compose-smoke.sh,compose-infra-check.sh}。
+
+    - title: 测试体系与验证口径
+      goal: 总览页：Python pytest（tests/）、Java surefire/failsafe（platform/**/src/test）、前端 Playwright（web-next/e2e）的分层、运行入口与"skip 不算 pass"的验证口径。
+      hints: pyproject.toml、tests/、platform 各模块 src/test、web-next/e2e、web-next/playwright.config.ts。
+
+    - title: Python 测试与 fixtures
+      parent: 测试体系与验证口径
+      goal: 梳理 tests/ 下测试血缘（harness_v1_*、compaction、context、knowledge、api 等）与 fixtures 用途，指出哪些测试覆盖哪些运行时机制。
+      hints: tests/（含 fixtures/、v1_*_helpers.py）。
+
+    - title: Java 单元与集成测试
+      parent: 测试体系与验证口径
+      goal: 梳理 Java 测试分层：单测（*Test）与 failsafe 集成测试（*IT）的边界、关键负控制（ProdProfileFailFast、CORS、HMAC 编码路径、网关归属）与 CI 中的执行阶段。
+      hints: platform/**/src/test/java；重点 foundation-app-core、foundation-app-gateway、foundation-common 的测试类。
+
+    - title: 前端 E2E 与视觉回归
+      parent: 测试体系与验证口径
+      goal: 说明 web-next/e2e 的 Playwright 用例组织（会话、移动端、模型切换、流状态、视觉快照）与运行方式。
+      hints: web-next/e2e/*.spec.ts、web-next/playwright.config.ts。
+
+    - title: 前端应用（web 与 web-next）
+      goal: 对比 web（旧版）与 web-next（当前版）的目录结构、路由与状态管理、API 客户端与 mux 传输、UI 组件组织；以 src 代码为准。
+      hints: web/src、web-next/src（App.tsx、api.ts、features、harness、lib、ui）、web-next/harness.ts。
+
+    - title: 工程化与 CI 门禁
+      goal: 总览页：仓库脚本、CI workflows、安全扫描与门禁脚本（anchors/resource budget）的整体关系与阻断语义。
+      hints: scripts/、platform/scripts/、.github/workflows/、.gitleaks.toml。
+
+    - title: 仓库脚本（scripts/）
+      parent: 工程化与 CI 门禁
+      goal: 逐一说明 scripts/ 下各脚本的用途与输入输出（V1 演示/压测/证据生成脚本、anchors_gate.py、resource_budget_check.py、audit_evidence.py、evidence_provenance.py 等），以脚本实现为准。
+      hints: scripts/ 全部 .py 文件。
+
+    - title: CI workflows 与安全扫描
+      parent: 工程化与 CI 门禁
+      goal: 说明 foundation.yml / docs-gates.yml / checks.yml 的触发条件、作业构成、阻断语义与固定版本策略；security 扫描（gitleaks/trivy/semgrep）的配置与 allowlist 实际宽度。
+      hints: .github/workflows/foundation.yml、docs-gates.yml、checks.yml、.gitleaks.toml。
+
+    - title: 锚点与资源预算门禁
+      parent: 工程化与 CI 门禁
+      goal: 说明 anchors_gate.py（57 锚点集合、阶段列、DECISIONS V2-D05 冻结哈希、statement 完整性模式）与 resource_budget_check.py（限额全集、Kafka 堆、prod overlay 结构扫描与 PyYAML 回退）的实际规则与已知假绿面。
+      hints: scripts/anchors_gate.py、scripts/resource_budget_check.py、docs/DECISIONS.md（仅作锚点 ID 导航，结论以脚本代码为准）。
+
+    - title: 文档与证据体系
+      goal: 梳理 docs/ 的组织：冻结契约类（DECISIONS、CONFORMANCE_ANCHORS、ARCHITECTURE_foundation、RESOURCE_BUDGET、ops/RUNBOOK）、证据类（evidence/**、harness-v1/**、dsh-wiki/**）与历史过程类（STAGE_*、HANDOFF_*、PLAN_* 等）；给出每类文档的定位与"代码优先、文档仅导航"的使用约束。
+      hints: docs/ 全部子目录与顶层文件。
