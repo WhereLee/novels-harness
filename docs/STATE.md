@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-五年升级已完成开工前组织：作战手册 `docs/AGENT_PLAYBOOK_5Y_20261213.md`（含自我提示词、派单模板、压缩恢复协议、S1–S12 对策）落盘；基座线"完成"结论保持撤回，冻结契约机制缺口见 `docs/RESEARCH_5Y_GAP_20261213.md`。当前执行 G0 第一波：G0-A 锚点 gate（F/V/E 计数 + 冻结复算 + 负控制）、G0-B E14 资源/磁盘/流量预算表与校验（含 compose 限额对齐）。产品参数仍开放。
+G0 里程碑已闭合（含用户批准的残余闭合），其中 2026-12-14 G0-S 代码优先独立审查轮发现并闭环两个编码路径鉴权绕过（core `/internal/**` HMAC、网关归属校验），修复经独立复验与 CI 全绿（详见任务板与 `docs/evidence/2026-12-14-g0-s-encoded-path-fix.md`）。当前处于 G1 开工前：需新目标/派单；产品参数仍开放。作战手册 `docs/AGENT_PLAYBOOK_5Y_20261213.md`、差距调研 `docs/RESEARCH_5Y_GAP_20261213.md` 为过程依据。
 
 ### G0 任务板
 
@@ -15,8 +15,8 @@
 - G0-C2 E02 readiness 依赖清单（MySQL/Redis，Kafka/Rabbit 不门控）：已验收（2026-12-14；主 agent 独立复跑 31 项测试 BUILD SUCCESS；证据 `docs/evidence/2026-12-14-g0-c2-readiness.md`；残余 MySQL 停机 30s 才 DOWN，留 H1/容量决策）
 - G0-H G0 闭合验收：prod 冒烟 + core SIGTERM + 全量 verify + runbook 收口：已验收（2026-12-14；证据 `docs/evidence/2026-12-14-g0-h-closure-verification.md`；注册 201/登录 200/401、双 SIGTERM、`mvn verify` 52 用例全绿；本单不含闭合结论）
 - G0-I-A/B/C 独立审计：三轮已收单，均 blocking（A-B1..B4、B-B1..B3+3 观察、C-B1..B6），记录 `docs/evidence/2026-12-14-g0-i-audit-rounds.md`；修复轮 G0-J（生命周期/local-only/prod 密钥/CORS）与 G0-K（statement/预算 gate/CI）进行中；zero_blocking 前禁止“G0 闭合”措辞
-- G0-J 修复：A-B2/A-B4/B-B3/B-OB1/B-OB2 + runbook 同步：已交付待独立复验（2026-12-14；证据 `docs/evidence/2026-12-14-g0-j-lifecycle-local-profile.md`；服务器全量 verify 绿）
-- G0-K 修复：B-B1 statement 完整性、B-B2 预算全集校验、B-OB3 docs-gates CI job：已交付待独立复验（2026-12-14；证据 `docs/evidence/2026-12-14-g0-k-gates-hardening.md`；K2 独立 workflow 覆盖 docs/scripts 触发）
+- G0-J 修复：A-B2/A-B4/B-B3/B-OB1/B-OB2 + runbook 同步：已交付，复验 PASS 见 G0-L（2026-12-14；证据 `docs/evidence/2026-12-14-g0-j-lifecycle-local-profile.md`；服务器全量 verify 绿）
+- G0-K 修复：B-B1 statement 完整性、B-B2 预算全集校验、B-OB3 docs-gates CI job：已交付，复验 PASS 见 G0-L（2026-12-14；证据 `docs/evidence/2026-12-14-g0-k-gates-hardening.md`；K2 独立 workflow 覆盖 docs/scripts 触发）
 - G0-L 独立复验：PASS（2026-12-14；Round D 无 blocker；A-B3 push/CI/分支保护仍开放；观察项 5 条已登记于审计记录，建议 H1 处置）
 - G0-M 观察项硬化：已验收（2026-12-14；JWT prod 占位值、CORS 精确 host、预算 overlay；证据 `docs/evidence/2026-12-14-g0-m-observations-hardening.md`；Round E 聚焦复验 PASS）
 - G0-O 残余硬化：已验收（2026-12-14；DevSecrets 收敛、CORS InetAddress 回环判定、overlay PyYAML 结构扫描；证据 `docs/evidence/2026-12-14-g0-o-residual-hardening.md`；编排者独立复跑 overlay 五类负控制 + O 全量 verify 绿）
@@ -27,10 +27,10 @@
 - G0-F CI 首跑：完成（2026-12-14；push `4637db6`，foundation/docs-gates/checks 全绿、无 findings；edf8e28 修正 always-run 触发面）
 - G0 收口：F05a/F20 已迁移“已闭合”；E02/E08/E14 阶段残余（H1 重启/30s ready、部署回滚、Grafana 告警）见 `docs/evidence/2026-12-14-g0-closure.md`
 - G0 闭合：**已按用户批准残余闭合**（2026-12-14；用户决定不加分支保护，见 `docs/DECISIONS.md` V2-D08；E08 记部分；`main` 无强制检查/防 force push 为已知残余）；其余 G0 项全部完成并经独立审计与 CI 验证；收尾提交 `cb3e260` 三 workflow 全绿（foundation 49180236683 / docs-gates 49180236662 / checks 49180236691）
+- G0-S 代码优先独立审查与修复：zero_blocking（2026-12-14；Round A/B/C 独立审查确证 B1 core `/internal/**` HMAC 编码路径绕过、B2 网关归属鉴权编码路径绕过，修复提交 `8554a7c` 经 Round D 独立复验与 CI 三 workflow 全绿；证据 `docs/evidence/2026-12-14-g0-s-encoded-path-fix.md`；B3 prod overlay MySQL 口令与 B4 备份保留口径按用户指示移出范围，留档待决）
 - 下一步：G1 开工需新目标/派单；分支保护残余在引入协作者/自动化/部署前重开评估
-- G0-D E12/E08 runbook 骨架 + CI 安全门禁：已交付待 CI 验证（2026-12-13；静态校验+主 agent 复核通过；证据 `docs/evidence/2026-12-13-g0-d-runbook-ci.md`；push 后首跑前不计 E2 闭合）
+- G0-D E12/E08 runbook 骨架 + CI 安全门禁：已交付并被后续 CI 首跑覆盖（2026-12-13；证据 `docs/evidence/2026-12-13-g0-d-runbook-ci.md`；G0-F 首跑全绿）
 - G0-E P6 完成声明生成 + 阶段列校验（G0-A 残余）：已验收（2026-12-13；默认 gate + 声明正/负控制 + 阶段负控制由主 agent 独立复跑；证据 `docs/evidence/2026-12-13-g0-e-completion-statement.md`；残余：闭合状态未绑定证据路径、里程碑映射人工，M1 前处置）
-- G0-F push 后 CI 首跑与存量 findings 处置 + 分支保护设置：待用户授权 push
 
 ## 已完成（2026-12-13）
 

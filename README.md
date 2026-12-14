@@ -157,8 +157,8 @@ PYTHONPATH=src python -m bookfriend.evaluation --book <book_id>
 - 协议：默认 OpenAI Responses（无状态 `input` + `function_call_output`），流式 reasoning 和工具事件驱动过程面板；Chat Completions 只作应急回退。
 - 读者模式过程：流式时只显示一行状态（在翻书/在读第 X 章）；不在工具调用前后生成“边查边说”旁白。lab 模式（`?lab=1`）保留完整步骤和 reasoning。
 - 工具：目录、原文检索（多关键词/章内过滤/连续短语优先）、读章、统计、章节卡、Wiki、联网、提问、阅读档案更新；研究子 Agent 默认关闭，需 `BOOKFRIEND_ENABLE_RESEARCH=on`。
-- 子 Agent：当前 `research` 仍是一次性同步调用，没有独立 Session/生命周期；完整差距与目标是 `docs/DSH_SUBAGENT_GAP_REPORT.md`。
-- Harness 对齐调研：`docs/dsh-wiki/README.md`，按 DSH 源码逐条证据整理；子 Agent 报告是其中的专题附录。
+- 子 Agent：运行时实现位于 `src/bookfriend/harness/subagent`（注册、通知与结算以代码为准）。
+- Harness 对齐调研：`docs/dsh-wiki/README.md`，按 DSH 源码逐条证据整理。
 - 证据护栏：读者只显示本轮可定位的 `quoted` 引用；有查过记录但没有可定位引文时显示“本轮未引用原句”，无原文观察时显示“本轮未查原文”；0 工具引文重写、未核引文去引号并就地标注、归属检查。`ClaimChecker` 可通过 `BOOKFRIEND_CLAIM_CHECK=on` 接入（默认关闭，逐 claim 判定会增加延迟）；`AnswerVerifier` 仍只用于离线/评测。
 - 会话：append-only JSONL，刷新恢复，支持多会话、停止/重试、手动压缩；reader 隐藏零消息和仅取消的会话。进行中的 turn 会先写 `turn_start`，并按间隔写 `turn_snapshot`；刷新后可渲染原问题和正文草稿，并从 `Last-Event-ID` 续流。服务重启时未完成的 turn 会收尾为 `interrupted`，保留问题与草稿并给出重试，不静默丢失。
 - 前端：React 19 + Vite + TypeScript，`web-next/` 是新的 reader 界面，由后端挂在 `/`；阅读列 720px，纸色/墨色/少量朱砂，会话按日期分组并可搜索、删除，引用抽屉显示精确引文块和上下文，移动端为抽屉导航。旧界面保留在 `/legacy/?lab=1`，用于 lab/知识库/完整过程面板。Playwright 冒烟覆盖书架、会话、进行中回合恢复、引用抽屉、390/768/1440、长回答、reduced motion、提问卡、停止/继续、错误重试和上传对话框。
@@ -166,18 +166,15 @@ PYTHONPATH=src python -m bookfriend.evaluation --book <book_id>
 ## 开发守则
 
 编码偏好、反屎山规则、Python 设计模式取舍见 `docs/CODING_PREFERENCES.md`。
-AI 链路可靠性（turn 幂等、SSE 续传、deadline、取消）见
-`docs/AI_RELIABILITY_ITERATIONS.md`；进行中 turn 的持久化与刷新恢复见
-`docs/TURN_STATE_PERSISTENCE.md`；前端重写方向见
-`docs/FRONTEND_REWRITE_BRIEF.md`。
+AI 链路契约（turn 事件、SSE 续传、取消与结算）见 `docs/HARNESS_CONTRACT.md`；
+前端见 `web-next/README.md`。
 
 产品验收以真实浏览器连续对话 + 后端 Journal/usage/trace 证据为准；pytest 不是验收门槛。
-读者模式的主回归问题固定为“你觉得对郭靖影响最大的是谁”，测试标准见
-`docs/CANONICAL_READER_TEST.md`。
+读者模式的主回归问题固定为“你觉得对郭靖影响最大的是谁”。
 
 ## 边界
 
-- 当前是单书/单部署的产品形态，不做多租户、计费、Java 控制面。
+- Python 侧保持单部署阅读产品形态；多租户归属、计费与 Java 控制面已由 `platform/` 基座实现（边界以冻结架构 `docs/ARCHITECTURE_foundation.md` 与代码为准）。
 - 同一本书可原地替换正文（`POST /api/books/{id}/replace`）：Session 和读者偏好保留，旧 Wiki/先验归档，旧 Journal 因语料指纹变化不再被整理。
 - 先支持 `.txt` / `.md`；EPUB 未做。
 - 模型会犯错；产品保证错误可见、可恢复，不保证永不犯错。
