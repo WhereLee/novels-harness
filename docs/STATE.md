@@ -70,6 +70,7 @@ G0 里程碑已闭合（含用户批准的残余闭合），其中 2026-12-14 G0
 
 ## 证据
 
+- 代码 Wiki（独立生成于仓库内）：`docs/wiki/`——547 个源文件逐页、`manifest.csv` 全量清单、`scripts/wiki_validate.py` 校验器，实测 `coverage: 547/547 pages valid` exit 0；排除项按类计数留痕。作为文档整顿的事实基准。
 - `docs/AGENT_PLAYBOOK_5Y_20261213.md`（执行手册与自我提示词）
 - `docs/PLAN_5Y_UPGRADE_20261213.md`
 - `docs/CONFORMANCE_ANCHORS_20261213.md`

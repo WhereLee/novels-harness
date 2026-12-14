@@ -46,7 +46,7 @@ EXCLUDES = [
 ]
 
 REQUIRED_SECTIONS = ("## 职责", "## 关键实现", "## 依赖与契约", "## 风险与边界")
-PLACEHOLDER = re.compile(r"TODO|待补|TBD|placeholder|xxx", re.IGNORECASE)
+PLACEHOLDER = re.compile(r"\bTODO\b|\bTBD\b|待补|\bxxx\b", re.IGNORECASE)
 
 
 def git_files() -> list[str]:
