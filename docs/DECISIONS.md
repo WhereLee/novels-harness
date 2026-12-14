@@ -127,3 +127,17 @@ P5/P6 已交付：quota-gateway 进程的 JWT 校验、`/api/auth/**` 与 `/comm
 5. 数字变更遵循 V2-D07 协议：先改预算表 → 过 `scripts/resource_budget_check.py` → 再改 compose。冻结架构正文不改，SHA `9ac7c0bc…` 保持，本 ADR 与 V2-D07 共同构成 §12 资源列修订链。
 
 **回链**：`platform/docker-compose.yml`；`platform/scripts/compose-infra-check.sh`、`backup.sh`；`docs/RESOURCE_BUDGET_20261213.md` §3/§5；`docs/ops/RUNBOOK_20261213.md` §2/§5/§6；`scripts/resource_budget_check.py`。
+
+## V2-D11 无真实支付通道 / 产品参数后置 / 单实例声明
+
+日期：2026-12-14。状态：采纳（用户拍板："不会接真实支付；产品偏好应该是垂直业务是吗，可以后置，当前这些内容完成后会进入这部分的讨论。"）。
+
+**决定**：
+
+1. **支付通道永久只有 MOCK**：不接任何真实支付渠道（无商户号、无合规义务、无资金流）。`pay_payments.channel` 保持 `MOCK` 单一值；虚拟币闭环（充值 MOCK → credits → 消费/退款）即为最终形态，不再为真实渠道预留未实现分支。G1 待办原 DECISION 3.1.5 关闭。
+2. **产品参数（商业数值）后置、先按推荐默认运行**：定价终值、套餐、秒杀折扣/名额/时间窗、退款窗口、订单超时、限流阈值、Kafka 保留期、`quota.reserve_estimate` 等全部走配置化，当前取业界保守默认值（种子价 flash 1/2/2、pro 4/8/8 每千 token；退款窗口 168h；其余沿用既有默认）。最终数值在垂直业务讨论阶段拍板，只改配置不改代码。
+3. **单实例部署声明**：部署范围就是这一台 4C8G 服务器、每个服务一个实例。nonce 去重、WsTicketService 内存票据等"进程内状态"在单实例语义下是正确实现；多副本部署视为范围变更，届时需重新决策共享存储方案。G1 待办原 DECISION 3.3.15/17 关闭。
+4. **产品外观与能力边界偏好后置**：深色模式、Markdown 渲染范围、长研究任务断点续跑、`web/` legacy 实验室去留等，随垂直业务讨论一并定；本轮不动 web/ 与相关 UI 语义（其下 FIX-NOW 项随之暂缓）。G1 待办原 DECISION 3.5.22/3.6.23 关闭（转为后置项，非废除）。
+5. **账户安全策略（第二大块）继续后置**：登录防爆破、密码强度、DevSecrets 熵校验、Swagger prod 屏蔽、审计阻断策略、Python 空 secret 处置、工具白名单语义、CORS 回环口径升级等维持现状，待用户指示后按 OWASP ASVS/NIST 800-63B 标准实现。
+
+**回链**：`docs/G1_BACKLOG_20261214.md` §3 状态更新；冻结契约（错误体、CORS、定价键）不变。
